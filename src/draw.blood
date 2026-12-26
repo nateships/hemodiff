@@ -4,8 +4,12 @@
 namespace hemodiff
 
 priv const FONT_PT: f32 = 13.0
-priv const HEADER_H: f32 = 46.0
-priv const FOOTER_H: f32 = 28.0
+/// The header is the title bar of the window, and this is its height. macOS puts the window
+/// buttons in the first `LIGHTS` points, and uses each click in the header to move the window.
+/// Thus the header has no buttons of its own.
+priv const HEADER_H: f32 = 32.0
+priv const LIGHTS: f32 = 76.0
+priv const FOOTER_H: f32 = 32.0
 
 priv fn ink() -> ui.Color { ui.Color.from_rgb(0x141318, 1.0) }
 priv fn ivory() -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
@@ -31,7 +35,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 } }
     let root = v.style(ui.Style { bg: .Some(ink()) })
     v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
-        header(a, mut v)
+        header(a, g, mut v)
         let clip = v.style(ui.Style { clip_children: true })
         v.row("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
             pane(a, g, .Left, mut v)
@@ -66,30 +70,24 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
 
 priv fn dragging(a: App) -> bool { !(a.drag is .None) }
 
-priv fn header(a: App, mut v: ui.View<Msg>) {
+priv fn header(a: App, g: Geo, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()) })
-    v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H }, align: .Center }) { mut v =>
-        title(a, .Left, mut v)
-        let count = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
-        v.row("changes", ui.Box { w: .Fixed { pt: 176.0 }, h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
-            step_button("previous", "Previous change", .Previous, -1, mut v)
-            v.text_box("count", counter(a), .Fixed { pt: 100.0 }, .Hug, count)
-            step_button("next", "Next change", .Next, 1, mut v)
-        }
-        title(a, .Right, mut v)
+    v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
+        title(a, .Left, LIGHTS, .Fixed { pt: g.pane_w() + GUTTER }, mut v)
+        title(a, .Right, 0.0, .Fill, mut v)
     }
 }
 
 /// The label has no size, so only the icon shows. A screen reader reads the label.
 priv fn step_button(key: str, label: str, icon: Icon, n: i64, mut v: ui.View<Msg>) {
-    let side: f32 = 28.0
+    let side: f32 = 24.0
     let button = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), hover_bg: .Some(signal().with_alpha(0.3)), radius: side / 2.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
         v.button_box("action", label, .Fill, .Fill, button, .Step { n })
-        v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 16.0, ivory()) })
+        v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 14.0, ivory()) })
     }
 }
 
@@ -102,22 +100,22 @@ fn counter(a: App) -> str {
     }
 }
 
-priv fn title(a: App, s: Side, mut v: ui.View<Msg>) {
+priv fn title(a: App, s: Side, inset: f32, width: ui.Sizing, mut v: ui.View<Msg>) {
     let p = s.ix()
     let name = a.panes[p].name.clone()
     let leaf = try { std.path.file_name_in(.Posix, name)? } catch { std.NotFound => name.clone() }
     let dir = name[0..name.len - leaf.len].clone()
     let state = if a.panes[p].read_only { "read-only" } else if a.panes[p].modified() { "unsaved" } else { "" }
     let key = match s { .Left => "title_left", .Right => "title_right" }
-    v.stack(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.stack(key, ui.Box { w: width, h: .Fill }) { mut v =>
         // The drop is hollow when the text is saved, and full when the text needs a save.
         let blood = blood_of(s)
         let full = a.panes[p].modified()
         v.paint_rect(ui.PaintRect {
-            at: ui.Rect.new(18.0, HEADER_H / 2.0 - 5.0, 10.0, 10.0), radius: 5.0
+            at: ui.Rect.new(inset + 14.0, HEADER_H / 2.0 - 5.0, 10.0, 10.0), radius: 5.0
             fill: if full { blood } else { blood.with_alpha(0.18) }, border_w: 1.5, border_color: blood
         })
-        let x: f32 = 40.0
+        let x = inset + 34.0
         let line = ui.Font.sized(13.0, ui.FACE_REGULAR)
         let strong = ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
         for (text, font, color) in [(dir, line, ash()), (leaf, strong, ivory()), (state, line, blood)] {
@@ -325,9 +323,15 @@ priv fn footer(a: App, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
     let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
+    let count = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
         v.text_box("note", text, .Fill, .Hug, note)
-        v.text_box("keys", "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save", .Hug, .Hug, keys)
+        v.row("changes", ui.Box { w: .Fixed { pt: 160.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+            step_button("previous", "Previous change", .Previous, -1, mut v)
+            v.text_box("count", counter(a), .Fixed { pt: 90.0 }, .Hug, count)
+            step_button("next", "Next change", .Next, 1, mut v)
+        }
+        v.text_box("keys", "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save", .Fill, .Hug, keys)
     }
 }
