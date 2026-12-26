@@ -1,0 +1,12 @@
+# Blood build database
+.blood/
+
+# Build output
+build/
+
+# macOS
+.DS_Store
+
+# Temporary files
+*.tmp
+*.log
