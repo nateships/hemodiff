@@ -1,15 +1,19 @@
-/// The look of the window. Venous blue is the left text and arterial red is the right text.
-/// A vessel joins the two sides of each change.
+/// The look of the window. The surfaces and the text use the brand palette (brand/palette.css).
+/// The comparison has its own colors: venous blue is the left text and arterial red is the right
+/// text. A vessel joins the two sides of each change.
 namespace hemodiff
 
 priv const FONT_PT: f32 = 13.0
 priv const HEADER_H: f32 = 46.0
 priv const FOOTER_H: f32 = 28.0
 
-priv fn ground() -> ui.Color { ui.Color.from_rgb(0x110b0d, 1.0) }
-priv fn clot() -> ui.Color { ui.Color.from_rgb(0x1b1114, 1.0) }
-priv fn bone() -> ui.Color { ui.Color.from_rgb(0xf3e7e4, 1.0) }
-priv fn ash() -> ui.Color { ui.Color.from_rgb(0x9a8084, 1.0) }
+priv fn ink() -> ui.Color { ui.Color.from_rgb(0x141318, 1.0) }
+priv fn ivory() -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
+priv fn signal() -> ui.Color { ui.Color.from_rgb(0xff3448, 1.0) }
+/// The bars: ink with a little ivory.
+priv fn raised() -> ui.Color { ui.Color.from_rgb(0x1f1d22, 1.0) }
+/// Text with less importance: ivory that goes back into the ink.
+priv fn ash() -> ui.Color { ui.Color.from_rgb(0x9d958f, 1.0) }
 priv fn venous() -> ui.Color { ui.Color.from_rgb(0x5468e0, 1.0) }
 priv fn arterial() -> ui.Color { ui.Color.from_rgb(0xdc1f3a, 1.0) }
 
@@ -25,7 +29,7 @@ priv fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let cell_w = v.measure_text("MMMMMMMMMM", mono(FONT_PT)) / 10.0
     let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 } }
-    let root = v.style(ui.Style { bg: .Some(ground()) })
+    let root = v.style(ui.Style { bg: .Some(ink()) })
     v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
         header(a, mut v)
         let clip = v.style(ui.Style { clip_children: true })
@@ -63,20 +67,29 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
 priv fn dragging(a: App) -> bool { !(a.drag is .None) }
 
 priv fn header(a: App, mut v: ui.View<Msg>) {
-    let bar = v.style(ui.Style { bg: .Some(clot()) })
+    let bar = v.style(ui.Style { bg: .Some(raised()) })
     v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H }, align: .Center }) { mut v =>
         title(a, .Left, mut v)
-        let button = v.style(ui.Style {
-            color: .Some(bone()), bg: .Some(ui.Color.clear()), hover_bg: .Some(arterial().with_alpha(0.35)),
-            radius: 13.0, font: ui.Font.aligned(15.0, ui.FACE_MEDIUM, .Center)
-        })
         let count = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
         v.row("changes", ui.Box { w: .Fixed { pt: 176.0 }, h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
-            v.button_box("previous", "‹", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, button, .Step { n: -1 })
+            step_button("previous", "Previous change", .Previous, -1, mut v)
             v.text_box("count", counter(a), .Fixed { pt: 100.0 }, .Hug, count)
-            v.button_box("next", "›", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, button, .Step { n: 1 })
+            step_button("next", "Next change", .Next, 1, mut v)
         }
         title(a, .Right, mut v)
+    }
+}
+
+/// The label has no size, so only the icon shows. A screen reader reads the label.
+priv fn step_button(key: str, label: str, icon: Icon, n: i64, mut v: ui.View<Msg>) {
+    let side: f32 = 28.0
+    let button = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(signal().with_alpha(0.3)), radius: side / 2.0
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        v.button_box("action", label, .Fill, .Fill, button, .Step { n })
+        v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 16.0, ivory()) })
     }
 }
 
@@ -98,16 +111,16 @@ priv fn title(a: App, s: Side, mut v: ui.View<Msg>) {
     let key = match s { .Left => "title_left", .Right => "title_right" }
     v.stack(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // The drop is hollow when the text is saved, and full when the text needs a save.
-        let ink = blood_of(s)
+        let blood = blood_of(s)
         let full = a.panes[p].modified()
         v.paint_rect(ui.PaintRect {
             at: ui.Rect.new(18.0, HEADER_H / 2.0 - 5.0, 10.0, 10.0), radius: 5.0
-            fill: if full { ink } else { ink.with_alpha(0.18) }, border_w: 1.5, border_color: ink
+            fill: if full { blood } else { blood.with_alpha(0.18) }, border_w: 1.5, border_color: blood
         })
         let x: f32 = 40.0
         let line = ui.Font.sized(13.0, ui.FACE_REGULAR)
         let strong = ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
-        for (text, font, color) in [(dir, line, ash()), (leaf, strong, bone()), (state, line, ink)] {
+        for (text, font, color) in [(dir, line, ash()), (leaf, strong, ivory()), (state, line, blood)] {
             if text.len == 0 { continue }
             let w = v.measure_text(text, font)
             v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, (HEADER_H - CELL_H) / 2.0, w + 4.0, CELL_H), font, color })
@@ -122,7 +135,7 @@ priv fn pane(a: App, g: Geo, s: Side, mut v: ui.View<Msg>) {
     let key = match s { .Left => "left", .Right => "right" }
     let width = g.pane_w()
     let number_w = a.number_w()
-    let ink = blood_of(s)
+    let blood = blood_of(s)
     let first = std.num.max<f64>(a.top(s) / CELL_H.to_f64(), 0.0).to_u64()
     let last = std.num.min(first + (g.h / CELL_H).to_u64() + 2, a.panes[p].lines())
     v.stack(key, ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
@@ -136,7 +149,7 @@ priv fn pane(a: App, g: Geo, s: Side, mut v: ui.View<Msg>) {
                 // The other side has lines that go here.
                 v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0 - 1.0, width, 2.0), fill: blood_of(s.other()).with_alpha(if here { 0.9 } else { 0.5 }) })
             } else {
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, width, y1 - y0), fill: ink.with_alpha(tint(here)) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, width, y1 - y0), fill: blood.with_alpha(tint(here)) })
             }
         }
         v.row("columns", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -146,7 +159,7 @@ priv fn pane(a: App, g: Geo, s: Side, mut v: ui.View<Msg>) {
                     v.paint_text("${line + 1}", ui.PaintText {
                         at: ui.Rect.new(0.0, a.line_y(s, line), number_w - 12.0, CELL_H)
                         font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right)
-                        color: if a.active == s && line == here { bone() } else { ash().with_alpha(0.75) }
+                        color: if a.active == s && line == here { ivory() } else { ash().with_alpha(0.75) }
                     })
                 }
             }
@@ -162,10 +175,10 @@ priv fn lines_of(a: App, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
         span(a, g, s, w, first, last, blood_of(s).with_alpha(0.5), 3.0, false, mut v)
     }
     if a.active == s {
-        span(a, g, s, a.panes[p].range(), first, last, bone().with_alpha(0.22), 0.0, true, mut v)
+        span(a, g, s, a.panes[p].range(), first, last, ivory().with_alpha(0.22), 0.0, true, mut v)
         let line = a.panes[p].line_of(a.panes[p].sel.caret)
         let x = a.panes[p].caret_column().to_f32() * g.cell_w - a.scroll_x
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(s, line) + 1.0, 2.0, CELL_H - 2.0), fill: bone(), radius: 1.0 })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(s, line) + 1.0, 2.0, CELL_H - 2.0), fill: ivory(), radius: 1.0 })
     }
     for line in first..last {
         text_line(a.panes[p].line_text(line), 0.0 - a.scroll_x, a.line_y(s, line), g.cell_w, width, mut v)
@@ -210,7 +223,7 @@ priv fn text_line(line: str, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.
         }
         let end = x + col.to_f32() * cell_w
         if end < 0.0 { continue }
-        v.paint_text(line[start..i], ui.PaintText { at: ui.Rect.new(at, y, end - at + cell_w, CELL_H), font: mono(FONT_PT), color: bone() })
+        v.paint_text(line[start..i], ui.PaintText { at: ui.Rect.new(at, y, end - at + cell_w, CELL_H), font: mono(FONT_PT), color: ivory() })
     }
 }
 
@@ -267,18 +280,25 @@ priv fn badges(a: App, g: Geo, mut v: ui.View<Msg>) {
             if y < -BADGE || y > g.h + BADGE { continue }
             let hot = a.hover == .Some(b)
             let empty = a.chunks[i].len(from) == 0
-            let ink = blood_of(if empty { from.other() } else { from })
+            let blood = blood_of(if empty { from.other() } else { from })
             let r = if hot { BADGE + 1.5 } else { BADGE }
             v.paint_rect(ui.PaintRect {
                 at: ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0), radius: r
-                fill: if hot { ink } else { ground() }, border_w: 1.5, border_color: ink
-            })
-            let mark = if empty { "×" } else if from is .Left { "→" } else { "←" }
-            v.paint_text(mark, ui.PaintText {
-                at: ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0)
-                font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center), color: bone()
+                fill: if hot { blood } else { ink() }, border_w: 1.5, border_color: blood
             })
         }
+    }
+    // One canvas for each side, because one canvas holds a limited number of strokes.
+    for from in [Side.Left, Side.Right] {
+        let key = match from { .Left => "icons_left", .Right => "icons_right" }
+        v.canvas_static(key, ui.Size { w: GUTTER, h: g.h }, |mut c| {
+            for i in 0..a.chunks.len() {
+                let (x, y) = a.badge_at(Badge { chunk: i, from })
+                if y < -BADGE || y > g.h + BADGE { continue }
+                let icon: Icon = if a.chunks[i].len(from) == 0 { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
+                icon.paint(mut c, x, y, BADGE * 1.25, ivory())
+            }
+        })
     }
 }
 
@@ -286,7 +306,7 @@ priv fn badges(a: App, g: Geo, mut v: ui.View<Msg>) {
 priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
     let rows = a.rows()
     v.stack("map", ui.Box { w: .Fixed { pt: MAP }, h: .Fill }) { mut v =>
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: clot() })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: raised() })
         for c in a.chunks {
             let y = (row_at(a.chunks, .Left, c.a0.to_f64()) / rows).to_f32() * g.h
             let h = std.num.max<f32>((c.rows().to_f64() / rows).to_f32() * g.h, 2.0)
@@ -296,14 +316,14 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
         let shown = std.num.min<f64>(g.h.to_f64() / CELL_H.to_f64() / rows, 1.0).to_f32() * g.h
         if shown < g.h {
             let y = (a.row / rows).to_f32() * (g.h - shown)
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: bone().with_alpha(0.12), border_w: 1.0, border_color: bone().with_alpha(0.25) })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: ivory().with_alpha(0.05), border_w: 1.0, border_color: ivory().with_alpha(0.16) })
         }
     }
 }
 
 priv fn footer(a: App, mut v: ui.View<Msg>) {
-    let bar = v.style(ui.Style { bg: .Some(clot()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
-    let note = v.style(ui.Style { color: .Some(bone()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
+    let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>

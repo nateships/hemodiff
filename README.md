@@ -1,4 +1,9 @@
-# hemodiff
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo/hemodiff-on-dark.svg">
+    <img src="brand/logo/hemodiff.svg" width="360" alt="hemodiff">
+  </picture>
+</h1>
 
 Compare and merge text files. hemodiff does the work of
 [Meld](https://meldmerge.org), but it never makes a script or an agent wait
@@ -66,12 +71,20 @@ it replaces the file.
 
 [mise](https://mise.jdx.dev) installs the tools and runs the tasks.
 
+`mise run install` puts the app in `~/Applications` and the command in
+`~/.local/bin`.
+
 ```sh
 mise install
 mise run setup     # packages and git hooks
 mise run check     # lint and tests, the same as CI
-mise run install   # build, and put hemodiff in ~/.local/bin
+mise run install   # build, then install the app and the hemodiff command
 ```
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org).
 release-please makes the changelog and the releases from them.
+
+## Artwork
+
+The [brand kit](brand/README.md) includes the logo, macOS icon, interface
+icons and release artwork.
