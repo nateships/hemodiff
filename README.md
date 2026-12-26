@@ -68,7 +68,7 @@ it replaces the file.
 
 ```sh
 mise install
-mise run setup     # git hooks
+mise run setup     # packages and git hooks
 mise run check     # lint and tests, the same as CI
 mise run install   # build, and put hemodiff in ~/.local/bin
 ```

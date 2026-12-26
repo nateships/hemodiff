@@ -4,8 +4,8 @@ hk = "2.18.0"         # git hooks (hk.pkl), also run in CI
 arbitre = "3.0.0"     # workflow correctness, security and policy
 
 [tasks.setup]
-description = "Install the git hooks. Run once for each clone"
-run = "hk install --mise"
+description = "Get the packages and install the git hooks. Run once for each clone"
+run = ["blood pkg fetch", "hk install --mise"]
 
 [tasks.build]
 description = "Build build/hemodiff"

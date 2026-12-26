@@ -26,6 +26,9 @@ jobs:
         with:
           cache: true
 
+      - name: Get the packages
+        run: blood pkg fetch
+
       # Every hk step, enforced so --no-verify cannot skip them.
       # HK_FILE: only the shared config, never a local hk.local.pkl.
       - name: Lint
