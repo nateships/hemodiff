@@ -1,0 +1,76 @@
+namespace hemodiff
+
+test "typed letters undo as one step, and redo restores them" {
+    let p = Pane.new("f", "ab\n")
+    p.place(2, false)
+    for s in ["c", "d", "e"] { assert p.insert(s) }
+    assert p.doc.text() == "abcde\n"
+    assert p.modified()
+    assert p.undo()
+    assert p.doc.text() == "ab\n"
+    assert !p.modified()
+    assert p.redo()
+    assert p.doc.text() == "abcde\n"
+    assert p.sel.caret == 5
+}
+
+test "a caret movement starts a new undo step" {
+    let p = Pane.new("f", "")
+    let _ = p.insert("a")
+    p.place(0, false)
+    let _ = p.insert("b")
+    assert p.undo()
+    assert p.doc.text() == "a"
+}
+
+test "Up and Down keep the column through a short line" {
+    let p = Pane.new("f", "abcdef\nx\nabcdef\n")
+    p.place(5, false)
+    p.move_caret(.Down, false)
+    assert p.sel.caret == 8
+    p.move_caret(.Down, false)
+    assert p.sel.caret == 14
+}
+
+test "a selection with Shift is replaced by the next input" {
+    let p = Pane.new("f", "one two\n")
+    p.move_caret(.WordRight, true)
+    assert p.selected() == "one"
+    let _ = p.insert("1")
+    assert p.doc.text() == "1 two\n"
+}
+
+test "Backspace joins lines and deletes a whole visible character" {
+    let p = Pane.new("f", "a\né👍🏽")
+    p.move_caret(.End, false)
+    let _ = p.erase(.Left)
+    assert p.doc.text() == "a\né"
+    let _ = p.erase(.Left)
+    let _ = p.erase(.Left)
+    assert p.doc.text() == "a"
+    assert p.lines() == 1
+}
+
+test "columns count tabs and wide characters" {
+    assert column_of("\tx", 1) == 4
+    assert column_of("ab\tx", 3) == 4
+    assert column_of("漢x", 3) == 2
+    assert byte_of("\tx", 4.0) == 1
+    assert byte_of("abc", 1.6) == 2
+    assert byte_of("abc", 99.0) == 3
+}
+
+test "Enter keeps the line breaks of the file" {
+    let p = Pane.new("f", "a\r\nb\r\n")
+    p.place(1, false)
+    let _ = p.newline()
+    assert p.doc.text() == "a\r\n\r\nb\r\n"
+    assert p.line_text(0) == "a"
+}
+
+test "a read-only text refuses edits" {
+    let p = Pane.new("f", "a")
+    p.read_only = true
+    assert !p.insert("b")
+    assert p.doc.text() == "a"
+}

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # The Blood ui library draws with Metal, so the build needs macOS.
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        with:
+          cache: true
+
+      - name: Get the packages
+        run: blood pkg fetch
+
+      # Every hk step, enforced so --no-verify cannot skip them.
+      # HK_FILE: only the shared config, never a local hk.local.pkl.
+      - name: Lint
+        env:
+          HK_FILE: hk.pkl
+        run: mise run lint
+
+      - name: Test
+        run: mise run test
+
+      - name: Build
+        run: mise run build

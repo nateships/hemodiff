@@ -1,0 +1,27 @@
+/// The line icons of the brand kit (brand/ui), as strokes on its grid of 20 by 20 units.
+namespace hemodiff
+
+priv const GRID: f32 = 20.0
+priv const PEN: f32 = 1.7
+
+@derive(Copy)
+pub enum Icon { CopyLeft, CopyRight, Remove, Previous, Next }
+
+/// Paint an icon in a square with its center at `cx`, `cy`. The circle of `Remove` is not here,
+/// because each change button has its own ring.
+pub fn Icon.paint(icon: Icon, mut c: ui.canvas.Ctx, cx: f32, cy: f32, size: f32, ink: ui.Color) {
+    let k = size / GRID
+    let pen = ui.canvas.StrokeStyle { width: PEN * k, ink, caps: ui.CAP_ROUND }
+    let lines: Vec<(f32, f32, f32, f32)> = match icon {
+        .CopyLeft => [(3.0, 3.0, 3.0, 17.0), (17.0, 10.0, 7.0, 10.0), (11.5, 5.5, 7.0, 10.0), (7.0, 10.0, 11.5, 14.5)]
+        .CopyRight => [(17.0, 3.0, 17.0, 17.0), (3.0, 10.0, 13.0, 10.0), (8.5, 5.5, 13.0, 10.0), (13.0, 10.0, 8.5, 14.5)]
+        .Remove => [(5.5, 5.5, 14.5, 14.5), (5.5, 14.5, 14.5, 5.5)]
+        .Previous => [(3.0, 3.0, 17.0, 3.0), (10.0, 17.0, 10.0, 7.0), (5.5, 11.5, 10.0, 7.0), (10.0, 7.0, 14.5, 11.5)]
+        .Next => [(3.0, 17.0, 17.0, 17.0), (10.0, 3.0, 10.0, 13.0), (5.5, 8.5, 10.0, 13.0), (10.0, 13.0, 14.5, 8.5)]
+    }
+    let x = cx - size / 2.0
+    let y = cy - size / 2.0
+    for (x0, y0, x1, y1) in lines {
+        c.line(ui.canvas.Pt.new(x + x0 * k, y + y0 * k), ui.canvas.Pt.new(x + x1 * k, y + y1 * k), pen)
+    }
+}

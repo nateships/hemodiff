@@ -1,0 +1,156 @@
+/// The changed ranges of two texts, and the scroll position that keeps the texts together.
+///
+/// The two panes share one scroll position in "rows". An equal line is one row. A change is as
+/// many rows as its longer side, so the shorter side moves more slowly through the change.
+namespace hemodiff
+
+@derive(Copy, Eq, Show)
+pub enum Side { Left, Right }
+
+fn Side.other(s: Side) -> Side {
+    match s { .Left => .Right, .Right => .Left }
+}
+
+/// One change: the lines `a0..a1` on the left became the lines `b0..b1` on the right.
+@derive(Copy, Eq, Show)
+pub struct Chunk { pub a0: u64, pub a1: u64, pub b0: u64, pub b1: u64 }
+
+fn Chunk.start(c: Chunk, s: Side) -> u64 { match s { .Left => c.a0, .Right => c.b0 } }
+fn Chunk.end(c: Chunk, s: Side) -> u64 { match s { .Left => c.a1, .Right => c.b1 } }
+fn Chunk.len(c: Chunk, s: Side) -> u64 { c.end(s) - c.start(s) }
+fn Chunk.rows(c: Chunk) -> u64 { std.num.max(c.len(.Left), c.len(.Right)) }
+
+/// True if both sides have lines. A change with one empty side is an insertion.
+fn Chunk.replaces(c: Chunk) -> bool { c.a1 > c.a0 && c.b1 > c.b0 }
+
+fn chunks_of(a: str, b: str, o: diff.Options) -> Vec<Chunk> {
+    let left = std.bytes.of_str(a)
+    let right = std.bytes.of_str(b)
+    let c = diff.compare(left, right, o, 0)
+    let out: Vec<Chunk> = []
+    let at: u64 = 0
+    while c.next(left, right, 0, mut at) is .Some(s) {
+        out.push(Chunk { a0: s.a0, a1: s.a1, b0: s.b0, b1: s.b1 })
+    }
+    out
+}
+
+/// The number of rows for the whole comparison. `lines` is the line count of the left text.
+fn rows_of(chunks: Vec<Chunk>, lines: u64) -> f64 {
+    let n = lines
+    for c in chunks { n += c.rows() - c.len(.Left) }
+    n.to_f64()
+}
+
+/// The line on one side at a scroll row. The result has a fraction, so scrolling is smooth.
+fn line_at(chunks: Vec<Chunk>, side: Side, row: f64) -> f64 {
+    let at: f64 = 0.0
+    let line: u64 = 0
+    for c in chunks {
+        let same = (c.start(side) - line).to_f64()
+        if row <= at + same { return line.to_f64() + row - at }
+        at += same
+        let rows = c.rows().to_f64()
+        if row <= at + rows {
+            return c.start(side).to_f64() + (row - at) * c.len(side).to_f64() / rows
+        }
+        at += rows
+        line = c.end(side)
+    }
+    line.to_f64() + row - at
+}
+
+/// The first scroll row that shows a line of one side.
+fn row_at(chunks: Vec<Chunk>, side: Side, target: f64) -> f64 {
+    let at: f64 = 0.0
+    let line: u64 = 0
+    for c in chunks {
+        let same = (c.start(side) - line).to_f64()
+        if target <= line.to_f64() + same { return at + target - line.to_f64() }
+        at += same
+        if target < c.end(side).to_f64() {
+            return at + (target - c.start(side).to_f64()) * c.rows().to_f64() / c.len(side).to_f64()
+        }
+        at += c.rows().to_f64()
+        line = c.end(side)
+    }
+    at + target - line.to_f64()
+}
+
+/// The changed words of a replacement, as byte ranges in each text.
+pub struct Words {
+    pub left: Vec<ui.doc.ByteSpan> = []
+    pub right: Vec<ui.doc.ByteSpan> = []
+}
+
+priv const WORDS_MAX: u64 = 65536
+
+priv fn word_byte(c: u8) -> bool {
+    std.text.is_ascii_alnum(c) || c == '_' || c >= 128
+}
+
+/// Split a text into words, runs of spaces and single symbols. The result has the end of each.
+priv fn tokens(text: str) -> Vec<u64> {
+    let ends: Vec<u64> = []
+    let i: u64 = 0
+    while i < text.len {
+        let c = text.byte(i)
+        i += 1
+        if word_byte(c) { while i < text.len && word_byte(text.byte(i)) { i += 1 } }
+        else if c == ' ' { while i < text.len && text.byte(i) == ' ' { i += 1 } }
+        ends.push(i)
+    }
+    ends
+}
+
+/// One token on each line, so the line comparison compares the tokens.
+priv fn token_lines(text: str, ends: Vec<u64>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len * 2)
+    let from: u64 = 0
+    for end in ends {
+        // A line break cannot be the content of a line. No text contains the NUL byte here.
+        if text.byte(from) == '\n' { out.push_byte(0) } else { out.push_str(text[from..end]) }
+        out.push_byte('\n')
+        from = end
+    }
+    out
+}
+
+/// The number of bytes that are not white space.
+priv fn solid(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len { if !std.text.is_ascii_space(text.byte(i)) { n += 1 } }
+    n
+}
+
+/// Add to `out` the bytes that differ between two replaced texts. `a_at` and `b_at` are the
+/// positions of the texts in their documents. If the texts share less than a third of their
+/// content, almost every word differs, and the marks only make the text hard to read. Then this
+/// function adds nothing.
+fn mark_words(a: str, a_at: u64, b: str, b_at: u64, mut out: Words) {
+    if a.len + b.len > WORDS_MAX { return }
+    let a_ends = tokens(a)
+    let b_ends = tokens(b)
+    let left = token_lines(a, a_ends)
+    let right = token_lines(b, b_ends)
+    let edits = diff.diff_lines(left.view_of(), right.view_of())
+    let same: u64 = 0
+    for e in edits {
+        if !(e.op is .Equal) { continue }
+        let span = token_span(a_ends, e.a_start, e.a_len, 0)
+        same += solid(a[span.start..span.end])
+    }
+    if same * 6 < solid(a) + solid(b) { return }
+    for e in edits {
+        match e.op {
+            .Equal => {}
+            .Delete => out.left.push(token_span(a_ends, e.a_start, e.a_len, a_at))
+            .Insert => out.right.push(token_span(b_ends, e.b_start, e.b_len, b_at))
+        }
+    }
+}
+
+priv fn token_span(ends: Vec<u64>, first: u64, n: u64, at: u64) -> ui.doc.ByteSpan {
+    let start = if first == 0 { 0 } else { ends[first - 1] }
+    ui.doc.ByteSpan { start: at + start, end: at + ends[first + n - 1] }
+}

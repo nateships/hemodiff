@@ -1,0 +1,29 @@
+[tools]
+"github:anomalyco/blood" = "0.0.24"
+hk = "2.18.0"         # git hooks (hk.pkl), also run in CI
+arbitre = "3.0.0"     # workflow correctness, security and policy
+
+[tasks.setup]
+description = "Get the packages and install the git hooks. Run once for each clone"
+run = ["blood pkg fetch", "hk install --mise"]
+
+[tasks.build]
+description = "Build build/hemodiff and build/hemodiff.app"
+run = ["mkdir -p build", "blood build -o build/hemodiff", "scripts/bundle.sh"]
+
+[tasks.install]
+description = "Build, then install ~/Applications/hemodiff.app and ~/.local/bin/hemodiff"
+depends = ["build"]
+run = "scripts/install.sh"
+
+[tasks.test]
+description = "Run the tests"
+run = "blood test"
+
+[tasks.lint]
+description = "Run every check of hk.pkl on the whole tree"
+run = "hk check --all"
+
+[tasks.check]
+description = "Run lint and the tests, the same as CI"
+depends = ["lint", "test"]
