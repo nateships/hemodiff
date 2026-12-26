@@ -1,0 +1,80 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="hemodiff">
+  <title>hemodiff</title>
+  <defs>
+    <path id="tile" d="M390 100H634C717 100 757 100 797 114C850 132 892 174 910 227C924 267 924 307 924 390V634C924 717 924 757 910 797C892 850 850 892 797 910C757 924 717 924 634 924H390C307 924 267 924 227 910C174 892 132 850 114 797C100 757 100 717 100 634V390C100 307 100 267 114 227C132 174 174 132 227 114C267 100 307 100 390 100Z"/>
+    <path id="remove" fill-rule="evenodd" d="M0 27A27 27 0 1 1 54 27C54 55 10 51 0 87ZM13 22.5H41V31.5H13Z"/>
+    <path id="add" fill-rule="evenodd" transform="rotate(180 48 48)" d="M0 27A27 27 0 1 1 54 27C54 55 10 51 0 87ZM22.5 13H31.5V22.5H41V31.5H31.5V41H22.5V31.5H13V22.5H22.5Z"/>
+    <linearGradient id="body" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#393840"/>
+      <stop offset="41%" stop-color="#1C1B22"/>
+      <stop offset="85%" stop-color="#100F14"/>
+      <stop offset="100%" stop-color="#1B1A21"/>
+    </linearGradient>
+    <linearGradient id="border" x1="28%" y1="0%" x2="70%" y2="100%">
+      <stop offset="0%" stop-color="#77777F"/>
+      <stop offset="11%" stop-color="#4E4C55"/>
+      <stop offset="54%" stop-color="#242128"/>
+      <stop offset="100%" stop-color="#38363C"/>
+    </linearGradient>
+    <linearGradient id="signal" x1="18%" y1="1%" x2="60%" y2="64%">
+      <stop offset="0%" stop-color="#FF806B"/>
+      <stop offset="21%" stop-color="#FF4C49"/>
+      <stop offset="51%" stop-color="#FF2945"/>
+      <stop offset="80%" stop-color="#E80E38"/>
+      <stop offset="100%" stop-color="#B20B35"/>
+    </linearGradient>
+    <linearGradient id="ivory" x1="30%" y1="44%" x2="70%" y2="93%">
+      <stop offset="0%" stop-color="#FFFEF9"/>
+      <stop offset="46%" stop-color="#FFF7E9"/>
+      <stop offset="88%" stop-color="#EDDCCF"/>
+      <stop offset="100%" stop-color="#CAB9B2"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.82"/>
+      <stop offset="4%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="18%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="59%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.38"/>
+    </linearGradient>
+    <radialGradient id="bounce" cx="32%" cy="41%" r="52%">
+      <stop stop-color="#FF1B38" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#FF1B38" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="reflection" cx="79%" cy="82%" r="41%">
+      <stop stop-color="#FFDAC8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFDAC8" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="17"/>
+    </filter>
+    <filter id="contact" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="bloom" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2"/>
+    </filter>
+  </defs>
+  <use xlink:href="#tile" fill="#050409" transform="translate(0 13)" filter="url(#soft)" opacity=".38"/>
+  <use xlink:href="#tile" fill="#060609" transform="translate(0 5)" filter="url(#contact)" opacity=".18"/>
+  <use xlink:href="#tile" fill="url(#border)"/>
+  <g transform="translate(6 7) scale(.98828125)">
+    <use xlink:href="#tile" fill="url(#body)"/>
+    <use xlink:href="#tile" fill="url(#bounce)"/>
+    <use xlink:href="#tile" fill="url(#reflection)"/>
+  </g>
+  <g transform="translate(236 236) scale(5.75)">
+    <g transform="translate(0 3)" filter="url(#bloom)" opacity=".66">
+      <use xlink:href="#remove" fill="#0A0009"/>
+      <use xlink:href="#add" fill="#060207"/>
+    </g>
+    <g transform="translate(0 1.2)">
+      <use xlink:href="#remove" fill="#9F0E31"/>
+      <use xlink:href="#add" fill="#9F8A82"/>
+    </g>
+    <use xlink:href="#remove" fill="url(#signal)"/>
+    <use xlink:href="#add" fill="url(#ivory)"/>
+    <use xlink:href="#remove" fill="url(#edge)" fill-opacity="0" stroke="url(#edge)" stroke-width=".7" stroke-linejoin="round"/>
+    <use xlink:href="#add" fill="url(#edge)" fill-opacity="0" stroke="url(#edge)" stroke-width=".7" stroke-linejoin="round"/>
+  </g>
+</svg>
