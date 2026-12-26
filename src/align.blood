@@ -116,15 +116,32 @@ priv fn token_lines(text: str, ends: Vec<u64>) -> std.bytes.Bytes {
     out
 }
 
+/// The number of bytes that are not white space.
+priv fn solid(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len { if !std.text.is_ascii_space(text.byte(i)) { n += 1 } }
+    n
+}
+
 /// Add to `out` the bytes that differ between two replaced texts. `a_at` and `b_at` are the
-/// positions of the texts in their documents.
+/// positions of the texts in their documents. If the texts share less than a third of their
+/// content, almost every word differs, and the marks only make the text hard to read. Then this
+/// function adds nothing.
 fn mark_words(a: str, a_at: u64, b: str, b_at: u64, mut out: Words) {
     if a.len + b.len > WORDS_MAX { return }
     let a_ends = tokens(a)
     let b_ends = tokens(b)
     let left = token_lines(a, a_ends)
     let right = token_lines(b, b_ends)
-    for e in diff.diff_lines(left.view_of(), right.view_of()) {
+    let edits = diff.diff_lines(left.view_of(), right.view_of())
+    let same: u64 = 0
+    for e in edits {
+        if !(e.op is .Equal) { continue }
+        let span = token_span(a_ends, e.a_start, e.a_len, 0)
+        same += solid(a[span.start..span.end])
+    }
+    if same * 6 < solid(a) + solid(b) { return }
+    for e in edits {
         match e.op {
             .Equal => {}
             .Delete => out.left.push(token_span(a_ends, e.a_start, e.a_len, a_at))

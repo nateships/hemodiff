@@ -52,3 +52,9 @@ test "a replacement marks only the changed words" {
     assert w.right.len() == 1
     assert w.right[0] == ui.doc.ByteSpan { start: 217, end: 226 }
 }
+
+test "texts with little in common have no word highlights" {
+    let w = Words {}
+    mark_words("## Use the tool: now\n", 0, "commit: 41b020de\n", 0, mut w)
+    assert w.left.is_empty() && w.right.is_empty()
+}
