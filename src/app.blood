@@ -1,0 +1,383 @@
+/// The state of the comparison window, and what each input does to it.
+namespace hemodiff
+
+pub const CELL_H: f32 = 20.0
+pub const GUTTER: f32 = 72.0
+pub const MAP: f32 = 14.0
+pub const BADGE: f32 = 8.0
+
+/// The size of the comparison area and of one character. Each input brings the current values.
+@derive(Copy)
+pub struct Geo { pub w: f32 = 1200.0, pub h: f32 = 700.0, pub cell_w: f32 = 7.8 }
+
+fn Geo.pane_w(g: Geo) -> f32 { std.num.max<f32>((g.w - GUTTER - MAP) / 2.0, 1.0) }
+
+@derive(Copy, Eq)
+pub struct Badge { pub chunk: u64, pub from: Side }
+
+@derive(Copy)
+priv enum Drag { None, Select { side: Side }, Map }
+
+/// Work that needs the disk, the clipboard or the window. The window loop does it.
+pub enum Ask { Save, Copy { text: str }, Paste, Poll, Quit }
+
+pub enum Msg {
+    Start
+    Down { g: Geo, x: f32, y: f32, clicks: u32, mods: ui.Mods }
+    Drag { g: Geo, x: f32, y: f32 }
+    Up
+    Hover { g: Geo, x: f32, y: f32 }
+    Leave
+    Wheel { g: Geo, dx: f32, dy: f32 }
+    Key { g: Geo, key: ui.KeyIn, mods: ui.Mods }
+    Text { g: Geo, text: str }
+    Step { n: i64 }
+    Tick
+    Close
+}
+
+pub struct App {
+    /// The left text, then the right text.
+    pub panes: Vec<Pane>
+    pub chunks: Vec<Chunk> = []
+    pub words: Words = Words {}
+    pub compare: diff.Options = diff.Options {}
+    pub geo: Geo = Geo {}
+    pub row: f64 = 0.0
+    pub scroll_x: f32 = 0.0
+    pub active: Side = .Left
+    pub current: Option<u64> = .None
+    pub hover: Option<Badge> = .None
+    pub note: str = ""
+    pub asks: Vec<Ask> = []
+    drag: Drag = .None
+    /// True after the first close request with unsaved text. The next request closes the window.
+    leaving: bool = false
+}
+
+fn Side.ix(s: Side) -> u64 { match s { .Left => 0, .Right => 1 } }
+
+pub fn App.new(move left: Pane, move right: Pane, compare: diff.Options) -> App {
+    let a = App { panes: [move left, move right], compare }
+    a.rediff()
+    a.go(0)
+    a
+}
+
+fn App.rediff(mut a: App) {
+    a.chunks = chunks_of(a.panes[0].doc.text(), a.panes[1].doc.text(), a.compare)
+    a.words = Words {}
+    for c in a.chunks {
+        if !c.replaces() { continue }
+        let (l0, l1) = a.panes[0].bytes_of(c.a0, c.a1)
+        let (r0, r1) = a.panes[1].bytes_of(c.b0, c.b1)
+        mark_words(a.panes[0].doc.text()[l0..l1], l0, a.panes[1].doc.text()[r0..r1], r0, mut a.words)
+    }
+    a.follow_caret()
+}
+
+/// The byte range of the lines `from..to`.
+fn Pane.bytes_of(p: Pane, from: u64, to: u64) -> (u64, u64) { (p.line_start(from), p.line_start(to)) }
+
+// Scroll position.
+
+pub fn App.rows(a: App) -> f64 {
+    std.num.max<f64>(rows_of(a.chunks, a.panes[0].lines()), 1.0)
+}
+
+priv fn App.scrolls(a: App) -> bool { a.rows() * CELL_H.to_f64() > a.geo.h.to_f64() }
+
+/// The distance from the top of a text to the top of the area. The point that both sides share
+/// moves down the area with the scroll position, so both texts start and end together.
+pub fn App.top(a: App, s: Side) -> f64 {
+    if !a.scrolls() { return 0.0 }
+    line_at(a.chunks, s, a.row) * CELL_H.to_f64() - a.geo.h.to_f64() * a.row / a.rows()
+}
+
+pub fn App.line_y(a: App, s: Side, line: u64) -> f32 {
+    (line.to_f64() * CELL_H.to_f64() - a.top(s)).to_f32()
+}
+
+fn App.scroll_by(mut a: App, points: f64) {
+    let rate = CELL_H.to_f64() - a.geo.h.to_f64() / a.rows()
+    if rate > 0.0 { a.row = std.num.min<f64>(std.num.max<f64>(a.row + points / rate, 0.0), a.rows()) }
+    else { a.row = 0.0 }
+}
+
+fn App.scroll_to_line(mut a: App, s: Side, line: f64) {
+    a.row = std.num.min<f64>(row_at(a.chunks, s, line), a.rows())
+}
+
+/// Scroll the shortest distance that shows the caret.
+fn App.show_caret(mut a: App) {
+    let s = a.active
+    let line = a.panes[s.ix()].line_of(a.panes[s.ix()].sel.caret)
+    for _ in 0..4 {
+        let y = a.line_y(s, line)
+        let over = if y < 0.0 { y } else if y + CELL_H > a.geo.h { y + CELL_H - a.geo.h } else { break }
+        a.scroll_by(over.to_f64())
+    }
+    let y = a.line_y(s, line)
+    if y < -1.0 || y + CELL_H > a.geo.h + 1.0 { a.scroll_to_line(s, line.to_f64()) }
+    let x = a.panes[s.ix()].caret_column().to_f32() * a.geo.cell_w
+    let room = a.geo.pane_w() - a.number_w() - a.geo.cell_w * 3.0
+    if x < a.scroll_x { a.scroll_x = x } else if x > a.scroll_x + room { a.scroll_x = x - room }
+}
+
+pub fn App.number_w(a: App) -> f32 {
+    let n = std.num.max(a.panes[0].lines(), a.panes[1].lines())
+    let digits: f32 = 1.0
+    while n >= 10 { n /= 10; digits += 1.0 }
+    std.num.max<f32>(digits, 3.0) * a.geo.cell_w + 18.0
+}
+
+// Changes.
+
+priv fn App.follow_caret(mut a: App) {
+    let line = a.panes[a.active.ix()].line_of(a.panes[a.active.ix()].sel.caret)
+    a.current = .None
+    for i in 0..a.chunks.len() {
+        let c = a.chunks[i]
+        if line >= c.start(a.active) && line < std.num.max(c.end(a.active), c.start(a.active) + 1) { a.current = .Some(i) }
+    }
+}
+
+/// Go to a change. Scroll only if the change is not already easy to see.
+fn App.go(mut a: App, ix: u64) {
+    if ix >= a.chunks.len() { return }
+    let c = a.chunks[ix]
+    if c.len(a.active) == 0 { a.active = a.active.other() }
+    let s = a.active
+    a.panes[s.ix()].place(a.panes[s.ix()].line_start(c.start(s)), false)
+    a.current = .Some(ix)
+    let y = a.line_y(s, c.start(s))
+    let end = a.line_y(s, c.end(s))
+    if y < 0.0 || end > a.geo.h * 0.85 { a.scroll_to_line(s, c.start(s).to_f64()) }
+}
+
+/// Go to the next (1) or the previous (-1) change from the caret.
+fn App.step(mut a: App, n: i64) {
+    let p = a.active.ix()
+    let line = a.panes[p].line_of(a.panes[p].sel.caret)
+    let to: Option<u64> = .None
+    for i in 0..a.chunks.len() {
+        let start = a.chunks[i].start(a.active)
+        let after = match a.current { .Some(at) => i > at, .None => start > line }
+        let before = match a.current { .Some(at) => i < at, .None => start < line }
+        if n > 0 && after { to = .Some(i); break }
+        if n < 0 && before { to = .Some(i) }
+    }
+    match to {
+        .Some(i) => a.go(i)
+        .None => a.note = if a.chunks.is_empty() { "The texts are the same." } else if n > 0 { "This is the last change." } else { "This is the first change." }
+    }
+}
+
+/// Make one change disappear: the side `from` replaces the other side.
+fn App.copy_change(mut a: App, b: Badge) {
+    if b.chunk >= a.chunks.len() { return }
+    let c = a.chunks[b.chunk]
+    let to = b.from.other()
+    let (s0, s1) = a.panes[b.from.ix()].bytes_of(c.start(b.from), c.end(b.from))
+    let (d0, d1) = a.panes[to.ix()].bytes_of(c.start(to), c.end(to))
+    let text = a.panes[b.from.ix()].doc.text()[s0..s1].clone()
+    let line = line_at(a.chunks, b.from, a.row)
+    if !a.panes[to.ix()].replace(d0, d1, text, false) {
+        a.note = "${a.panes[to.ix()].name} is read-only."
+        return
+    }
+    a.panes[to.ix()].place(d0, false)
+    a.active = to
+    a.edited()
+    a.row = row_at(a.chunks, b.from, line)
+    a.hover = .None
+}
+
+priv fn App.edited(mut a: App) {
+    a.leaving = false
+    a.note = ""
+    a.rediff()
+}
+
+pub fn App.describe(a: App, b: Badge) -> str {
+    let c = a.chunks[b.chunk]
+    let to = b.from.other()
+    let place = match to { .Left => "left", .Right => "right" }
+    let n = c.len(b.from)
+    if n == 0 { return "Remove ${lines(c.len(to))} from the ${place}" }
+    "Copy ${lines(n)} to the ${place}"
+}
+
+priv fn lines(n: u64) -> str { if n == 1 { "1 line" } else { "${n} lines" } }
+
+// Places.
+
+/// The center of the button at one end of a change, relative to the gutter.
+/// The button stays in the area while a part of the change is in the area.
+pub fn App.badge_at(a: App, b: Badge) -> (f32, f32) {
+    let c = a.chunks[b.chunk]
+    let y0 = a.line_y(b.from, c.start(b.from))
+    let y1 = a.line_y(b.from, c.end(b.from))
+    let y = std.num.min<f32>(std.num.max<f32>(y0 + CELL_H / 2.0, CELL_H / 2.0), std.num.max<f32>(y1 - CELL_H / 2.0, y0))
+    if y1 == y0 { y = y0 }
+    (match b.from { .Left => BADGE + 5.0, .Right => GUTTER - BADGE - 5.0 }, y)
+}
+
+priv fn App.badge_under(a: App, x: f32, y: f32) -> Option<Badge> {
+    for i in 0..a.chunks.len() {
+        for from in [Side.Left, Side.Right] {
+            let b = Badge { chunk: i, from }
+            let (bx, by) = a.badge_at(b)
+            let dx = x - a.geo.pane_w() - bx
+            let dy = y - by
+            if dx * dx + dy * dy <= (BADGE + 3.0) * (BADGE + 3.0) { return .Some(b) }
+        }
+    }
+    .None
+}
+
+/// The byte of the text under a point. A point outside the text gives the nearest byte.
+priv fn App.byte_under(a: App, s: Side, x: f32, y: f32) -> u64 {
+    let p = s.ix()
+    let line = std.num.max<f64>((y.to_f64() + a.top(s)) / CELL_H.to_f64(), 0.0).to_u64()
+    if line >= a.panes[p].lines() { return a.panes[p].doc.len() }
+    let left = a.number_w() + (match s { .Left => 0.0, .Right => a.geo.pane_w() + GUTTER })
+    let col = (x - left + a.scroll_x) / a.geo.cell_w
+    a.panes[p].starts[line] + byte_of(a.panes[p].line_text(line), std.num.max<f32>(col, 0.0).to_f64())
+}
+
+// Input.
+
+pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Start => cmds.focus(area_id())
+        .Down { g, x, y, clicks, mods } => { a.geo = g; a.press(x, y, clicks, mods) }
+        .Drag { g, x, y } => { a.geo = g; a.dragged(x, y) }
+        .Up => a.drag = .None
+        .Hover { g, x, y } => { a.geo = g; a.hover = a.badge_under(x, y) }
+        .Leave => a.hover = .None
+        .Wheel { g, dx, dy } => {
+            a.geo = g
+            a.scroll_by(dy.to_f64())
+            a.scroll_x = std.num.max<f32>(a.scroll_x + dx, 0.0)
+        }
+        .Key { g, key, mods } => { a.geo = g; a.pressed_key(key, mods) }
+        .Text { g, text } => {
+            a.geo = g
+            if a.panes[a.active.ix()].insert(text) { a.edited() } else { a.refuse() }
+            a.show_caret()
+        }
+        .Step { n } => { a.step(n); cmds.focus(area_id()) }
+        .Tick => a.asks.push(.Poll)
+        .Close => {
+            if a.leaving || (!a.panes[0].modified() && !a.panes[1].modified()) { a.asks.push(.Quit) }
+            else {
+                a.leaving = true
+                a.note = "You have unsaved text. Close again to discard it, or press ⌘S to save."
+            }
+        }
+    }
+}
+
+priv fn App.refuse(mut a: App) {
+    if a.panes[a.active.ix()].read_only { a.note = "${a.panes[a.active.ix()].name} is read-only." }
+}
+
+priv fn App.press(mut a: App, x: f32, y: f32, clicks: u32, mods: ui.Mods) {
+    let pane = a.geo.pane_w()
+    if a.badge_under(x, y) is .Some(b) { a.copy_change(b); return }
+    if x >= a.geo.w - MAP { a.drag = .Map; a.dragged(x, y); return }
+    if x >= pane && x < pane + GUTTER { return }
+    let s: Side = if x < pane { .Left } else { .Right }
+    let at = a.byte_under(s, x, y)
+    let extend = mods.shift && a.active == s
+    a.active = s
+    a.panes[s.ix()].place(at, extend)
+    if clicks == 2 { a.panes[s.ix()].select_word() }
+    if clicks >= 3 { a.panes[s.ix()].select_line() }
+    a.drag = if clicks == 1 { .Select { side: s } } else { .None }
+    a.follow_caret()
+}
+
+priv fn App.dragged(mut a: App, x: f32, y: f32) {
+    match a.drag {
+        .None => {}
+        .Map => a.row = std.num.min<f64>(std.num.max<f64>((y / a.geo.h).to_f64(), 0.0), 1.0) * a.rows()
+        .Select { side } => {
+            let at = a.byte_under(side, x, y)
+            a.panes[side.ix()].place(at, true)
+            a.show_caret()
+        }
+    }
+}
+
+priv fn letter(key: ui.KeyIn, c: u8) -> bool {
+    match key { .Char { ch } => ch == c.to_u32() || ch == c.to_u32() - 32, _ => false }
+}
+
+priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
+    let p = a.active.ix()
+    a.note = ""
+    if mods.cmd && mods.opt {
+        match key {
+            .Down => a.step(1)
+            .Up => a.step(-1)
+            .Right => a.copy_current(.Left)
+            .Left => a.copy_current(.Right)
+            _ => {}
+        }
+        return
+    }
+    if mods.cmd {
+        if letter(key, 's') { a.asks.push(.Save); return }
+        if letter(key, 'a') { a.panes[p].select_all(); return }
+        if letter(key, 'v') { a.asks.push(.Paste); return }
+        if letter(key, 'c') || letter(key, 'x') {
+            let text = a.panes[p].selected()
+            if text.len == 0 { return }
+            a.asks.push(.Copy { text })
+            if letter(key, 'x') && a.panes[p].insert("") { a.edited(); a.show_caret() }
+            return
+        }
+        if letter(key, 'z') {
+            let done = if mods.shift { a.panes[p].redo() } else { a.panes[p].undo() }
+            if done { a.edited(); a.show_caret() }
+            return
+        }
+    }
+    let page = (a.geo.h / CELL_H).to_i64() - 1
+    let how: Option<Move> = match key {
+        .Left => .Some(if mods.cmd { .LineStart } else if mods.opt { .WordLeft } else { .Left })
+        .Right => .Some(if mods.cmd { .LineEnd } else if mods.opt { .WordRight } else { .Right })
+        .Up => .Some(if mods.cmd { .Start } else { .Up })
+        .Down => .Some(if mods.cmd { .End } else { .Down })
+        .Home => .Some(.LineStart)
+        .End => .Some(.LineEnd)
+        .PageUp => .Some(.Lines { n: -page })
+        .PageDown => .Some(.Lines { n: page })
+        _ => .None
+    }
+    if how is .Some(m) {
+        a.panes[p].move_caret(m, mods.shift)
+        a.follow_caret()
+        a.show_caret()
+        return
+    }
+    let changed = match key {
+        .Enter => a.panes[p].newline()
+        .Tab => a.panes[p].tab()
+        .Space => a.panes[p].insert(" ")
+        .Backspace => a.panes[p].erase(if mods.cmd { .LineStart } else if mods.opt { .WordLeft } else { .Left })
+        .Delete => a.panes[p].erase(if mods.opt { .WordRight } else { .Right })
+        _ => return
+    }
+    if changed { a.edited() } else { a.refuse() }
+    a.show_caret()
+}
+
+priv fn App.copy_current(mut a: App, from: Side) {
+    match a.current {
+        .Some(chunk) => a.copy_change(Badge { chunk, from })
+        .None => a.note = "Go to a change first: ⌥⌘↓ or ⌥⌘↑."
+    }
+}

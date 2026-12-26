@@ -1,0 +1,54 @@
+namespace hemodiff
+
+// Left lines 2..3 became right lines 2..5, and left lines 6..8 have no match on the right.
+priv const CHUNKS: [Chunk; 2] = [Chunk { a0: 2, a1: 3, b0: 2, b1: 5 }, Chunk { a0: 6, a1: 8, b0: 8, b1: 8 }]
+
+priv fn sample() -> Vec<Chunk> { [CHUNKS[0], CHUNKS[1]] }
+
+test "a comparison finds each changed range" {
+    let c = chunks_of("a\nb\nc\nd\n", "a\nB\nc\nd\ne\n", diff.Options {})
+    assert c.len() == 2
+    assert c[0] == Chunk { a0: 1, a1: 2, b0: 1, b1: 2 }
+    assert c[1] == Chunk { a0: 4, a1: 4, b0: 4, b1: 5 }
+}
+
+test "both sides reach their last line at the last row" {
+    let c = sample()
+    let rows = rows_of(c, 10)
+    assert rows == 12.0
+    assert line_at(c, .Left, 0.0) == 0.0
+    assert line_at(c, .Right, 0.0) == 0.0
+    assert line_at(c, .Left, rows) == 10.0
+    assert line_at(c, .Right, rows) == 10.0
+}
+
+test "equal lines stay side by side between changes" {
+    let c = sample()
+    // Row 6 is one equal line after the first change.
+    assert line_at(c, .Left, 6.0) == 4.0
+    assert line_at(c, .Right, 6.0) == 6.0
+}
+
+test "the shorter side moves slowly through a change" {
+    let c = sample()
+    assert line_at(c, .Left, 3.5) == 2.5
+    assert line_at(c, .Right, 3.5) == 3.5
+}
+
+test "a line gives the row that shows the line" {
+    let c = sample()
+    for side in [Side.Left, Side.Right] {
+        for i in 0u64..10 {
+            let line = i.to_f64()
+            assert std.f64.abs(line_at(c, side, row_at(c, side, line)) - line) < 0.0001
+        }
+    }
+}
+
+test "a replacement marks only the changed words" {
+    let w = Words {}
+    mark_words("total = value * 1\n", 100, "total = value * 1 + offset\n", 200, mut w)
+    assert w.left.len() == 0
+    assert w.right.len() == 1
+    assert w.right[0] == ui.doc.ByteSpan { start: 217, end: 226 }
+}

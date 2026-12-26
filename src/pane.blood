@@ -1,0 +1,307 @@
+/// One editable text: the document, the caret and the edits.
+namespace hemodiff
+
+priv const TAB: u64 = 4
+
+pub struct Pane {
+    pub path: str = ""
+    pub name: str = ""
+    pub doc: ui.doc.Document
+    /// The first byte of each line. A text that ends with a line break has an empty last line.
+    pub starts: Vec<u64> = [0]
+    pub sel: ui.doc.Selection = ui.doc.Selection {}
+    /// The text on disk, as this program knows it.
+    pub saved: str = ""
+    pub read_only: bool = false
+    /// The column that Up and Down keep when they pass a shorter line.
+    goal: Option<u64> = .None
+    /// Edits with the same tag undo together. The document stores one step for each edit.
+    undo_tags: Vec<u64> = []
+    redo_tags: Vec<u64> = []
+    tag: u64 = 0
+    typing: bool = false
+}
+
+@derive(Copy)
+pub enum Move { Left, Right, WordLeft, WordRight, Up, Down, LineStart, LineEnd, Start, End, Lines { n: i64 } }
+
+pub fn Pane.new(name: str, move text: str) -> Pane {
+    let saved = text.clone()
+    let p = Pane { name: name.clone(), path: name.clone(), doc: document(move text), saved: move saved }
+    p.index()
+    p
+}
+
+priv fn document(move text: str) -> ui.doc.Document {
+    ui.doc.Document.new(move text, ui.doc.HistoryLimit { edits: 100_000, bytes: 67_108_864 })
+}
+
+/// Replace the whole text with a new version from disk. This clears the undo history.
+fn Pane.reload(mut p: Pane, move text: str) {
+    let line = p.line_of(p.sel.caret)
+    p.saved = text.clone()
+    p.doc = document(move text)
+    p.undo_tags.clear()
+    p.redo_tags.clear()
+    p.typing = false
+    p.goal = .None
+    p.index()
+    let at = p.starts[std.num.min(line, p.starts.len() - 1)]
+    p.sel = ui.doc.Selection { anchor: at, caret: at }
+}
+
+fn Pane.index(mut p: Pane) {
+    p.starts.clear()
+    p.starts.push(0)
+    let text = p.doc.text()
+    for i in 0..text.len {
+        if text.byte(i) == '\n' { p.starts.push(i + 1) }
+    }
+}
+
+fn Pane.modified(p: Pane) -> bool { p.doc.text() != p.saved }
+
+fn Pane.lines(p: Pane) -> u64 { p.starts.len() }
+
+/// The first byte after a line, with its line break.
+fn Pane.line_end(p: Pane, line: u64) -> u64 {
+    if line + 1 < p.starts.len() { p.starts[line + 1] } else { p.doc.len() }
+}
+
+/// The first byte of a line. A line after the last line starts at the end of the text.
+fn Pane.line_start(p: Pane, line: u64) -> u64 {
+    if line < p.starts.len() { p.starts[line] } else { p.doc.len() }
+}
+
+/// The byte where the visible part of a line stops, before the line break.
+fn Pane.text_end(p: Pane, line: u64) -> u64 {
+    let text = p.doc.text()
+    let from = p.line_start(line)
+    let end = p.line_end(line)
+    if end > from && text.byte(end - 1) == '\n' { end -= 1 }
+    if end > from && text.byte(end - 1) == '\r' { end -= 1 }
+    end
+}
+
+fn Pane.line_text(p: Pane, line: u64) -> view str from { p } {
+    p.doc.text()[p.line_start(line)..p.text_end(line)]
+}
+
+fn Pane.line_of(p: Pane, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = p.starts.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if p.starts[mid] <= at { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+/// The end of the visible character that starts at `at`.
+fn next_char(text: str, at: u64) -> u64 {
+    if at >= text.len { return text.len }
+    ui.doc.boundary(text, at + 1, .After)
+}
+
+fn prev_char(text: str, at: u64) -> u64 {
+    if at == 0 { return 0 }
+    ui.doc.boundary(text, at - 1, .Before)
+}
+
+/// The number of columns for one visible character that starts in column `col`.
+fn cell_width(line: str, at: u64, end: u64, col: u64) -> u64 {
+    let c = line.byte(at)
+    if c == '\t' { return TAB - col % TAB }
+    if c < 128 { return 1 }
+    std.num.max(ui.tokens.cluster_width_with(line, at, end, .Unicode), 1)
+}
+
+/// The column of a byte in a line.
+fn column_of(line: str, at: u64) -> u64 {
+    let col: u64 = 0
+    let i: u64 = 0
+    while i < at && i < line.len {
+        let next = next_char(line, i)
+        col += cell_width(line, i, next, col)
+        i = next
+    }
+    col
+}
+
+/// The byte nearest to a column. A position in the right half of a character is after it.
+fn byte_of(line: str, target: f64) -> u64 {
+    let col: u64 = 0
+    let i: u64 = 0
+    while i < line.len {
+        let next = next_char(line, i)
+        let w = cell_width(line, i, next, col)
+        if target < col.to_f64() + w.to_f64() / 2.0 { return i }
+        col += w
+        i = next
+    }
+    line.len
+}
+
+fn Pane.caret_column(p: Pane) -> u64 {
+    let line = p.line_of(p.sel.caret)
+    column_of(p.line_text(line), p.sel.caret - p.starts[line])
+}
+
+fn Pane.range(p: Pane) -> ui.doc.ByteSpan {
+    ui.doc.ByteSpan { start: std.num.min(p.sel.anchor, p.sel.caret), end: std.num.max(p.sel.anchor, p.sel.caret) }
+}
+
+fn Pane.selected(p: Pane) -> str {
+    let r = p.range()
+    p.doc.text()[r.start..r.end].clone()
+}
+
+/// Put the caret at a byte. `extend` keeps the other end of the selection.
+fn Pane.place(mut p: Pane, at: u64, extend: bool) {
+    p.sel = ui.doc.Selection { anchor: if extend { p.sel.anchor } else { at }, caret: at }
+    p.typing = false
+    p.goal = .None
+}
+
+/// Replace the bytes `start..end`. `join` adds the edit to the previous undo step.
+fn Pane.replace(mut p: Pane, start: u64, end: u64, text: str, join: bool) -> bool {
+    if p.read_only { return false }
+    let sel = ui.doc.Selection { anchor: start, caret: end }
+    let .Some(d) = p.doc.apply(p.doc.rev(), .Replace { selection: sel, text: text.clone() }) else { return false }
+    if !join || p.undo_tags.is_empty() { p.tag += 1 }
+    p.undo_tags.push(p.tag)
+    p.redo_tags.clear()
+    p.index()
+    p.place(d.at + d.inserted_len, false)
+    true
+}
+
+/// Type a text at the caret. Letters in a row undo together, up to the next space.
+fn Pane.insert(mut p: Pane, text: str) -> bool {
+    let r = p.range()
+    let join = p.typing && r.len() == 0
+    let done = p.replace(r.start, r.end, text, join)
+    p.typing = done && text != " " && text != "\n"
+    done
+}
+
+fn Pane.newline(mut p: Pane) -> bool {
+    let end = if p.starts.len() > 1 { p.starts[1] } else { 0 }
+    let crlf = end >= 2 && p.doc.text().byte(end - 2) == '\r'
+    p.insert(if crlf { "\r\n" } else { "\n" })
+}
+
+/// Insert a tab if the text uses tabs. If not, insert spaces up to the next tab stop.
+fn Pane.tab(mut p: Pane) -> bool {
+    if p.doc.text().contains("\n\t") || p.doc.text().starts_with("\t") { return p.insert("\t") }
+    p.insert(std.text.repeat(" ", TAB - p.caret_column() % TAB))
+}
+
+/// Delete the selection. With no selection, delete the text between the caret and a movement.
+fn Pane.erase(mut p: Pane, how: Move) -> bool {
+    let r = p.range()
+    if r.len() > 0 { return p.replace(r.start, r.end, "", false) }
+    let to = p.target(how)
+    p.replace(std.num.min(to, p.sel.caret), std.num.max(to, p.sel.caret), "", false)
+}
+
+fn Pane.move_caret(mut p: Pane, how: Move, extend: bool) {
+    let r = p.range()
+    // An arrow key without Shift first goes to the edge of the selection.
+    if !extend && r.len() > 0 && (how is .Left | .Right) {
+        p.place(if how is .Left { r.start } else { r.end }, false)
+        return
+    }
+    let vertical = how is .Up | .Down | .Lines { .. }
+    let col = p.goal ?? p.caret_column()
+    p.goal = .Some(col)
+    p.place_kept(p.target(how), extend)
+    p.goal = if vertical { .Some(col) } else { .None }
+}
+
+priv fn Pane.place_kept(mut p: Pane, at: u64, extend: bool) {
+    p.sel = ui.doc.Selection { anchor: if extend { p.sel.anchor } else { at }, caret: at }
+    p.typing = false
+}
+
+priv fn Pane.target(p: Pane, how: Move) -> u64 {
+    let text = p.doc.text()
+    let at = p.sel.caret
+    let line = p.line_of(at)
+    match how {
+        .Left => prev_char(text, at)
+        .Right => next_char(text, at)
+        .WordLeft => {
+            while at > 0 && !word_byte(text.byte(at - 1)) { at -= 1 }
+            while at > 0 && word_byte(text.byte(at - 1)) { at -= 1 }
+            at
+        }
+        .WordRight => {
+            while at < text.len && !word_byte(text.byte(at)) { at += 1 }
+            while at < text.len && word_byte(text.byte(at)) { at += 1 }
+            at
+        }
+        .LineStart => p.starts[line]
+        .LineEnd => p.text_end(line)
+        .Start => 0
+        .End => text.len
+        .Up => p.vertical(line, -1)
+        .Down => p.vertical(line, 1)
+        .Lines { n } => p.vertical(line, n)
+    }
+}
+
+priv fn Pane.vertical(p: Pane, line: u64, n: i64) -> u64 {
+    let to = line.to_i64() + n
+    if to < 0 { return 0 }
+    if to >= p.starts.len().to_i64() { return p.doc.len() }
+    let col = p.goal ?? p.caret_column()
+    p.starts[to.to_u64()] + byte_of(p.line_text(to.to_u64()), col.to_f64())
+}
+
+/// Select the word at the caret, for a double click.
+fn Pane.select_word(mut p: Pane) {
+    let text = p.doc.text()
+    let from = p.sel.caret
+    let to = from
+    while from > 0 && word_byte(text.byte(from - 1)) { from -= 1 }
+    while to < text.len && word_byte(text.byte(to)) { to += 1 }
+    p.sel = ui.doc.Selection { anchor: from, caret: to }
+}
+
+fn Pane.select_line(mut p: Pane) {
+    let line = p.line_of(p.sel.caret)
+    p.sel = ui.doc.Selection { anchor: p.starts[line], caret: p.line_end(line) }
+}
+
+fn Pane.select_all(mut p: Pane) { p.sel = ui.doc.Selection { anchor: 0, caret: p.doc.len() } }
+
+fn Pane.undo(mut p: Pane) -> bool {
+    let changed = false
+    while !p.undo_tags.is_empty() {
+        let tag = p.undo_tags[p.undo_tags.len() - 1]
+        p.undo_tags.truncate(p.undo_tags.len() - 1)
+        let .Some(d) = p.doc.apply(p.doc.rev(), .Undo) else { break }
+        p.redo_tags.push(tag)
+        p.place(d.at + d.inserted_len, false)
+        changed = true
+        if p.undo_tags.is_empty() || p.undo_tags[p.undo_tags.len() - 1] != tag { break }
+    }
+    if changed { p.index() }
+    changed
+}
+
+fn Pane.redo(mut p: Pane) -> bool {
+    let changed = false
+    while !p.redo_tags.is_empty() {
+        let tag = p.redo_tags[p.redo_tags.len() - 1]
+        p.redo_tags.truncate(p.redo_tags.len() - 1)
+        let .Some(d) = p.doc.apply(p.doc.rev(), .Redo) else { break }
+        p.undo_tags.push(tag)
+        p.place(d.at + d.inserted_len, false)
+        changed = true
+        if p.redo_tags.is_empty() || p.redo_tags[p.redo_tags.len() - 1] != tag { break }
+    }
+    if changed { p.index() }
+    changed
+}

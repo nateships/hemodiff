@@ -1,0 +1,313 @@
+/// The look of the window. Venous blue is the left text and arterial red is the right text.
+/// A vessel joins the two sides of each change.
+namespace hemodiff
+
+priv const FONT_PT: f32 = 13.0
+priv const HEADER_H: f32 = 46.0
+priv const FOOTER_H: f32 = 28.0
+
+priv fn ground() -> ui.Color { ui.Color.from_rgb(0x110b0d, 1.0) }
+priv fn clot() -> ui.Color { ui.Color.from_rgb(0x1b1114, 1.0) }
+priv fn bone() -> ui.Color { ui.Color.from_rgb(0xf3e7e4, 1.0) }
+priv fn ash() -> ui.Color { ui.Color.from_rgb(0x9a8084, 1.0) }
+priv fn venous() -> ui.Color { ui.Color.from_rgb(0x5468e0, 1.0) }
+priv fn arterial() -> ui.Color { ui.Color.from_rgb(0xdc1f3a, 1.0) }
+
+priv fn blood_of(s: Side) -> ui.Color { match s { .Left => venous(), .Right => arterial() } }
+
+fn area_id() -> ui.Id { ui.key("root").child("area") }
+
+/// The strength of the color behind a change. The current change is stronger.
+priv fn tint(here: bool) -> f32 { if here { 0.22 } else { 0.1 } }
+
+priv fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let cell_w = v.measure_text("MMMMMMMMMM", mono(FONT_PT)) / 10.0
+    let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 } }
+    let root = v.style(ui.Style { bg: .Some(ground()) })
+    v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
+        header(a, mut v)
+        let clip = v.style(ui.Style { clip_children: true })
+        v.row("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
+            pane(a, g, .Left, mut v)
+            gutter(a, g, mut v)
+            pane(a, g, .Right, mut v)
+            map(a, g, mut v)
+        }
+        v.on_input { move e =>
+            match e.kind {
+                .Down { button, clicks } if button is .Left => .Send(.Down { g, x: e.x, y: e.y, clicks, mods: e.mods })
+                .Move => .Send(if dragging(a) { .Drag { g, x: e.x, y: e.y } } else { .Hover { g, x: e.x, y: e.y } })
+                .Up { .. } | .Cancel => .Send(.Up)
+                .Leave => .Send(.Leave)
+                .Wheel { dx, dy, precise } => {
+                    let k: f32 = if precise { 1.0 } else { CELL_H * 3.0 }
+                    .Send(.Wheel { g, dx: dx * k, dy: dy * k })
+                }
+                // The window has its own bindings for these keys.
+                .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
+                .Key { key, .. } => .Send(.Key { g, key, mods: e.mods })
+                .Text { text } => .Send(.Text { g, text: text.clone() })
+                _ => .Pass
+            }
+        }
+        footer(a, mut v)
+    }
+    let close: u8 = 'w'
+    let quit: u8 = 'q'
+    v.key(.Char { ch: close.to_u32() }, ui.Mods { cmd: true }, .Close)
+    v.key(.Char { ch: quit.to_u32() }, ui.Mods { cmd: true }, .Close)
+}
+
+priv fn dragging(a: App) -> bool { !(a.drag is .None) }
+
+priv fn header(a: App, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(clot()) })
+    v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H }, align: .Center }) { mut v =>
+        title(a, .Left, mut v)
+        let button = v.style(ui.Style {
+            color: .Some(bone()), bg: .Some(ui.Color.clear()), hover_bg: .Some(arterial().with_alpha(0.35)),
+            radius: 13.0, font: ui.Font.aligned(15.0, ui.FACE_MEDIUM, .Center)
+        })
+        let count = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
+        v.row("changes", ui.Box { w: .Fixed { pt: 176.0 }, h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+            v.button_box("previous", "‹", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, button, .Step { n: -1 })
+            v.text_box("count", counter(a), .Fixed { pt: 100.0 }, .Hug, count)
+            v.button_box("next", "›", .Fixed { pt: 26.0 }, .Fixed { pt: 26.0 }, button, .Step { n: 1 })
+        }
+        title(a, .Right, mut v)
+    }
+}
+
+fn counter(a: App) -> str {
+    let n = a.chunks.len()
+    if n == 0 { return "No changes" }
+    match a.current {
+        .Some(i) => "${i + 1} of ${n}"
+        .None => if n == 1 { "1 change" } else { "${n} changes" }
+    }
+}
+
+priv fn title(a: App, s: Side, mut v: ui.View<Msg>) {
+    let p = s.ix()
+    let name = a.panes[p].name.clone()
+    let leaf = try { std.path.file_name_in(.Posix, name)? } catch { std.NotFound => name.clone() }
+    let dir = name[0..name.len - leaf.len].clone()
+    let state = if a.panes[p].read_only { "read-only" } else if a.panes[p].modified() { "unsaved" } else { "" }
+    let key = match s { .Left => "title_left", .Right => "title_right" }
+    v.stack(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // The drop is hollow when the text is saved, and full when the text needs a save.
+        let ink = blood_of(s)
+        let full = a.panes[p].modified()
+        v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(18.0, HEADER_H / 2.0 - 5.0, 10.0, 10.0), radius: 5.0
+            fill: if full { ink } else { ink.with_alpha(0.18) }, border_w: 1.5, border_color: ink
+        })
+        let x: f32 = 40.0
+        let line = ui.Font.sized(13.0, ui.FACE_REGULAR)
+        let strong = ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
+        for (text, font, color) in [(dir, line, ash()), (leaf, strong, bone()), (state, line, ink)] {
+            if text.len == 0 { continue }
+            let w = v.measure_text(text, font)
+            v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, (HEADER_H - CELL_H) / 2.0, w + 4.0, CELL_H), font, color })
+            x += w + (if text.ends_with("/") { 0.0 } else { 10.0 })
+        }
+    }
+}
+
+priv fn pane(a: App, g: Geo, s: Side, mut v: ui.View<Msg>) {
+    let p = s.ix()
+    let clip = v.style(ui.Style { clip_children: true })
+    let key = match s { .Left => "left", .Right => "right" }
+    let width = g.pane_w()
+    let number_w = a.number_w()
+    let ink = blood_of(s)
+    let first = std.num.max<f64>(a.top(s) / CELL_H.to_f64(), 0.0).to_u64()
+    let last = std.num.min(first + (g.h / CELL_H).to_u64() + 2, a.panes[p].lines())
+    v.stack(key, ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+        for i in 0..a.chunks.len() {
+            let c = a.chunks[i]
+            let y0 = a.line_y(s, c.start(s))
+            let y1 = a.line_y(s, c.end(s))
+            if y1 < 0.0 || y0 > g.h { continue }
+            let here = a.current == .Some(i)
+            if c.len(s) == 0 {
+                // The other side has lines that go here.
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0 - 1.0, width, 2.0), fill: blood_of(s.other()).with_alpha(if here { 0.9 } else { 0.5 }) })
+            } else {
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, width, y1 - y0), fill: ink.with_alpha(tint(here)) })
+            }
+        }
+        v.row("columns", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.stack("numbers", ui.Box { w: .Fixed { pt: number_w }, h: .Fill }) { mut v =>
+                let here = a.panes[p].line_of(a.panes[p].sel.caret)
+                for line in first..last {
+                    v.paint_text("${line + 1}", ui.PaintText {
+                        at: ui.Rect.new(0.0, a.line_y(s, line), number_w - 12.0, CELL_H)
+                        font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right)
+                        color: if a.active == s && line == here { bone() } else { ash().with_alpha(0.75) }
+                    })
+                }
+            }
+            v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => lines_of(a, g, s, first, last, mut v) }
+        }
+    }
+}
+
+priv fn lines_of(a: App, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<Msg>) {
+    let p = s.ix()
+    let width = g.pane_w() - a.number_w()
+    for w in (match s { .Left => a.words.left, .Right => a.words.right }) {
+        span(a, g, s, w, first, last, blood_of(s).with_alpha(0.5), 3.0, false, mut v)
+    }
+    if a.active == s {
+        span(a, g, s, a.panes[p].range(), first, last, bone().with_alpha(0.22), 0.0, true, mut v)
+        let line = a.panes[p].line_of(a.panes[p].sel.caret)
+        let x = a.panes[p].caret_column().to_f32() * g.cell_w - a.scroll_x
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(s, line) + 1.0, 2.0, CELL_H - 2.0), fill: bone(), radius: 1.0 })
+    }
+    for line in first..last {
+        text_line(a.panes[p].line_text(line), 0.0 - a.scroll_x, a.line_y(s, line), g.cell_w, width, mut v)
+    }
+}
+
+/// Paint a byte range behind the text, one bar for each line.
+priv fn span(a: App, g: Geo, s: Side, r: ui.doc.ByteSpan, first: u64, last: u64, fill: ui.Color, radius: f32, breaks: bool, mut v: ui.View<Msg>) {
+    let p = s.ix()
+    if r.len() == 0 { return }
+    let from = a.panes[p].line_of(r.start)
+    let to = a.panes[p].line_of(r.end)
+    for line in std.num.max(from, first)..std.num.min(to + 1, last) {
+        let start = a.panes[p].starts[line]
+        let text = a.panes[p].line_text(line)
+        let x0 = if r.start > start { column_of(text, r.start - start) } else { 0 }
+        let x1 = column_of(text, std.num.min(r.end - start, text.len))
+        // A selected line break shows as one more column.
+        if breaks && line < to { x1 += 1 }
+        if x1 <= x0 { continue }
+        let x = x0.to_f32() * g.cell_w - a.scroll_x
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(s, line) + 1.0, (x1 - x0).to_f32() * g.cell_w, CELL_H - 2.0), fill, radius })
+    }
+}
+
+/// Paint one line in cells. ASCII text is one run, and each other character has its own run.
+priv fn text_line(line: str, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.View<Msg>) {
+    let col: u64 = 0
+    let i: u64 = 0
+    while i < line.len {
+        let start = i
+        let at = x + col.to_f32() * cell_w
+        if at > width { return }
+        while i < line.len && line.byte(i) < 128 && line.byte(i) != '\t' && i - start < 512 { i += 1 }
+        if i == start {
+            i = next_char(line, start)
+            col += cell_width(line, start, i, col)
+            if line.byte(start) == '\t' { continue }
+        } else {
+            // The next character can be a mark that joins the last ASCII letter.
+            col += i - start
+        }
+        let end = x + col.to_f32() * cell_w
+        if end < 0.0 { continue }
+        v.paint_text(line[start..i], ui.PaintText { at: ui.Rect.new(at, y, end - at + cell_w, CELL_H), font: mono(FONT_PT), color: bone() })
+    }
+}
+
+priv fn gutter(a: App, g: Geo, mut v: ui.View<Msg>) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("gutter", ui.Box { style: clip, w: .Fixed { pt: GUTTER }, h: .Fill }) { mut v =>
+        for i in 0..a.chunks.len() {
+            let c = a.chunks[i]
+            let l0 = a.line_y(.Left, c.a0)
+            let l1 = a.line_y(.Left, c.a1)
+            let r0 = a.line_y(.Right, c.b0)
+            let r1 = a.line_y(.Right, c.b1)
+            if (l1 < 0.0 && r1 < 0.0) || (l0 > g.h && r0 > g.h) { continue }
+            let alpha = tint(a.current == .Some(i))
+            let from = if c.len(.Left) == 0 { arterial() } else { venous() }
+            let to = if c.len(.Right) == 0 { venous() } else { arterial() }
+            vessel(l0, l1, r0, r1, from.with_alpha(alpha), to.with_alpha(alpha), mut v)
+        }
+        v.stack("badges", ui.Box { w: .Fill, h: .Fill }) { mut v => badges(a, g, mut v) }
+    }
+}
+
+priv fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+    ui.Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
+}
+
+/// A curved band from the left edge `l0..l1` to the right edge `r0..r1`. The band is upright
+/// slices of one pixel, because triangles show a seam at each shared edge.
+priv fn vessel(l0: f32, l1: f32, r0: f32, r1: f32, from: ui.Color, to: ui.Color, mut v: ui.View<Msg>) {
+    let slice: f32 = 0.5
+    let x: f32 = 0.0
+    while x < GUTTER {
+        let t = (x + slice / 2.0) / GUTTER
+        let (y0, y1) = edge(l0, l1, r0, r1, t)
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y0, slice, y1 - y0), fill: mix(from, to, t) })
+        x += slice
+    }
+}
+
+/// The top and the bottom of a vessel at `t`. A vessel is never thinner than 2 points.
+priv fn edge(l0: f32, l1: f32, r0: f32, r1: f32, t: f32) -> (f32, f32) {
+    let k = t * t * (3.0 - 2.0 * t)
+    let y0 = l0 + (r0 - l0) * k
+    let y1 = l1 + (r1 - l1) * k
+    let thin = std.num.max<f32>(2.0 - (y1 - y0), 0.0) / 2.0
+    (y0 - thin, y1 + thin)
+}
+
+priv fn badges(a: App, g: Geo, mut v: ui.View<Msg>) {
+    for i in 0..a.chunks.len() {
+        for from in [Side.Left, Side.Right] {
+            let b = Badge { chunk: i, from }
+            let (x, y) = a.badge_at(b)
+            if y < -BADGE || y > g.h + BADGE { continue }
+            let hot = a.hover == .Some(b)
+            let empty = a.chunks[i].len(from) == 0
+            let ink = blood_of(if empty { from.other() } else { from })
+            let r = if hot { BADGE + 1.5 } else { BADGE }
+            v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0), radius: r
+                fill: if hot { ink } else { ground() }, border_w: 1.5, border_color: ink
+            })
+            let mark = if empty { "×" } else if from is .Left { "→" } else { "←" }
+            v.paint_text(mark, ui.PaintText {
+                at: ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0)
+                font: ui.Font.aligned(11.0, ui.FACE_BOLD, .Center), color: bone()
+            })
+        }
+    }
+}
+
+/// The whole comparison in one strip. Click or drag to scroll.
+priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
+    let rows = a.rows()
+    v.stack("map", ui.Box { w: .Fixed { pt: MAP }, h: .Fill }) { mut v =>
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: clot() })
+        for c in a.chunks {
+            let y = (row_at(a.chunks, .Left, c.a0.to_f64()) / rows).to_f32() * g.h
+            let h = std.num.max<f32>((c.rows().to_f64() / rows).to_f32() * g.h, 2.0)
+            if c.len(.Left) > 0 { v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, y, 4.0, h), fill: venous() }) }
+            if c.len(.Right) > 0 { v.paint_rect(ui.PaintRect { at: ui.Rect.new(7.0, y, 4.0, h), fill: arterial() }) }
+        }
+        let shown = std.num.min<f64>(g.h.to_f64() / CELL_H.to_f64() / rows, 1.0).to_f32() * g.h
+        if shown < g.h {
+            let y = (a.row / rows).to_f32() * (g.h - shown)
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: bone().with_alpha(0.12), border_w: 1.0, border_color: bone().with_alpha(0.25) })
+        }
+    }
+}
+
+priv fn footer(a: App, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(clot()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
+    let note = v.style(ui.Style { color: .Some(bone()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
+    let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
+    v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
+        v.text_box("note", text, .Fill, .Hug, note)
+        v.text_box("keys", "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save", .Hug, .Hug, keys)
+    }
+}

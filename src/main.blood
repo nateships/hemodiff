@@ -1,0 +1,47 @@
+namespace hemodiff
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        match run(args) {
+            .Exit(code) => code
+            .Window(o) => run_window(o, args)
+        }
+    }
+}
+
+enum Outcome { Exit(u8), Window(Options) }
+
+/// Do everything that does not need a window. This function has no `ui.WindowHost`, so the
+/// compiler proves that a comparison without --open cannot open a window and block an agent.
+fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    try {
+        let o = parse(args)?
+        if o.open || o.screenshot.len > 0 { return .Window(move o) }
+        if o.help { std.sys.Stdio.write_out(HELP)?; return .Exit(SAME) }
+        if o.version { std.sys.Stdio.write_out("hemodiff ${VERSION}\n")?; return .Exit(SAME) }
+        o.color = std.sys.Stdio.is_tty(1) && std.sys.Env.var("NO_COLOR") is .None
+        .Exit(report(o)?)
+    } catch {
+        BadUsage { message } => .Exit(trouble("${message}\nTry 'hemodiff --help'."))
+        std.sys.IoError { kind, path } => .Exit(trouble("${path}: ${kind.message()}"))
+    }
+}
+
+fn run_window(o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, ui.WindowHost } {
+    try {
+        let a = load(o)?
+        if o.screenshot.len > 0 { return if screenshot(a, o.screenshot) { SAME } else { TROUBLE } }
+        if o.wait { return show(move a) }
+        open_and_return(args)?
+        SAME
+    } catch {
+        BadUsage { message } => trouble(message)
+        std.sys.IoError { kind, path } => trouble("${path}: ${kind.message()}")
+    }
+}
+
+fn trouble(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hemodiff: ${message}")
+    TROUBLE
+}

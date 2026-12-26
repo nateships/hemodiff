@@ -1,0 +1,101 @@
+namespace hemodiff
+
+/// Run the program against files in memory. The result is the exit status, stdout and stderr.
+priv fn ran(files: Vec<(str, str)>, args: Vec<str>) -> (u8, str, str) fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
+        for (path, text) in files {
+            let dir = try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "." }
+            if dir != "." { std.sys.Fs.make_dir_all(dir)? }
+            std.sys.Fs.write(path, std.bytes.of_str(text))?
+        }
+        let .Exit(code) = run(args) else { return (255, "", "a window") }
+        (code, std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?)
+    }
+}
+
+test "equal files print nothing and exit 0" {
+    let (code, out, _) = ran([("a", "x\n"), ("b", "x\n")], ["a", "b"])?
+    assert code == 0
+    assert out == ""
+}
+
+test "different files print a unified diff and exit 1" {
+    let (code, out, _) = ran([("a", "one\ntwo\nthree\n"), ("b", "one\n2\nthree\n")], ["a", "b"])?
+    assert code == 1
+    assert out == "--- a\n+++ b\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n"
+}
+
+test "a missing last newline is visible" {
+    let (_, out, _) = ran([("a", "x"), ("b", "x\n")], ["a", "b"])?
+    assert out == "--- a\n+++ b\n@@ -1 +1 @@\n-x\n\\ No newline at end of file\n+x\n"
+}
+
+test "ignored white space counts as equal" {
+    let files: Vec<(str, str)> = [("a", "f( x )\n"), ("b", "f(x)\n")]
+    let (code, out, _) = ran(files, ["-w", "a", "b"])?
+    assert code == 0
+    assert out == ""
+    let (strict, _, _) = ran(files, ["a", "b"])?
+    assert strict == 1
+}
+
+test "labels replace the paths in the header" {
+    let (_, out, _) = ran([("a", "1\n"), ("b", "2\n")], ["--label", "old", "--label", "new", "a", "b"])?
+    assert out.starts_with("--- old\n+++ new\n")
+}
+
+test "brief and stat give one line for each file" {
+    let files: Vec<(str, str)> = [("a", "1\n2\n"), ("b", "1\n3\n4\n")]
+    let (_, brief, _) = ran(files, ["-q", "a", "b"])?
+    assert brief == "Files a and b differ\n"
+    let (_, stat, _) = ran(files, ["--stat", "a", "b"])?
+    assert stat == "+2 -1 b\n"
+}
+
+test "directories show changed, added and removed files, and skip .git" {
+    let (code, out, _) = ran([
+        ("l/same", "s\n"), ("r/same", "s\n"),
+        ("l/sub/mod", "1\n"), ("r/sub/mod", "2\n"),
+        ("l/gone", "g\n"), ("r/new", "n\n"),
+        ("l/.git/HEAD", "x\n"), ("r/.git/HEAD", "y\n"),
+    ], ["l", "r"])?
+    assert code == 1
+    assert out.contains("--- l/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-g\n")
+    assert out.contains("--- /dev/null\n+++ r/new\n@@ -0,0 +1 @@\n+n\n")
+    assert out.contains("--- l/sub/mod\n+++ r/sub/mod\n")
+    assert !out.contains("same")
+    assert !out.contains(".git")
+}
+
+test "a file and a directory compare the file with its namesake" {
+    let (code, out, _) = ran([("x/f", "1\n"), ("d/f", "2\n")], ["x/f", "d"])?
+    assert code == 1
+    assert out.starts_with("--- x/f\n+++ d/f\n")
+}
+
+test "binary files give a message and no content" {
+    let (code, out, _) = ran([("a", "\0a"), ("b", "\0b")], ["a", "b"])?
+    assert code == 1
+    assert out == "Binary files a and b differ\n"
+}
+
+test "errors go to stderr and exit 2" {
+    let (missing, out, err) = ran([("a", "1\n")], ["a", "nope"])?
+    assert missing == 2
+    assert out == ""
+    assert err.contains("nope")
+    let (usage, _, _) = ran([], ["a"])?
+    assert usage == 2
+    let (unknown, _, text) = ran([], ["--nope", "a", "b"])?
+    assert unknown == 2
+    assert text.contains("--nope")
+}
+
+test "only --open asks for a window" {
+    let files: Vec<(str, str)> = [("a", "1\n"), ("b", "2\n")]
+    let (code, _, err) = ran(files, ["--open", "a", "b"])?
+    assert code == 255
+    assert err == "a window"
+    let (wait, _, _) = ran(files, ["--wait", "a", "b"])?
+    assert wait == 2
+}

@@ -1,0 +1,111 @@
+namespace hemodiff
+
+pub const VERSION: str = "0.0.0" // x-release-please-version
+
+pub const HELP: str = "Compare two files or two directories.
+
+Usage: hemodiff [options] LEFT RIGHT
+
+hemodiff prints the differences and exits. It opens a window only when you
+use --open, so a script or an agent never waits for a person.
+
+Output
+  -U, --context N        show N lines of context (default 3)
+      --stat             show the number of changed lines for each file
+  -q, --brief            show only the names of the files that differ
+      --label NAME       use NAME in the header (first LEFT, then RIGHT)
+
+Comparison
+  -w, --ignore-all-space       ignore all white space
+  -b, --ignore-space-change    ignore changes in the amount of white space
+  -B, --ignore-blank-lines     ignore changes that only add or remove blank lines
+  -i, --ignore-case            ignore case
+
+Window
+      --open             open the comparison in a window and return immediately
+      --wait             with --open, return when the window closes
+
+Other
+  -h, --help             show this help
+  -V, --version          show the version
+
+Exit status: 0 no differences, 1 differences, 2 an error.
+A directory comparison skips .git, .hg, .svn and .DS_Store.
+"
+
+pub struct BadUsage { pub message: str }
+
+pub struct Options {
+    pub left: str = ""
+    pub right: str = ""
+    pub context: u64 = 3
+    pub stat: bool = false
+    pub brief: bool = false
+    pub labels: Vec<str> = []
+    pub compare: diff.Options = diff.Options {}
+    pub open: bool = false
+    pub wait: bool = false
+    pub help: bool = false
+    pub version: bool = false
+    pub color: bool = false
+    /// The hidden --screenshot option draws one frame to this file. The tests use it.
+    pub screenshot: str = ""
+}
+
+pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
+    let o = Options {}
+    let paths: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        match arg {
+            "-h" | "--help" => { o.help = true; return o }
+            "-V" | "--version" => { o.version = true; return o }
+            "--stat" => o.stat = true
+            "-q" | "--brief" => o.brief = true
+            "-w" | "--ignore-all-space" => o.compare.space = .All
+            "-b" | "--ignore-space-change" => o.compare.space = .Change
+            "-B" | "--ignore-blank-lines" => o.compare.ignore_blank = true
+            "-i" | "--ignore-case" => o.compare.ignore_case = true
+            "--open" => o.open = true
+            "--wait" => o.wait = true
+            "-U" | "--context" => o.context = count(arg, value(args, mut i, arg)?)?
+            "--label" => o.labels.push(value(args, mut i, arg)?)
+            "--screenshot" => o.screenshot = value(args, mut i, arg)?
+            "--" => {
+                while i < args.len() { paths.push(args[i].clone()); i += 1 }
+            }
+            _ => {
+                if arg.starts_with("-U") {
+                    o.context = count("-U", arg[2..arg.len].clone())?
+                } else if arg.starts_with("-") && arg.len > 1 {
+                    fail BadUsage { message: "unknown option '${arg}'" }
+                } else {
+                    paths.push(arg)
+                }
+            }
+        }
+    }
+    if paths.len() != 2 {
+        fail BadUsage { message: "give two paths to compare, not ${paths.len()}" }
+    }
+    if o.labels.len() > 2 { fail BadUsage { message: "use --label two times at most" } }
+    if o.wait && !o.open { fail BadUsage { message: "--wait needs --open" } }
+    o.left = paths[0].clone()
+    o.right = paths[1].clone()
+    o
+}
+
+priv fn value(args: Vec<str>, mut i: u64, name: str) -> str fails { BadUsage } {
+    if i >= args.len() { fail BadUsage { message: "${name} needs a value" } }
+    let v = args[i].clone()
+    i += 1
+    v
+}
+
+priv fn count(name: str, text: str) -> u64 fails { BadUsage } {
+    try { std.text.parse_u64(text)? } catch {
+        _ => fail BadUsage { message: "${name} needs a number, not '${text}'" }
+    }
+}
