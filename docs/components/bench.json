@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-26",
+  "machine": "Apple M5 Pro",
+  "macos": "27.3.1",
+  "tools": [
+    {
+      "name": "hemodiff",
+      "version": "0.0.0",
+      "ms": {
+        "small": 3,
+        "large": 5.5,
+        "rewrite": 5.6
+      }
+    },
+    {
+      "name": "GNU diff",
+      "version": "3.12",
+      "ms": {
+        "small": 1.4,
+        "large": 8.8,
+        "rewrite": 9.5
+      }
+    },
+    {
+      "name": "git diff",
+      "version": "2.54.0",
+      "ms": {
+        "small": 2.8,
+        "large": 16.6,
+        "rewrite": 10.9
+      }
+    },
+    {
+      "name": "Apple diff",
+      "version": "macOS 27.3.1",
+      "ms": {
+        "small": 1.1,
+        "large": 21.5,
+        "rewrite": 54.3
+      }
+    },
+    {
+      "name": "delta",
+      "version": "0.25.0",
+      "ms": {
+        "small": 15.1,
+        "large": 178.8,
+        "rewrite": 414.4
+      }
+    },
+    {
+      "name": "difftastic",
+      "version": "0.72.0",
+      "ms": {
+        "small": 11.4,
+        "large": 120.5,
+        "rewrite": 1568.2
+      }
+    }
+  ]
+}

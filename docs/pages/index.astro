@@ -2,6 +2,7 @@
 import data from "blume:data";
 import Command from "../components/Command.astro";
 import Vessel from "../components/Vessel.astro";
+import bench from "../components/bench.json";
 import "../components/page.css";
 
 const github = "https://github.com/nateships/hemodiff";
@@ -9,6 +10,21 @@ const title = "hemodiff: compare in the terminal, merge side by side";
 const description =
   "A diff and merge tool for macOS. It prints the diff and exits, so scripts and agents never wait for a window.";
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
+
+const inputs = [
+  { key: "small", name: "38 lines", change: "a small edit" },
+  { key: "large", name: "100,000 lines", change: "1% changed" },
+  { key: "rewrite", name: "20,000 lines", change: "40% changed" },
+] as const;
+// delta and difftastic do a different job, so they get numbers but no bars.
+const others = ["delta", "difftastic"];
+const lineTools = bench.tools.filter((tool) => !others.includes(tool.name));
+const longest = (key: "small" | "large" | "rewrite") => Math.max(...lineTools.map((tool) => tool.ms[key]));
+const ms = (value: number) => `${value.toLocaleString("en-US", value < 100 ? { minimumFractionDigits: 1 } : { maximumFractionDigits: 0 })} ms`;
+const versions = bench.tools
+  .filter((tool) => tool.name !== "Apple diff")
+  .map((tool) => `${tool.name} ${tool.version}`)
+  .join(", ");
 
 const install = "brew install --cask nateships/tap/hemodiff";
 const git = `git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'`;
@@ -149,6 +165,43 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
             <tr><th scope="row"><code>hemodiff --open --wait old new</code></th><td>The window, for two files</td><td>When you close the window</td></tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <section class="speed">
+      <div class="wrap">
+        <div class="lead">
+          <h2>100,000 lines in {ms(bench.tools[0].ms.large)}</h2>
+          <p>On large files, hemodiff prints the diff before the other tools do. On a small file, the other three line diffs are faster, by 2 ms or less.</p>
+        </div>
+
+        <table>
+          <caption class="status">Time to compare two files</caption>
+          <thead>
+            <tr>
+              <td></td>
+              {inputs.map(({ name, change }) => <th scope="col">{name} <small>{change}</small></th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {bench.tools.map((tool) => (
+              <tr class:list={{ us: tool.name === "hemodiff" }}>
+                <th scope="row">{tool.name}</th>
+                {inputs.map(({ key }) => (
+                  <td>
+                    {ms(tool.ms[key])}
+                    {!others.includes(tool.name) && <i style={`width: ${(100 * tool.ms[key]) / longest(key)}%`} />}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div class="method">
+          <p>The first four are line diffs and print the same format. The bars compare them, and each column has its own scale. delta adds color to the output of git diff. difftastic compares syntax, which is more work, and changes to a line diff for the two large inputs because they are above its limits.</p>
+          <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. To repeat them, run <code>mise run bench</code>. <a href={`${github}/blob/main/scripts/bench.mjs`}>Read the script</a></p>
+        </div>
       </div>
     </section>
 
