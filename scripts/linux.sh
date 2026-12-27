@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 arch="$(uname -m)"
 out="build/linux-$arch"
 mkdir -p "$out"
-BLOOD_CPU=generic blood build --target "$arch-unknown-linux-musl" -o "$out/hemodiff"
+# Blood takes the newest clang on the computer, but clang 20 for arm64 does not
+# find the files of GCC for a musl target. So use the default clang.
+BLOOD_CC="${BLOOD_CC:-$(command -v clang)}" BLOOD_CPU=generic blood build --target "$arch-unknown-linux-musl" -o "$out/hemodiff"
 
 expect() {
   local want="$1" got=0
