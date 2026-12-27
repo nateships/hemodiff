@@ -233,3 +233,32 @@ test "an image that another program saves again shows in the window" {
         assert d.pics.found.h == 60
     }
 }
+
+test "two images that are too large together give their sizes, and the window shows the bytes" {
+    provide { std.sys.MemFs, FakeTrash } {
+        // Together the images need 9000 x 9000 pixels, which is more than one image can have.
+        let wide = png(9000, 1, [])?
+        let tall = png(1, 9000, [])?
+        assert image_line(wide.view_of(), tall.view_of(), "a", "b", 0) == .Some("Images a and b differ: 9000x1 and 1x9000")
+        let w = Paper {}
+        assert w.images(wide.view_of(), tall.view_of(), "a", "b", 0)
+        assert w.list[0].what == "different sizes"
+        std.sys.Fs.write("/a.png", wide)?
+        std.sys.Fs.write("/b.png", tall)?
+        let d = load_desk(Options { left: "/a.png", right: "/b.png" })?
+        assert !d.viewing() && d.app.hex
+        assert d.app.note == "/a.png and /b.png together are too large for the GUI: 9000 x 9000 pixels. The window shows the bytes."
+        // A new image that does not fit with the other image does not replace the last image.
+        std.sys.Fs.write("/b.png", png(9000, 2, [])?)?
+        let v = load_desk(Options { left: "/a.png", right: "/b.png" })?
+        assert v.viewing()
+        std.sys.Fs.write("/b.png", tall)?
+        assert !v.pics.poll()
+        assert v.pics.sides[1].img.h == 2
+        // Two new images that fit together replace the last images. Each new image does not fit
+        // with the last image on the other side.
+        std.sys.Fs.write("/a.png", png(2, 9000, [])?)?
+        assert v.pics.poll()
+        assert v.pics.sides[0].img.w == 2 && v.pics.sides[1].img.w == 1
+    }
+}

@@ -2,7 +2,10 @@ namespace hemodiff
 
 /// A PDF file with one page for each content. The font F1 has one byte for each code, and the font
 /// F2 has two bytes and a table that gives their text.
-fn paper(contents: Vec<str>) -> Vec<u8> {
+fn paper(contents: Vec<str>) -> Vec<u8> { paper_with("[16 [500 500] 18 18 700]", contents) }
+
+/// The same file as `paper`, with the widths `widths` for the font F2.
+priv fn paper_with(widths: str, contents: Vec<str>) -> Vec<u8> {
     let codes = "beginbfchar <0001> <65E5> <0002> <D83DDE00> endbfchar beginbfrange <0010> <0012> <0061> <0020> <0021> [<00660069> <FB02>] endbfrange"
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>"
@@ -10,7 +13,7 @@ fn paper(contents: Vec<str>) -> Vec<u8> {
         "<< /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /X 8 0 R >> >>"
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /Widths [500 500 500] /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [1 /fi /uni00E9 /Omega] >> >>"
         "<< /Type /Font /Subtype /Type0 /BaseFont /Wide /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>"
-        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Wide /DW 1000 /W [16 [500 500] 18 18 700] >>"
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Wide /DW 1000 /W ${widths} >>"
         "<< /Length ${codes.len} >>\nstream\n${codes}\nendstream"
         "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Matrix [1 0 0 1 0 -50] /Length 36 >>\nstream\nBT /F1 10 Tf 10 100 Td (form) Tj ET  \nendstream"
     ].to_vec()
@@ -74,6 +77,29 @@ test "each page knows its first line, and a new page changes no other line" {
 test "a damaged file gives a reason" {
     let bad = false
     try { let _ = pdf_text("a.pdf", b"%PDF-1.4\nnothing")? } catch { BadUsage { message } => bad = message.starts_with("hemodiff cannot read the text of a.pdf: ") }
+    assert bad
+}
+
+test "the widths of the fonts have a limit, and the text stays readable" {
+    // The letter a starts 9 points after the start of the letter c. If c has a width of 5 points,
+    // a space is between them. If c has a width of 10 points, no space is between them.
+    let content = "BT /F2 10 Tf 10 700 Td <0012> Tj 9 0 Td <0010> Tj ET"
+    assert pdf_text("a.pdf", paper_with("[18 18 500]", [content.clone()]).view_of())?.text == "c a\n"
+    // The first widths use all of the limit and give c a width of 10 points. The last width does
+    // not count.
+    let widths = ""
+    for _ in 0..WIDTHS_MAX / 65536 { widths.push("0 65535 1000 ") }
+    assert pdf_text("a.pdf", paper_with("[${widths}18 18 500]", [content.clone()]).view_of())?.text == "ca\n"
+}
+
+test "the drawings of a file have a limit" {
+    // Each page uses its content and the form X, which has 36 bytes.
+    let content = "BT /F1 10 Tf 10 700 Td (A) Tj ET /X Do"
+    let file = paper([content.clone(), content.clone()])
+    let size = 2 * (content.len + 36)
+    assert read_pdf(file.view_of(), size)?.text == "A\nform\n${PAGE_LINE}\nA\nform\n"
+    let bad = false
+    try { let _ = read_pdf(file.view_of(), size - 1)? } catch { e => bad = e == pdf.Error.LimitExceeded { what: "the size of the drawings" } }
     assert bad
 }
 

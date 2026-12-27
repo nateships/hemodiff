@@ -4,8 +4,10 @@ namespace hemodiff
 /// Compare the content of two files if they are images. One side can be empty.
 fn pics_of(left: Raw, right: Raw, tolerance: u8) -> Option<Pics> fails { BadUsage } {
     if !both_images(left.bytes.view_of(), right.bytes.view_of()) { return .None }
-    .Some(Pics.new(decoded(left.bytes, Picture { name: left.name.clone(), path: left.path.clone() })?
-        decoded(right.bytes, Picture { name: right.name.clone(), path: right.path.clone() })?, tolerance))
+    let a = decoded(left.bytes, Picture { name: left.name.clone(), path: left.path.clone() })?
+    let b = decoded(right.bytes, Picture { name: right.name.clone(), path: right.path.clone() })?
+    if !both_fit(a.img, b.img) { fail BadUsage { message: "${a.name} and ${b.name} together are too large for the GUI: ${std.num.max(a.img.w, b.img.w)} x ${std.num.max(a.img.h, b.img.h)} pixels" } }
+    .Some(Pics.new(move a, move b, tolerance))
 }
 
 priv fn decoded(bytes: Vec<u8>, p: Picture) -> Picture fails { BadUsage } {
@@ -45,7 +47,7 @@ fn Desk.take_pics(mut d: Desk, move p: Pics) needs { std.sys.Fs } {
 
 /// Load the images again when another program changes one of them.
 fn Pics.poll(mut p: Pics) -> bool needs { std.sys.Fs } {
-    let changed = false
+    let olds: Vec<(u64, Picture)> = []
     for i in 0..p.sides.len() {
         let path = p.sides[i].path.clone()
         if path == "" { continue }
@@ -60,10 +62,15 @@ fn Pics.poll(mut p: Pics) -> bool needs { std.sys.Fs } {
             // The file is gone, or a program still writes it. Keep the last image that was good.
             std.sys.IoError { .. } | BadUsage { .. } => continue
         }
-        p.sides[i] = move next
-        changed = true
+        olds.push((i, std.mem.replace(mut p.sides[i], move next)))
     }
-    if !changed { return false }
+    if olds.is_empty() { return false }
+    // Keep the last images if the new images do not fit together. The next poll reads the files
+    // again.
+    if !both_fit(p.sides[0].img, p.sides[1].img) {
+        for (i, old) in move olds { p.sides[i] = move old }
+        return false
+    }
     p.found = compare_images(p.sides[0].img, p.sides[1].img, p.tolerance)
     p.current = .None
     p.load += 1

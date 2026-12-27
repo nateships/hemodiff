@@ -67,8 +67,9 @@ priv fn partners(a: Vec<str>, b: Vec<str>, c: Chunk, mut out: Vec<PagePair>) {
     let n = c.a1 - c.a0
     let m = c.b1 - c.b0
     let wide = m + 1
-    let best: Vec<f64> = Vec.filled((n + 1) * wide, 0.0)
     let search = n != m && n * m <= PARTNERS_MAX
+    // Only the search uses `best`. For many pages, it is very large.
+    let best: Vec<f64> = Vec.filled(if search { (n + 1) * wide } else { 0 }, 0.0)
     let gain: Vec<f64> = Vec.filled(if search { n * m } else { 0 }, 0.0)
     if search {
         let left: Vec<Vec<str>> = []

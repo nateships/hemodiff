@@ -51,6 +51,20 @@ test "a hard link has the content of its file, and a later file replaces a file"
     assert p.read("t.tar", "a")? == b"2\n".to_vec() && p.read("t.tar", "b")? == b"1\n".to_vec()
 }
 
+test "a later entry of a different type replaces a file or a link" {
+    let bytes = tarred([
+        (tar.Header.file("a", 2), "1\n")
+        (tar.Header.symlink("b", "x"), "")
+        (tar.Header.symlink("a", "x"), "")
+        (tar.Header.file("b", 2), "2\n")
+    ])?
+    let .Some(p) = unpack("t.tar", move bytes)? else { assert false; return }
+    let kinds = ""
+    for e in p.list("") { kinds = "${kinds}${e.name}:${e.kind} " }
+    assert kinds == "a:symlink b:file "
+    assert p.link("t.tar", "a")? == "x" && p.read("t.tar", "b")? == b"2\n".to_vec()
+}
+
 priv fn refused(move bytes: Vec<u8>) -> str {
     try { if unpack("x", move bytes)? is .Some(_) { "open" } else { "not an archive" } } catch { BadUsage { message } => message }
 }
@@ -62,10 +76,21 @@ test "a dangerous or damaged archive does not open" {
     assert refused(z[0..z.len() - 9].to_vec()) == "x is damaged"
     let t = tarred([(tar.Header.file("a", 600), std.text.repeat("x", 600))])?
     assert refused(t[0..700].to_vec()) == "x is damaged"
-    assert refused(b"BZh9".to_vec()).contains("bzip2")
+    assert refused(b"BZh91AY&SY".to_vec()).contains("bzip2")
     // One compressed file is not a folder.
     assert refused(std.compress.gzip.compress(b"text")) == "not an archive"
     assert refused(b"text".to_vec()) == "not an archive"
+}
+
+test "a hard link counts in the limit of 1 GB of files" {
+    let entries: Vec<(tar.Header, str)> = [(tar.Header.file("big", 1_048_576), std.text.repeat("x", 1_048_576))]
+    // The archive has 1 MB of content, but 1025 names for it.
+    for i in 0..1024 { entries.push((tar.Header.hardlink("l${i}", "big"), "")) }
+    assert refused(tarred(entries)?) == "x has more than 1 GB of files, which is too large to open"
+}
+
+test "a text that starts with BZh is not a bzip2 file" {
+    assert refused(b"BZh is our team code\n".to_vec()) == "not an archive"
 }
 
 test "the list shows an archive and a folder, and never changes the archive" {

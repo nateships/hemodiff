@@ -70,6 +70,12 @@ fn both_images(a: [u8], b: [u8]) -> bool {
     a.len + b.len > 0 && (a.len == 0 || format_of(a) != "") && (b.len == 0 || format_of(b) != "")
 }
 
+/// True if the size that contains the two images is not larger than one image can be. Two images
+/// with very different shapes need a much larger size than each image.
+fn both_fit(a: image.Image, b: image.Image) -> bool {
+    std.num.max(a.w, b.w).to_u64() * std.num.max(a.h, b.h).to_u64() <= image.MAX_RASTER_PIXELS
+}
+
 pub fn Picture.size(p: Picture) -> str { "${p.img.w}x${p.img.h}" }
 
 pub fn Picture.missing(p: Picture) -> bool { p.img.w == 0 }
@@ -253,6 +259,8 @@ fn image_line(old: [u8], new: [u8], left: str, right: str, tolerance: u8) -> Opt
     if format_of(old) == "" || format_of(new) == "" { return .None }
     let a = try { picture_of(old, left, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return .None }
     let b = try { picture_of(new, right, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return .None }
+    // Two images that do not fit together have different sizes, so they differ.
+    if !both_fit(a.img, b.img) { return .Some("Images ${left} and ${right} differ: ${a.size()} and ${b.size()}") }
     let f = compare_images(a.img, b.img, tolerance)
     if f.changed == 0 && tolerance > 0 { return .Some("") }
     if f.changed == 0 { return .Some("Images ${left} and ${right} have the same pixels, but the files differ") }

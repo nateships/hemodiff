@@ -620,12 +620,22 @@ the usual conflict markers there.
   different profiles look the same. For an animation, hemodiff compares the first
   frame. A photo from a camera is upright if it is a JPEG file. SVG files
   open as text.
+- hemodiff compares two images in a size that holds both: the larger width times
+  the larger height. If this size has more than 67,108,864 pixels, hemodiff does
+  not compare the pixels. The CLI prints the two sizes, and the GUI shows the bytes.
+  If another program saves an image that makes this size too large, the window
+  keeps the last image.
+- hemodiff does not read the text of a PDF file if its pages need more than 4 GB of
+  drawing instructions. Each use of a form adds its size again. The fonts of one
+  file can give 16,777,216 glyph widths. After that, a glyph has the default width
+  of its font, so the spaces between words can change.
 - hemodiff does not open archives with bzip2 or a password, or an archive in
   another archive. The limits are 512 MB for an archive, 256 MB for one file in
   it, 200,000 files, and 1 GB of files for tar or 4 GB for zip.
 - hemodiff does not open databases that use UTF-16 or a password, or a database in
-  a folder, an archive or Git. The limits are 512 MB for a database and 1 GB for
-  its rows as text, with 256 MB for one table.
+  a folder, an archive or Git. The limits are 512 MB for a database with its
+  `-wal` and `-journal` files, and 1 GB for its rows as text, with 256 MB for one
+  table.
 - hemodiff reads each text that is not UTF-8 or UTF-16 as Windows-1252. The
   characters of other old encodings, such as Shift JIS, look wrong, but a save keeps
   the bytes that you did not change.

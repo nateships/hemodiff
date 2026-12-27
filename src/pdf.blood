@@ -12,6 +12,12 @@ priv const CODES_MAX: u64 = 1_000_000
 /// A form is a drawing that a page can use many times, and a form can use a different form.
 priv const FORMS_DEEP: u64 = 8
 priv const FORMS_MAX: u64 = 100_000
+/// A small file can use one large drawing on very many pages and in very many forms. This limit is
+/// for the bytes of all the drawings of one file.
+priv const DRAWN_MAX: u64 = 4_294_967_296
+/// A small font can give the widths of very many glyphs. This limit is for the widths of all the
+/// fonts of one file.
+priv const WIDTHS_MAX: u64 = 16_777_216
 
 pub struct PdfText {
     pub text: str
@@ -70,6 +76,10 @@ struct PdfReader {
     way: (f64, f64)
     unread: u64 = 0
     forms: u64 = 0
+    /// The bytes of drawings that the file can still use.
+    drawn: u64
+    /// The widths of glyphs that the fonts can still give.
+    widths: u64 = WIDTHS_MAX
 }
 
 /// True for two PDF files. One side can have no file.
@@ -108,19 +118,20 @@ priv fn paper_pane(r: Raw, t: PdfText) -> Pane {
 
 fn pdf_text(name: str, d: [u8]) -> PdfText fails { BadUsage } {
     if d.len == 0 { return PdfText { text: "", pages: [] } }
-    try { read_pdf(d)? } catch {
+    try { read_pdf(d, DRAWN_MAX)? } catch {
         pdf.Error.Unsupported { what } if what.contains("ncrypt") => fail BadUsage { message: "${name} has a password or a protection, so hemodiff cannot read its text" }
         e => fail BadUsage { message: "hemodiff cannot read the text of ${name}: ${std.text.trim(pdf.format_pdf_error(e))}" }
     }
 }
 
-priv fn read_pdf(d: [u8]) -> PdfText fails { pdf.Error } {
+/// Read the text of each page. The pages and the forms can use `drawn` bytes of drawings.
+priv fn read_pdf(d: [u8], drawn: u64) -> PdfText fails { pdf.Error } {
     let doc = pdf.parse_doc(d)?
     let list = pdf.collect_pages(d, mut doc)?
     let glyphs = std.Map.new<str, str>()
     let words = std.text.split(GLYPHS, " ")
     for i in 0..words.len() / 2 { let _ = glyphs.insert(words[i * 2].clone(), words[i * 2 + 1].clone()) }
-    let r = PdfReader { doc: move doc, known: std.Map.new<pdf.ObjId, u64>(), glyphs: move glyphs, out: std.bytes.Bytes.new(), way: (1.0, 0.0) }
+    let r = PdfReader { doc: move doc, known: std.Map.new<pdf.ObjId, u64>(), glyphs: move glyphs, out: std.bytes.Bytes.new(), way: (1.0, 0.0), drawn }
     let pages: Vec<u64> = []
     let line: u64 = 0
     let counted: u64 = 0
@@ -139,6 +150,7 @@ priv fn read_pdf(d: [u8]) -> PdfText fails { pdf.Error } {
             for part in r.items(c, true) {
                 let bytes = r.stream(d, part)?
                 if content.len() + bytes.len() > PAGE_BYTES { fail .LimitExceeded { what: "the size of a page" } }
+                r.count_drawing(bytes.len())?
                 content.push_bytes(bytes.view_of())
                 content.push_byte('\n')
             }
@@ -400,8 +412,15 @@ fn PdfReader.form(mut r: PdfReader, d: [u8], resources: Option<pdf.ObjId>, name:
         if n.len() == 6 { shape = shape_of(n) }
     }
     let content = r.stream(d, id)?
+    r.count_drawing(content.len())?
     let own = r.value(d, id, "Resources")?
     r.run(d, content.view_of(), if own is .Some(_) { own } else { resources }, shape.then(page), deep + 1)?
+}
+
+/// Count the bytes of the drawing of a page or a form.
+fn PdfReader.count_drawing(mut r: PdfReader, size: u64) fails { pdf.Error } {
+    if size > r.drawn { fail .LimitExceeded { what: "the size of the drawings" } }
+    r.drawn -= size
 }
 
 /// Add the text of some codes, and move `now` to their end.
