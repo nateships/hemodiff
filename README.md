@@ -10,6 +10,16 @@ for a person. It is written in [Blood](https://github.com/anomalyco/blood).
 
 ![The hemodiff window: blue changes on the left join red changes on the right](docs/window.png)
 
+## Install on Linux
+
+The command is one file that needs no libraries, for x86-64 and arm64. It has
+all the text output, but no window.
+
+```sh
+curl -fsSL "https://github.com/nateships/hemodiff/releases/latest/download/hemodiff-linux-$(uname -m).tar.gz" | tar xz hemodiff
+sudo install hemodiff /usr/local/bin/
+```
+
 ## Use
 
 ```sh
@@ -173,7 +183,7 @@ the usual conflict markers there.
 
 ## Limits
 
-- macOS only.
+- The window needs macOS. On Linux, hemodiff prints diffs and merges.
 - The Git list shows links, submodules and deleted files in a conflict, but it does
   not open them.
 
@@ -193,8 +203,11 @@ mise run install   # build, then install the app and the hemodiff command
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org).
 release-please makes the changelog and the releases from them. Each release
-has a signed and notarized `hemodiff.dmg`. A manual run of the Release workflow
-builds the same image and publishes nothing.
+has a signed and notarized `hemodiff.dmg` and the command for Linux. A manual
+run of the Release workflow builds the same files and publishes nothing.
+
+`mise run linux` builds the Linux command. It needs Linux, `clang` and
+`musl-dev`.
 
 ## Artwork
 

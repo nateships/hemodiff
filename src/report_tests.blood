@@ -106,8 +106,13 @@ test "errors go to stderr and exit 2" {
 test "only --open asks for a window" {
     let files: Vec<(str, str)> = [("a", "1\n"), ("b", "2\n")]
     let (code, _, err) = ran(files, ["--open", "a", "b"])?
-    assert code == 255
-    assert err == "a window"
+    if std.os.linux() {
+        assert code == 2
+        assert err.contains("the window needs macOS")
+    } else {
+        assert code == 255
+        assert err == "a window"
+    }
     let (wait, _, _) = ran(files, ["--wait", "a", "b"])?
     assert wait == 2
 }
