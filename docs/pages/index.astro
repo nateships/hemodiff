@@ -1,6 +1,7 @@
 ---
 import data from "blume:data";
 import Command from "../components/Command.astro";
+import Compare from "../components/Compare.astro";
 import Icon from "../components/Icon.astro";
 import Session from "../components/Session.astro";
 import Shot from "../components/Shot.astro";
@@ -180,6 +181,7 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
 
     <Vessel layers={["var(--tint-edge)", "var(--tint)"]} />
     <Speed script={`${github}/tree/main/scripts`} />
+    <Compare />
     <div class="onto-page"><Vessel layers={[...blood.slice(2), "var(--page)"]} flip /></div>
 
     <section class="exits" id="setup">

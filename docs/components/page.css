@@ -553,6 +553,7 @@ td {
 
 /* Speed */
 .speed,
+.compare,
 .onto-page,
 footer {
   background: var(--tint);
@@ -710,6 +711,86 @@ footer {
   margin-top: 0.75rem;
 }
 
+/* What each tool compares. Yes is a drop: red for hemodiff, plasma for the
+   others. */
+.compare .wrap {
+  padding-top: 2rem;
+}
+
+.compare .method {
+  margin-top: 0.75rem;
+}
+
+.compare label {
+  display: none;
+}
+
+.compare table {
+  margin-top: 1.25rem;
+  table-layout: fixed;
+  line-height: 1.3;
+}
+
+.compare :is(th, td) {
+  padding: 0.5rem 0.75rem;
+}
+
+.compare tr > :first-child {
+  width: 16%;
+  padding-left: 0;
+}
+
+.compare td {
+  font-size: 0.9375rem;
+}
+
+.compare tbody tr {
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.compare tbody th {
+  font-weight: 500;
+}
+
+.compare thead a {
+  text-decoration: none;
+}
+
+.compare thead a:hover {
+  text-decoration: underline;
+}
+
+.compare .us {
+  background: var(--tint-edge);
+  font-weight: 700;
+}
+
+.compare thead .us {
+  border-radius: 1.25rem 1.25rem 0 0;
+}
+
+.compare tbody tr:last-child .us {
+  border-radius: 0 0 1.25rem 0;
+}
+
+.compare td i {
+  display: block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50% 50% 50% 0;
+  background: var(--plasma);
+}
+
+.compare .us i {
+  background: var(--signal);
+}
+
+.compare .no i {
+  height: 2px;
+  border-radius: 0;
+  background: color-mix(in srgb, currentColor 45%, transparent);
+}
+
 .terminal button {
   flex: none;
   min-height: 2.75rem;
@@ -768,7 +849,8 @@ footer nav {
    must stay visible. */
 @media (forced-colors: active) {
   .tube,
-  .tube i {
+  .tube i,
+  .compare td i {
     forced-color-adjust: none;
   }
 
@@ -843,6 +925,33 @@ footer nav {
 
   footer img {
     height: 11rem;
+  }
+}
+
+@media (max-width: 56rem) {
+  .compare label {
+    display: block;
+    margin-top: 1.25rem;
+    font-weight: 700;
+  }
+
+  .compare select {
+    min-height: 2.75rem;
+    margin-left: 0.25rem;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 1.4rem 1.4rem 1.4rem 0;
+    background: var(--tint-edge);
+    color: inherit;
+    font: inherit;
+  }
+
+  .compare tr > :not(:first-child, .us, .on) {
+    display: none;
+  }
+
+  .compare tr > :first-child {
+    width: 38%;
   }
 }
 

@@ -25,6 +25,58 @@ curl -fsSL "https://github.com/nateships/hemodiff/releases/latest/download/hemod
 sudo install hemodiff /usr/local/bin/
 ```
 
+## Benchmarks
+
+Large inputs, on an Apple M5 Pro with macOS 27.3.1, December 27, 2026. Each time is a median:
+
+| | 20,000 lines | 100,000 lines | 5,000 files | Python source |
+| --- | --: | --: | --: | --: |
+| hemodiff | 5.2 ms | 5.3 ms | 156 ms | 271 ms |
+| GNU diff | 8.4 ms | 8.1 ms | 174 ms | 446 ms |
+| git diff | 10.0 ms | 15.4 ms | 1,003 ms | 1,678 ms |
+| Apple diff | 51.6 ms | 20.1 ms | 287 ms | 11,118 ms |
+| delta | 418 ms | 176 ms | not timed | not timed |
+| difftastic | 1,420 ms | 113 ms | not timed | not timed |
+
+In the first two tests, 40% and 1% of the lines changed. In the third, 7% of the
+files changed, are gone or are new. The last one compares the source of Python
+3.13.0 and 3.14.0. delta and difftastic do a different job: delta adds color to
+`git diff`, and difftastic compares syntax. The files of the first two tests are above
+the limits of difftastic, so it changes to a line diff.
+
+The GUI, from launch until the finished diff is on the screen:
+
+| | Open 20,000 lines | Open 100,000 lines | Size of the app |
+| --- | --: | --: | --: |
+| hemodiff | 0.31 s | 0.33 s | 11 MB |
+| Meld | 4.1 s | 15.4 s | 134 MB |
+
+In 2,000 random merges, hemodiff and `git merge-file` agreed on every one. The
+scripts are [bench.mjs](scripts/bench.mjs) and [window.mjs](scripts/window.mjs), and
+[the site](https://hemodiff.nateships.dev/#speed) shows the versions of the tools.
+
+## Compare with other tools
+
+From the documentation and the source code of each tool, December 27, 2026. "–"
+means no, or that we did not find it there. Extensions add more to VS Code. The
+macOS builds of Meld are unofficial.
+
+| | hemodiff | [Kaleidoscope](https://kaleidoscope.app/help) | [Beyond Compare](https://www.scootersoftware.com/kb/feature_compare) | [Meld](https://meldmerge.org) | [VS Code](https://code.visualstudio.com/docs/sourcecontrol/overview) | [difftastic](https://difftastic.wilfred.me.uk) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Folders | ✓ | ✓ | ✓ | ✓ | With an extension | ✓ |
+| Three-way merge | ✓ | ✓ | Pro edition | ✓ | ✓ | – |
+| All Git changes | ✓ | ✓ | `git difftool -d` | ✓ | ✓ | In `git diff` |
+| Images | ✓ | ✓ | ✓ | Side by side | Side by side | – |
+| PDF | Text and pages | Text | Text | – | Pages | – |
+| CSV as a table | ✓ | – | ✓ | – | – | – |
+| SQLite tables | ✓ | – | – | – | – | – |
+| Files in zip and tar | ✓ | With macOS Shortcuts | ✓ | – | – | – |
+| Diff in the terminal | ✓ | – | To a file | – | – | ✓ |
+| Code by its syntax | – | – | – | – | – | ✓ |
+| FTP and cloud storage | – | – | FTP, and cloud in Pro | – | – | – |
+| Runs on | macOS, Linux (CLI) | macOS | Windows, macOS, Linux | Windows, Linux | Windows, macOS, Linux | Windows, macOS, Linux |
+| Price | Free, open source | From $8 a month | $35, Pro $70 | Free, open source | Free, mostly open source | Free, open source |
+
 ## Use
 
 ```sh
