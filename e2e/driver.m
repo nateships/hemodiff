@@ -56,5 +56,9 @@ static void step(NSMutableArray<NSString *> *left) {
 
 __attribute__((constructor)) static void start(void) {
     const char *keys = getenv("HEMODIFF_KEYS");
-    if (keys) step([[@(keys) componentsSeparatedByString:@" "] mutableCopy]);
+    if (!keys) return;
+    // A test waits 30 seconds at most. A window that stays longer takes the focus
+    // from the tests after it.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 40 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ _exit(98); });
+    step([[@(keys) componentsSeparatedByString:@" "] mutableCopy]);
 }
