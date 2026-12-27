@@ -47,8 +47,8 @@ enum {
     HEMO_CHOICES = 39,   // Linux shows this list in the window: the fonts (`x` is 0), the editors (1) or the languages (2)
 };
 
-// Returns 0 if this build has no window, 1 if it can open one, or 2 if there is
-// no display. Call this one time, before everything else.
+// Returns 0 if this build has no window, 1 if it can open one, 2 if there is no
+// display, or 3 if there is no Vulkan driver. Call this one time, before everything else.
 uint32_t hemodiff_shell_window(void);
 
 // Get ready for the files that Finder gives to the app. Call this one time,

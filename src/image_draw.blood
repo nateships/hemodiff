@@ -59,7 +59,7 @@ fn pics_counter(p: Pics) -> str {
 priv fn pics_keys(d: Desk, g: Geo) -> str {
     let part = if d.pics.found.changed == 0 { "" } else { "${d.pics.found.share()} changed   " }
     if d.pics.view is .Blink { return "${part}space ${if d.pics.blinks { "stop" } else { "other image" }}   ⌥⌘↑↓ change" }
-    if g.w < 1240.0 { return "${part}⌥⌘↑↓ change" }
+    if g.w < (if std.os.linux() { 1400.0 } else { 1240.0 }) { return "${part}⌥⌘↑↓ change" }
     if d.paged() { return "${part}⌥⌘↑↓ change   ⇞ ⇟ page   ⌥⌘E text   ⌘W ${if d.app.child { "files" } else { "close" }}" }
     "${part}⌥⌘↑↓ change   ⌘+ ⌘− zoom   ⌘W ${if d.app.child { "files" } else { "close" }}"
 }

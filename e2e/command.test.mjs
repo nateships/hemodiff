@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFil
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { clean, folder, git, hemodiff, mac, root, run, text } from "./run.mjs";
+import { clean, folder, git, hemodiff, mac, root, run, text, pdf } from "./run.mjs";
 
 /** Two files, and a function that runs hemodiff in their folder. */
 function setup(t) {
@@ -188,25 +188,6 @@ test("compares two databases by table and row, and does not change them", async 
 
 test("compares the text of two PDF files", async (t) => {
   const { cwd, hemo } = setup(t);
-  // The cross-reference table is after the objects, with the place of each one.
-  const pdf = (words, info = "") => {
-    const page = `BT /F1 12 Tf 72 700 Td (Ward report) Tj 0 -14 Td (${words}) Tj ET`;
-    const objects = [
-      "<< /Type /Catalog /Pages 2 0 R >>",
-      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-      `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
-      `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${info}>>`,
-    ];
-    let out = "%PDF-1.4\n";
-    const places = objects.map((o, i) => {
-      const at = String(out.length).padStart(10, "0");
-      out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-      return `${at} 00000 n \n`;
-    });
-    const table = `xref\n0 6\n0000000000 65535 f \n${places.join("")}`;
-    return `${out}${table}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${out.length}\n%%EOF\n`;
-  };
   writeFileSync(join(cwd, "a.pdf"), pdf("12 units"));
   writeFileSync(join(cwd, "b.pdf"), pdf("14 units"));
   writeFileSync(join(cwd, "c.pdf"), pdf("12 units", "/Name /F1 "));

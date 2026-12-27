@@ -3,17 +3,18 @@
 // python3-gi, GTK 3, and a Vulkan driver (Mesa has one for a computer without a GPU).
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { clean, folder, hemodiff, root, run, text } from "./run.mjs";
+import { clean, folder, hemodiff, pdf, root, run, text } from "./run.mjs";
 
 // The static command for servers has no window beside it.
-const there = process.platform === "linux" && existsSync(join(dirname(hemodiff), "hemodiff-window"));
-if (!there && process.env.WINDOW) throw new Error(`there is no hemodiff-window beside ${hemodiff}`);
+const there = process.platform === "linux" && ["hemodiff-window", "../lib/hemodiff/hemodiff-window"].some((name) => existsSync(join(dirname(hemodiff), name)));
+if (!there && process.env.NEEDS_WINDOW) throw new Error(`there is no hemodiff-window for ${hemodiff}`);
 const options = { skip: !there, timeout: 60_000 };
 
 // The packages of the distribution are only for its own Python.
@@ -88,9 +89,8 @@ async function open(t, args, { cwd, env }) {
   t.after(() => gone === undefined && process.kill(-child.pid));
   const id = await until("window", () => {
     if (gone !== undefined) throw new Error(`hemodiff stopped with ${gone}: ${err}`);
-    return quiet("xdotool", "search", "--onlyvisible", "--name", "hemodiff|⇄|→|txt").split("\n").find((w) => w && quiet("xprop", "-id", w, "XdndProxy").includes("#"));
+    return quiet("xdotool", "search", "--onlyvisible", "--name", "hemodiff|txt|pdf|b$").split("\n").find((w) => w && quiet("xprop", "-id", w, "XdndAware").includes("(ATOM)"));
   });
-  const [, left, top] = x("xdotool", "getwindowgeometry", id).match(/Position: (\d+),(\d+)/).map(Number);
   return {
     id,
     /** Press keys. A name that starts with "=" is text to type. */
@@ -102,7 +102,7 @@ async function open(t, args, { cwd, env }) {
       }
     },
     /** Move the pointer to a place in the window. */
-    point: (px, py) => x("xdotool", "mousemove", "--sync", `${left + px}`, `${top + py}`),
+    point: (px, py) => x("xdotool", "mousemove", "--sync", "--window", id, `${px}`, `${py}`),
     /** The mean brightness, from 0 to 1. */
     brightness: () => Number(x("sh", "-c", `import -window ${id} png:- | convert png:- -colorspace Gray -format '%[fx:mean]' info:`)),
     async end() {
@@ -140,7 +140,7 @@ test("Linux: --open returns while the window is open", options, async (t) => {
   const r = await run(hemodiff, ["--open", "old.txt", "new.txt"], f);
   assert.equal(r.code, 0, r.err);
   const id = await until("window", () => quiet("xdotool", "search", "--onlyvisible", "--name", "old.txt").split("\n")[0]);
-  await until("handler", () => quiet("xprop", "-id", id, "XdndProxy").includes("#"));
+  await until("handler", () => quiet("xprop", "-id", id, "XdndAware").includes("(ATOM)"));
   x("xdotool", "key", "ctrl+w");
   await until("end", () => quiet("xdotool", "search", "--onlyvisible", "--name", "old.txt") === "");
 });
@@ -260,4 +260,47 @@ test("Linux: takes files that the user copied in a file manager", options, async
   await w.keys("alt+Down", "alt+Right", "ctrl+s", "ctrl+w", "Escape", "ctrl+w");
   assert.deepEqual(await w.end(), { code: 0, err: "" });
   assert.equal(f.read("new.txt"), text("three"));
+});
+
+test("Linux: a copy in a list of files moves the old file to the Trash", options, async (t) => {
+  // The Trash does not take files of a temporary file system.
+  const cwd = mkdtempSync(join(homedir(), ".hemodiff-e2e-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  for (const [side, word] of [["a", "three"], ["b", "THREE"]]) {
+    mkdirSync(join(cwd, side));
+    writeFileSync(join(cwd, side, "f.txt"), text(word));
+  }
+  const w = await open(t, ["--open", "--wait", "a", "b"], { cwd, env: clean(cwd, desktop) });
+  await w.keys("alt+Right");
+  await until("copy", () => readFileSync(join(cwd, "b/f.txt"), "utf8") === text("three"));
+  assert.equal(readFileSync(join(cwd, ".local/share/Trash/files/f.txt"), "utf8"), text("THREE"));
+  await w.keys("ctrl+w");
+  assert.deepEqual(await w.end(), { code: 0, err: "" });
+});
+
+test("Linux: selects a font from the list", options, async (t) => {
+  const f = files(t);
+  const w = await open(t, ["--open", "--wait", "--settings", "old.txt", "new.txt"], f);
+  w.point(1175, 193);
+  x("xdotool", "click", "1");
+  await wait(500);
+  // The first font below "System".
+  w.point(1040, 121);
+  x("xdotool", "click", "1");
+  await until("font", () => /^font = \S/m.test(existsSync(join(f.cwd, ".config/hemodiff/settings")) ? f.read(".config/hemodiff/settings") : ""));
+  await w.keys("ctrl+w");
+  assert.deepEqual(await w.end(), { code: 0, err: "" });
+});
+
+test("Linux: shows the pages of PDF files", options, async (t) => {
+  const f = files(t);
+  writeFileSync(join(f.cwd, "a.pdf"), pdf("12 units"));
+  writeFileSync(join(f.cwd, "b.pdf"), pdf("14 units"));
+  const w = await open(t, ["--open", "--wait", "a.pdf", "b.pdf"], f);
+  assert.ok(w.brightness() < 0.3);
+  await w.keys("ctrl+alt+e");
+  // The pages are white.
+  await until("pages", () => w.brightness() > 0.5);
+  await w.keys("ctrl+w");
+  assert.deepEqual(await w.end(), { code: 0, err: "" });
 });

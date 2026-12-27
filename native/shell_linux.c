@@ -5,6 +5,7 @@
 #include <string.h>
 
 #if HEMO_DESKTOP
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <fontconfig/fontconfig.h>
 #include <pthread.h>
@@ -56,8 +57,27 @@ static bool is_set(const char *name) {
     return value != NULL && value[0] != 0;
 }
 
+// The toolkit draws with Vulkan. The window is often a separate process that
+// cannot report a problem, so look for a driver before.
+static bool has_vulkan(void) {
+    // The start of VkInstanceCreateInfo. The other fields are 0.
+    struct { uint32_t type; const void *next[7]; } info = {.type = 1};
+    void *vulkan = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (vulkan == NULL) return false;
+    int32_t (*create)(const void *, const void *, void **) = (int32_t (*)(const void *, const void *, void **))dlsym(vulkan, "vkCreateInstance");
+    int32_t (*devices)(void *, uint32_t *, void *) = (int32_t (*)(void *, uint32_t *, void *))dlsym(vulkan, "vkEnumeratePhysicalDevices");
+    void (*destroy)(void *, const void *) = (void (*)(void *, const void *))dlsym(vulkan, "vkDestroyInstance");
+    void *instance = NULL;
+    uint32_t count = 0;
+    if (create == NULL || devices == NULL || destroy == NULL || create(&info, NULL, &instance) != 0) return false;
+    bool good = devices(instance, &count, NULL) == 0 && count > 0;
+    destroy(instance, NULL);
+    return good;
+}
+
 uint32_t hemodiff_shell_window(void) {
     if (!is_set("WAYLAND_DISPLAY") && !is_set("DISPLAY")) return 2;
+    if (!has_vulkan()) return 3;
     // Under Wayland, the toolkit draws no title bar and takes no dropped files,
     // and some desktops (such as GNOME) draw no title bar either. An X11 window
     // has both, so use Wayland only if there is no X11.

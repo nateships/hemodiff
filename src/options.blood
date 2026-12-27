@@ -70,7 +70,7 @@ Merge
   -o, --output FILE      write the result to FILE
       --diff3            show the BASE text in each conflict
 
-GUI (macOS)
+GUI
       --open             open the comparison in the GUI and return immediately.
                          Without paths, select what to compare in the GUI
       --git              with --open, list the changes in the Git repository from

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=hemodiff
+GenericName=Diff and merge
+Comment=Compare and merge files, folders and Git changes
+Exec=hemodiff --start -- %F
+Icon=dev.nateships.hemodiff
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=diff;merge;compare;git;
+MimeType=text/plain;
+StartupWMClass=hemodiff-window

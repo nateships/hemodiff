@@ -45,6 +45,7 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         1 => {}
         // A picture needs no display.
         2 if o.screenshot.len > 0 => {}
+        3 => return trouble("the GUI needs a Vulkan driver. Install the Vulkan package of your GPU, or mesa-vulkan-drivers. Without --open, hemodiff prints the result")
         _ => return trouble("there is no display for the GUI. Without --open, hemodiff prints the result")
     }
     let kept = false
@@ -91,8 +92,11 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
 /// of a desktop.
 priv fn window_program(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
     try {
-        let program = "${parent_of(std.sys.Process.self_path()?)}/hemodiff-window"
-        if !std.sys.Fs.exists(program)? { return trouble("the GUI needs ${program}. Without --open, hemodiff prints the result") }
+        // A package has it in lib/hemodiff, beside the bin folder.
+        let here = parent_of(std.sys.Process.self_path()?)
+        let program = "${parent_of(here)}/lib/hemodiff/hemodiff-window"
+        if !std.sys.Fs.exists(program)? { program = "${here}/hemodiff-window" }
+        if !std.sys.Fs.exists(program)? { return trouble("this is only the CLI. The GUI is in the packages at https://github.com/nateships/hemodiff/releases. Without --open, hemodiff prints the result") }
         let words: Vec<std.bytes.Bytes> = [raw_of(program)]
         for arg in args { words.push(raw_of(arg)) }
         let end = std.sys.run_raw_inherit(std.sys.RawCommand.new(move words), std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
