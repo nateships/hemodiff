@@ -302,7 +302,7 @@ h1 {
   margin-bottom: clamp(2rem, 4vw, 3.25rem);
 }
 
-/* Only the top of the window. The list of files is short. */
+/* Only the top of the window. --shown is the visible part of its 1640 pixels. */
 .cut {
   border-radius: clamp(0.5rem, 1vw, 0.9rem) clamp(0.5rem, 1vw, 0.9rem) 0 0;
   box-shadow: 0 0 0 1px rgb(255 244 233 / 0.18);
@@ -310,13 +310,13 @@ h1 {
 }
 
 .cut img {
-  aspect-ratio: 2560 / 800;
+  aspect-ratio: 2560 / var(--shown);
   object-fit: cover;
   object-position: top;
 }
 
 .cut .lights {
-  top: 2.6%;
+  top: calc(1.27% * 1640 / var(--shown));
 }
 
 /* The merge window is wider, so its buttons are a smaller part of it. */

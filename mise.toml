@@ -61,5 +61,7 @@ run = [
   "cwebp -quiet -q 90 ../../build/folders.png -o ../public/folders.webp",
   "../../build/hemodiff --screenshot \"$PWD/../../build/merge.png\" -o bank.toml merge/ours/bank.toml merge/base/bank.toml merge/theirs/bank.toml",
   "cwebp -quiet -q 90 ../../build/merge.png -o ../public/merge.webp",
+  # --screenshot cannot draw the start screen, so this is the picture of the README.
+  "cwebp -quiet -q 90 ../start.png -o ../public/start.webp",
 ]
 dir = "docs/demo"
