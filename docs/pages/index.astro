@@ -7,6 +7,7 @@ import Shot from "../components/Shot.astro";
 import Speed from "../components/Speed.astro";
 import Tabs from "../components/Tabs.astro";
 import Vessel from "../components/Vessel.astro";
+import { agents } from "../components/agents";
 import { lightLook } from "../components/look";
 import "../components/page.css";
 import versions from "../../.release-please-manifest.json";
@@ -17,7 +18,8 @@ const tagline = "Diff anything.";
 const things = ["Text", "Folders", "Git", "Merges", "Images", "PDF", "CSV", "JSON", "YAML", "TOML", "SQLite", "Zip", "Tar", "Hex"];
 const about = "The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.";
 const title = `hemodiff: ${tagline}`;
-const description = `Compare text, folders, Git changes, images, PDF, CSV, JSON, YAML, TOML, SQLite, archives and bytes, and merge text. ${about} Written in Blood.`;
+// Search engines cut off a description after about 160 characters.
+const description = "Compare text, folders, Git changes, images, PDF, CSV, JSON and SQLite, and merge text. A CLI that never waits, and a GUI when you ask. Written in Blood.";
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
 
 // Before the first release there is nothing to install.
@@ -30,8 +32,28 @@ const logs = "hemodiff --ignore-preset time old.log new.log";
 const report = "hemodiff --html report.html old/ new/";
 const gitUse = "git difftool --gui";
 const mergetoolUse = "git mergetool --gui";
-const agents =
-  "To compare files or directories, run `hemodiff OLD NEW`. It prints a unified diff and exits. The exit status is 0 for no differences, 1 for differences and 2 for an error. To merge three files, run `hemodiff OURS BASE THEIRS`: 0 is a complete merge and 1 is a merge with conflicts. Do not use `--wait`: it waits for a person.";
+
+// What the page is about, for search engines: https://schema.org/SoftwareApplication
+const structured = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebSite", "@id": `${site}/#website`, name: "hemodiff", url: `${site}/`, inLanguage: "en" },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${site}/#software`,
+      name: "hemodiff",
+      description,
+      url: `${site}/`,
+      image: `${site}/og.png`,
+      applicationCategory: "DeveloperApplication",
+      operatingSystem: "macOS 15 or later, Linux",
+      license: `${github}/blob/main/LICENSE`,
+      offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+      sameAs: [github],
+      ...(released && { softwareVersion: versions["."], downloadUrl: `${github}/releases/latest` }),
+    },
+  ],
+};
 
 // Blood is dark in a vein and bright in an artery. The page goes from the first
 // color to the last.
@@ -49,12 +71,19 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
     <link rel="canonical" href={site} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="describedby" href="/llms.txt" type="text/plain" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="hemodiff" />
     <meta property="og:url" content={site} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content={`${site}/og.png`} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="The hemodiff logo above the words Diff anything. Written in Blood." />
     <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(structured)} />
     {/* Vercel Web Analytics. Vercel serves this file, so a local build does not have it. */}
     {import.meta.env.PROD && <script is:inline defer src="/_vercel/insights/script.js" />}
     <noscript><style is:inline>[role="tablist"] { display: none !important } [role="tabpanel"] { grid-area: auto !important; visibility: visible !important }</style></noscript>
