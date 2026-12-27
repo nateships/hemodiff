@@ -44,6 +44,7 @@ pub struct Start {
     /// The home folder of the user.
     pub home: str = ""
     pub note: str = ""
+    pub theme: Theme = Theme {}
     pub asks: Vec<StartAsk> = []
 }
 

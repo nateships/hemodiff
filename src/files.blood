@@ -58,6 +58,7 @@ pub struct Files {
     pub at: u64 = 0
     pub top: f32 = 0.0
     pub geo: Geo = Geo {}
+    pub theme: Theme = Theme {}
     pub hover: Option<Badge> = .None
     pub note: str = ""
     pub asks: Vec<Ask> = []
@@ -214,7 +215,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Step { n } => { f.note = ""; f.step(n) }
         .Close => f.asks.push(.Quit)
         .Back => f.asks.push(.Back)
-        .Start | .Find { .. } | .Field { .. } | .Tick | .Begin { .. } => {}
+        .Start | .Find { .. } | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } => {}
     }
 }
 
@@ -295,6 +296,14 @@ pub struct Desk {
     pub home: bool = false
     /// True while the window shows the start screen.
     pub starting: bool = false
+    /// The settings of this window. `stored` is what the settings file has.
+    pub set: Settings = Settings {}
+    pub stored: Settings = Settings {}
+    pub set_asks: Vec<SetDo> = []
+    /// True while the panel of the settings shows.
+    pub panel: bool = false
+    /// True if macOS uses its dark look.
+    pub night: bool = true
 }
 
 fn Desk.one(move app: App) -> Desk { Desk { app } }
@@ -308,6 +317,14 @@ fn blank() -> App { App.new(Pane.new("", ""), Pane.new("", ""), diff.Options {})
 fn Desk.at_end(d: Desk) -> bool { d.starting || (!d.home && (d.listing || !d.app.child)) }
 
 pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if msg is .Set { what } {
+        if what is .Panel { open } { d.panel = open && !d.panel } else { d.set_asks.push(what.clone()) }
+        // The keys go to the texts again.
+        if !d.starting { cmds.focus(area_id()) }
+        return
+    }
+    if msg is .Tick { d.set_asks.push(.Read) }
+    if d.panel && escapes(msg) { d.panel = false; return }
     if d.starting {
         match msg {
             .Begin { what } => d.start.on(move what)
@@ -319,4 +336,12 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !d.listing { on(mut d.app, move msg, mut cmds); return }
     if msg is .Start | .Step { .. } { cmds.focus(area_id()) }
     d.files.on(move msg)
+}
+
+priv fn escapes(msg: Msg) -> bool {
+    match msg {
+        .Key { key, .. } => key is .Escape
+        .Begin { what } => what is .Clear
+        _ => false
+    }
 }

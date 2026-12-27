@@ -1,6 +1,7 @@
-// What hemodiff takes from macOS and the toolkit does not have: the File menu,
+// What hemodiff takes from macOS and the toolkit does not have: the menus,
 // files that the user drops on the window, and files from Finder.
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 // The kinds of an event. The same numbers are in src/native.blood.
@@ -13,6 +14,21 @@ enum {
     HEMO_DRAG_END = 6,   // the files left the window
     HEMO_DROP = 7,       // the user dropped files at `x`
     HEMO_FILES = 8,      // Finder gave files to the app
+    HEMO_SETTINGS = 9,   // hemodiff > Settings
+    HEMO_BIGGER = 10,    // View > Bigger
+    HEMO_SMALLER = 11,   // View > Smaller
+    HEMO_NORMAL = 12,    // View > Actual Size
+    HEMO_WRAP = 13,      // View > Wrap Lines. `x` is 1 to turn it on
+    HEMO_SPACE = 14,     // View > Ignore White Space. `x` is 1 to turn it on
+    HEMO_FIND = 15,      // the Compare menu, in its order
+    HEMO_FIND_NEXT = 16,
+    HEMO_FIND_PREVIOUS = 17,
+    HEMO_NEXT = 18,
+    HEMO_PREVIOUS = 19,
+    HEMO_COPY_RIGHT = 20,
+    HEMO_COPY_LEFT = 21,
+    HEMO_LOOK = 22,      // macOS has a new look. `x` is 1 if it is dark
+    HEMO_FONT = 23,      // the user selected a font. Its name is in the paths
 };
 
 // Get ready for the files that Finder gives to the app. Call this one time,
@@ -20,7 +36,7 @@ enum {
 // after an event, or -1.
 int32_t hemodiff_shell_prepare(void);
 
-// Install the menu and the drop target. Call this one time, when the window is
+// Install the menus and the drop target. Call this one time, when the window is
 // open.
 void hemodiff_shell_install(void);
 
@@ -30,3 +46,13 @@ uint32_t hemodiff_shell_next(float *x, uint64_t *len);
 
 // Copy the paths of the last event. A NUL is between two paths.
 uint64_t hemodiff_shell_paths(uint8_t *out, uint64_t cap);
+
+// Returns true if macOS uses its dark look.
+bool hemodiff_shell_dark(void);
+
+// Show in the View menu which options are on.
+void hemodiff_shell_state(bool wrap, bool space);
+
+// Show a menu of the fixed-width fonts at the pointer. `name` is the font that
+// is in use, or nothing for the font of the system.
+void hemodiff_shell_fonts(const uint8_t *name, uint64_t len);

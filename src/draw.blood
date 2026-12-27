@@ -1,10 +1,7 @@
-/// The look of the window. The surfaces and the text use the brand palette (brand/palette.css).
-/// The comparison has its own colors: venous blue is the left text and arterial red is the right
-/// text. A vessel joins the two sides of each change. In a merge, plasma amber marks each
-/// conflict that is open.
+/// The look of the window. A vessel joins the two sides of each change. The colors are in
+/// src/theme.blood.
 namespace hemodiff
 
-priv const FONT_PT: f32 = 13.0
 /// The header is the title bar of the window, and this is its height. macOS puts the window
 /// buttons in the first `LIGHTS` points, and uses each click in the header to move the window.
 /// Thus the header has no buttons of its own.
@@ -12,63 +9,43 @@ pub const HEADER_H: f32 = 32.0
 pub const LIGHTS: f32 = 76.0
 pub const FOOTER_H: f32 = 32.0
 
-fn ink() -> ui.Color { ui.Color.from_rgb(0x141318, 1.0) }
-fn ivory() -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
-fn signal() -> ui.Color { ui.Color.from_rgb(0xff3448, 1.0) }
-/// The bars: ink with a little ivory.
-fn raised() -> ui.Color { ui.Color.from_rgb(0x1f1d22, 1.0) }
-/// Text with less importance: ivory that goes back into the ink.
-fn ash() -> ui.Color { ui.Color.from_rgb(0x9d958f, 1.0) }
-fn venous() -> ui.Color { ui.Color.from_rgb(0x5468e0, 1.0) }
-fn arterial() -> ui.Color { ui.Color.from_rgb(0xdc1f3a, 1.0) }
-
-fn plasma() -> ui.Color { ui.Color.from_rgb(0xe8a33d, 1.0) }
-
-/// The color of a part of the code. Each color is pale, so it is clear on the color of a change.
-priv fn tone_ink(tone: syntax.Tone) -> ui.Color {
-    match tone {
-        .Keyword | .Info => ui.Color.from_rgb(0xf4a6a6, 1.0)
-        .StringLit | .Addition => ui.Color.from_rgb(0xb9d0a0, 1.0)
-        .Number | .Constant => ui.Color.from_rgb(0xe6c79a, 1.0)
-        .Type => ui.Color.from_rgb(0xa3d1cb, 1.0)
-        .Function => ui.Color.from_rgb(0xcdbdec, 1.0)
-        .Comment => ui.Color.from_rgb(0xb5aca5, 1.0)
-        _ => ivory()
-    }
-}
-
 /// The color of a text. The result of a merge has neither blood.
 priv fn blood_of(a: App, p: u64) -> ui.Color {
-    if p == 0 { venous() } else if p == 1 && a.merges() { ivory() } else { arterial() }
+    if p == 0 { a.theme.venous() } else if p == 1 && a.merges() { a.theme.text() } else { a.theme.arterial() }
 }
 
 /// The color of one side of a change. In a merge, a change has the color of its version.
 priv fn chunk_ink(a: App, link: u64, chunk: u64, s: Side) -> ui.Color {
-    if a.links[link].open[chunk] { return plasma() }
+    if a.links[link].open[chunk] { return a.theme.plasma() }
     if a.merges() { blood_of(a, link * 2) } else { blood_of(a, s.ix()) }
 }
 
-fn area_id() -> ui.Id { ui.key("root").child("area") }
-
-/// The strength of the color behind a change. The current change is stronger.
-fn tint(here: bool) -> f32 { if here { 0.22 } else { 0.1 } }
-
-fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
+fn area_id() -> ui.Id { ui.key("window").child("root").child("area") }
 
 pub fn draw_desk(d: Desk, mut v: ui.View<Msg>) {
-    if d.starting { draw_start(d.start, mut v) } else if d.listing { draw_files(d.files, geo_of(2, 0.0, mut v), mut v) } else { draw(d.app, mut v) }
+    let g = d.geo_in(v.width(), v.height(), v.measure_text(TEN, d.theme().mono(d.theme().size)) / 10.0)
+    v.row("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if d.starting { draw_start(d.start, g.w, mut v) } else if d.listing { draw_files(d.files, g, mut v) } else { draw(d.app, g, mut v) }
+        if d.panel { draw_settings(d, mut v) }
+    }
 }
 
-/// The area between the bars. `used` is the height of the search bar.
-fn geo_of(panes: u64, used: f32, mut v: ui.View<Msg>) -> Geo {
-    let cell_w = v.measure_text("MMMMMMMMMM", mono(FONT_PT)) / 10.0
-    Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H - used, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, panes }
+/// The text that gives the width of one cell.
+const TEN: str = "MMMMMMMMMM"
+
+/// The area between the bars of a window.
+fn Desk.geo_in(d: Desk, w: f32, h: f32, cell_w: f32) -> Geo {
+    let used: f32 = if !d.starting && !d.listing && d.app.find.open { FIND_H } else { 0.0 }
+    let panes = if d.starting || d.listing { 2 } else { d.app.panes.len() }
+    Geo {
+        w: if d.panel { w - PANEL_W } else { w }, h: std.num.max<f32>(h - HEADER_H - FOOTER_H - used, CELL_H)
+        cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, cell_h: d.theme().cell_h(), panes
+    }
 }
 
-priv fn draw(a: App, mut v: ui.View<Msg>) {
-    let g = geo_of(a.panes.len(), if a.find.open { FIND_H } else { 0.0 }, mut v)
-    let root = v.style(ui.Style { bg: .Some(ink()) })
-    v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
+priv fn draw(a: App, g: Geo, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(a.theme.ground()) })
+    v.col("root", ui.Box { style: root, w: .Fixed { pt: g.w }, h: .Fill }) { mut v =>
         header(a, g, mut v)
         if a.find.open { find_bar(a, g, mut v) }
         let clip = v.style(ui.Style { clip_children: true })
@@ -94,7 +71,7 @@ fn area_input(g: Geo, drags: bool, mut v: ui.View<Msg>) {
             .Up { .. } | .Cancel => .Send(.Up)
             .Leave => .Send(.Leave)
             .Wheel { dx, dy, precise } => {
-                let k: f32 = if precise { 1.0 } else { CELL_H * 3.0 }
+                let k: f32 = if precise { 1.0 } else { g.cell_h * 3.0 }
                 .Send(.Wheel { g, dx: dx * k, dy: dy * k })
             }
             // The window has its own bindings for these keys.
@@ -121,25 +98,25 @@ priv const FIELD_PAD: f32 = 10.0
 priv fn field_w(g: Geo) -> f32 { std.num.min<f32>(std.num.max<f32>((g.w - 440.0) / 2.0, 100.0), 280.0) }
 
 priv fn find_bar(a: App, g: Geo, mut v: ui.View<Msg>) {
-    let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 4.0 } })
-    let count = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) })
+    let bar = v.style(ui.Style { bg: .Some(a.theme.raised()), pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 4.0 } })
+    let count = v.style(ui.Style { color: .Some(a.theme.ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) })
     v.row("find", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FIND_H }, align: .Center, gap: 6.0 }) { mut v =>
         find_field(a, g, 0, mut v)
         v.text_box("matches", a.match_count(), .Fixed { pt: 96.0 }, .Hug, count)
-        step_button("before", "Previous match", .Previous, .Find { what: .Previous }, mut v)
-        step_button("after", "Next match", .Next, .Find { what: .Next }, mut v)
+        step_button(a.theme, "before", "Previous match", .Previous, .Find { what: .Previous }, mut v)
+        step_button(a.theme, "after", "Next match", .Next, .Find { what: .Next }, mut v)
         v.stack("space", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill }) { _ => }
         find_field(a, g, 1, mut v)
-        word_button("one", "Replace", 74.0, .Find { what: .Replace }, mut v)
-        word_button("all", "Replace all", 92.0, .Find { what: .ReplaceAll }, mut v)
+        word_button(a.theme, "one", "Replace", 74.0, .Find { what: .Replace }, mut v)
+        word_button(a.theme, "all", "Replace all", 92.0, .Find { what: .ReplaceAll }, mut v)
         v.stack("rest", ui.Box { w: .Fill, h: .Fill }) { _ => }
-        step_button("close", "Close the search", .Remove, .Find { what: .Close }, mut v)
+        step_button(a.theme, "close", "Close the search", .Remove, .Find { what: .Close }, mut v)
     }
 }
 
-priv fn word_button(key: str, label: str, width: f32, move msg: Msg, mut v: ui.View<Msg>) {
+priv fn word_button(t: Theme, key: str, label: str, width: f32, move msg: Msg, mut v: ui.View<Msg>) {
     let button = v.style(ui.Style {
-        bg: .Some(ink()), hover_bg: .Some(signal().with_alpha(0.3)), radius: 13.0, color: .Some(ivory())
+        bg: .Some(t.ground()), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 13.0, color: .Some(t.text())
         font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
     })
     v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: 26.0 }, button, move msg)
@@ -154,26 +131,27 @@ priv fn find_field(a: App, g: Geo, field: u64, mut v: ui.View<Msg>) {
     v.stack("field${field}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fixed { pt: height } }) { mut v =>
         let line = a.find.fields[field].line_text(0)
         let y = (height - CELL_H) / 2.0
-        let caret = a.find.fields[field].caret_column().to_f32() * g.cell_w
+        let cell_w = v.measure_text(TEN, ui.Font.sized(13.0, ui.FACE_MONO)) / 10.0
+        let caret = a.find.fields[field].caret_column().to_f32() * cell_w
         let shift = std.num.max<f32>(caret - (width - FIELD_PAD * 2.0 - 2.0), 0.0)
-        let ring = if has_keys { signal() } else { ivory().with_alpha(0.16) }
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), radius: height / 2.0, fill: ink(), border_w: 1.0, border_color: ring })
+        let ring = if has_keys { a.theme.signal() } else { a.theme.text().with_alpha(0.16) }
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), radius: height / 2.0, fill: a.theme.ground(), border_w: 1.0, border_color: ring })
         v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v =>
             if line.len == 0 {
-                v.paint_text(a.find.fields[field].name, ui.PaintText { at: ui.Rect.new(FIELD_PAD + 4.0, y, width, CELL_H), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: ash() })
+                v.paint_text(a.find.fields[field].name, ui.PaintText { at: ui.Rect.new(FIELD_PAD + 4.0, y, width, CELL_H), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: a.theme.ash() })
             }
             if has_keys {
                 let r = a.find.fields[field].range()
-                let x0 = column_of(line, r.start).to_f32() * g.cell_w
-                let x1 = column_of(line, r.end).to_f32() * g.cell_w
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + x0 - shift, y + 1.0, x1 - x0, CELL_H - 2.0), fill: ivory().with_alpha(0.22) })
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + caret - shift, y + 2.0, 2.0, CELL_H - 4.0), fill: ivory(), radius: 1.0 })
+                let x0 = column_of(line, r.start, a.find.fields[field].tab).to_f32() * cell_w
+                let x1 = column_of(line, r.end, a.find.fields[field].tab).to_f32() * cell_w
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + x0 - shift, y + 1.0, x1 - x0, CELL_H - 2.0), fill: a.theme.text().with_alpha(0.22) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + caret - shift, y + 2.0, 2.0, CELL_H - 4.0), fill: a.theme.text(), radius: 1.0 })
             }
-            text_line(line, [], FIELD_PAD - shift, y, g.cell_w, width, mut v)
+            text_line(Theme { light: a.theme.light }, line, [], a.find.fields[field].tab, FIELD_PAD - shift, y, cell_w, width, mut v)
         }
         v.on_input { move e =>
             match e.kind {
-                .Down { button, clicks } if button is .Left => .Send(.Field { field, column: (e.x - FIELD_PAD + shift) / g.cell_w, clicks })
+                .Down { button, clicks } if button is .Left => .Send(.Field { field, column: (e.x - FIELD_PAD + shift) / cell_w, clicks })
                 _ => .Pass
             }
         }
@@ -181,22 +159,22 @@ priv fn find_field(a: App, g: Geo, field: u64, mut v: ui.View<Msg>) {
 }
 
 priv fn header(a: App, g: Geo, mut v: ui.View<Msg>) {
-    let bar = v.style(ui.Style { bg: .Some(raised()) })
+    let bar = v.style(ui.Style { bg: .Some(a.theme.raised()) })
     v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
         for p in 0..g.panes { title(a, p, if p == 0 { LIGHTS } else { 0.0 }, g.pane_w() + g.gutter_w(), mut v) }
     }
 }
 
 /// The label has no size, so only the icon shows. A screen reader reads the label.
-priv fn step_button(key: str, label: str, icon: Icon, move msg: Msg, mut v: ui.View<Msg>) {
+fn step_button(t: Theme, key: str, label: str, icon: Icon, move msg: Msg, mut v: ui.View<Msg>) {
     let side: f32 = 24.0
     let button = v.style(ui.Style {
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(signal().with_alpha(0.3)), radius: side / 2.0
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: side / 2.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
         v.button_box("action", label, .Fill, .Fill, button, move msg)
-        v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 14.0, ivory()) })
+        v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 14.0, t.text()) })
     }
 }
 
@@ -215,12 +193,12 @@ fn counter(a: App) -> str {
 priv fn title(a: App, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
     let full = a.panes[p].modified()
     let state = if a.panes[p].read_only { "read-only" } else if full { "unsaved" } else { "" }
-    title_of(a.panes[p].name, state, blood_of(a, p), full, p, inset, width, mut v)
+    title_of(a.theme, a.panes[p].name, state, blood_of(a, p), full, p, inset, width, mut v)
 }
 
 /// A name and a state after its drop. The drop is hollow when the text is saved, and full when
 /// the text needs a save. A path that is too long for its space shows only the file name.
-fn title_of(name: str, state: str, blood: ui.Color, full: bool, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
+fn title_of(t: Theme, name: str, state: str, blood: ui.Color, full: bool, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
     let leaf = leaf_of(name)
     let at = try { std.text.rfind(name, leaf)? } catch { std.NotFound => 0 }
     let dir = name[0..at].clone()
@@ -235,7 +213,7 @@ fn title_of(name: str, state: str, blood: ui.Color, full: bool, p: u64, inset: f
         let strong = ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
         let whole = v.measure_text(dir, line) + v.measure_text(leaf, strong) + v.measure_text(state, line)
         if x + whole + 24.0 > width { dir = "" }
-        for (text, font, color) in [(dir, line, ash()), (leaf, strong, ivory()), (state.clone(), line, blood)] {
+        for (text, font, color) in [(dir, line, t.ash()), (leaf, strong, t.text()), (state.clone(), line, blood)] {
             if text.len == 0 { continue }
             let w = v.measure_text(text, font)
             v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, (HEADER_H - CELL_H) / 2.0, w + 4.0, CELL_H), font, color })
@@ -248,23 +226,25 @@ priv fn pane(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
     let clip = v.style(ui.Style { clip_children: true })
     let width = g.pane_w()
     let number_w = a.number_w()
-    let first = std.num.max<f64>(a.top(p) / CELL_H.to_f64(), 0.0).to_u64()
-    let last = std.num.min(first + (g.h / CELL_H).to_u64() + 2, a.panes[p].lines())
+    let first = std.num.max<f64>(a.top(p) / g.cell_h.to_f64(), 0.0).to_u64()
+    let rows = a.panes[p].rows_in(first, first + (g.h / g.cell_h).to_u64() + 2)
     v.stack("pane${p}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
         if p > 0 { backs(a, g, p - 1, .Right, mut v) }
         if p < a.links.len() { backs(a, g, p, .Left, mut v) }
         v.row("columns", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.stack("numbers", ui.Box { w: .Fixed { pt: number_w }, h: .Fill }) { mut v =>
                 let here = a.panes[p].line_of(a.panes[p].sel.caret)
-                for line in first..last {
-                    v.paint_text("${line + 1}", ui.PaintText {
-                        at: ui.Rect.new(0.0, a.line_y(p, line), number_w - 12.0, CELL_H)
-                        font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right)
-                        color: if a.active == p && line == here { ivory() } else { ash().with_alpha(0.75) }
+                for r in rows {
+                    // Only the first row of a line has the number.
+                    if r.from > 0 { continue }
+                    v.paint_text("${r.line + 1}", ui.PaintText {
+                        at: ui.Rect.new(0.0, a.row_y(p, r.row), number_w - 12.0, g.cell_h)
+                        font: ui.Font.aligned(a.theme.size * 0.85, a.theme.face, .Right)
+                        color: if a.active == p && r.line == here { a.theme.text() } else { a.theme.ash().with_alpha(0.75) }
                     })
                 }
             }
-            v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => text_of(a, g, p, first, last, mut v) }
+            v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => text_of(a, g, p, rows, mut v) }
         }
     }
 }
@@ -285,79 +265,88 @@ priv fn backs(a: App, g: Geo, link: u64, s: Side, mut v: ui.View<Msg>) {
             let ink = chunk_ink(a, link, i, s.other())
             v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0 - 1.0, g.pane_w(), 2.0), fill: ink.with_alpha(if here { 0.9 } else { 0.5 }) })
         } else {
-            v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, g.pane_w(), y1 - y0), fill: chunk_ink(a, link, i, s).with_alpha(tint(here)) })
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, g.pane_w(), y1 - y0), fill: chunk_ink(a, link, i, s).with_alpha(a.theme.tint(here)) })
         }
     }
 }
 
-priv fn text_of(a: App, g: Geo, p: u64, first: u64, last: u64, mut v: ui.View<Msg>) {
+priv fn text_of(a: App, g: Geo, p: u64, rows: Vec<RowPart>, mut v: ui.View<Msg>) {
     let width = g.pane_w() - a.number_w()
     if p > 0 {
-        for w in a.links[p - 1].words.right { span(a, g, p, w, first, last, word_ink(a, p - 1, .Right), ui.Color.clear(), 3.0, false, mut v) }
+        for w in a.links[p - 1].words.right { span(a, g, p, w, rows, word_ink(a, p - 1, .Right), ui.Color.clear(), 3.0, false, mut v) }
     }
     if p < a.links.len() {
-        for w in a.links[p].words.left { span(a, g, p, w, first, last, word_ink(a, p, .Left), ui.Color.clear(), 3.0, false, mut v) }
+        for w in a.links[p].words.left { span(a, g, p, w, rows, word_ink(a, p, .Left), ui.Color.clear(), 3.0, false, mut v) }
     }
     if a.active == p {
         for m in a.find.spans {
-            if m.end <= a.panes[p].line_start(first) { continue }
-            if m.start >= a.panes[p].line_start(last) { break }
-            span(a, g, p, m, first, last, ivory().with_alpha(0.1), ivory().with_alpha(0.7), 3.0, false, mut v)
+            span(a, g, p, m, rows, a.theme.text().with_alpha(0.1), a.theme.text().with_alpha(0.7), 3.0, false, mut v)
         }
-        span(a, g, p, a.panes[p].range(), first, last, ivory().with_alpha(0.22), ui.Color.clear(), 0.0, true, mut v)
-        let line = a.panes[p].line_of(a.panes[p].sel.caret)
-        let x = a.panes[p].caret_column().to_f32() * g.cell_w - a.scroll_x
+        span(a, g, p, a.panes[p].range(), rows, a.theme.text().with_alpha(0.22), ui.Color.clear(), 0.0, true, mut v)
+        let (row, col) = a.panes[p].caret_spot()
+        let x = col.to_f32() * g.cell_w - a.scroll_x
         // A field of the search bar has the caret while the keys go there.
-        if !a.find.typing { v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, 2.0, CELL_H - 2.0), fill: ivory(), radius: 1.0 }) }
+        if !a.find.typing { v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.row_y(p, row) + 1.0, 2.0, g.cell_h - 2.0), fill: a.theme.text(), radius: 1.0 }) }
     }
-    for line in first..last {
-        text_line(a.panes[p].line_text(line), a.panes[p].colors_of(line), 0.0 - a.scroll_x, a.line_y(p, line), g.cell_w, width, mut v)
+    let colors: Vec<syntax.Span> = []
+    for i in 0..rows.len() {
+        let r = rows[i]
+        if a.theme.colors && (i == 0 || rows[i - 1].line != r.line) { colors = a.panes[p].colors_of(r.line) }
+        // The columns before this row are to the left of the pane.
+        let x = 0.0 - a.scroll_x - r.col.to_f32() * g.cell_w
+        text_part(a.theme, a.panes[p].line_text(r.line), r, colors, a.panes[p].tab, x, a.row_y(p, r.row), g.cell_w, width, mut v)
     }
 }
 
 /// The color behind a changed word. In the result of a merge, the words of the two versions can
 /// be at the same place, so the color is weaker there.
 priv fn word_ink(a: App, link: u64, s: Side) -> ui.Color {
-    if !a.merges() { return blood_of(a, s.ix()).with_alpha(0.5) }
-    blood_of(a, link * 2).with_alpha(if link + s.ix() == 1 { 0.3 } else { 0.5 })
+    if !a.merges() { return blood_of(a, s.ix()).with_alpha(a.theme.word()) }
+    blood_of(a, link * 2).with_alpha(if link + s.ix() == 1 { a.theme.word() * 0.6 } else { a.theme.word() })
 }
 
-/// Paint a byte range behind the text, one bar for each line.
-priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, first: u64, last: u64, fill: ui.Color, border: ui.Color, radius: f32, breaks: bool, mut v: ui.View<Msg>) {
-    if r.len() == 0 { return }
-    let from = a.panes[p].line_of(r.start)
-    let to = a.panes[p].line_of(r.end)
-    for line in std.num.max(from, first)..std.num.min(to + 1, last) {
-        let start = a.panes[p].starts[line]
-        let text = a.panes[p].line_text(line)
-        let x0 = if r.start > start { column_of(text, r.start - start) } else { 0 }
-        let x1 = column_of(text, std.num.min(r.end - start, text.len))
+/// Paint a byte range behind the text, one bar for each row.
+priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, rows: Vec<RowPart>, fill: ui.Color, border: ui.Color, radius: f32, breaks: bool, mut v: ui.View<Msg>) {
+    if r.len() == 0 || rows.is_empty() { return }
+    let end = rows[rows.len() - 1]
+    if r.end < a.panes[p].starts[rows[0].line] || r.start > a.panes[p].starts[end.line] + end.to { return }
+    for row in rows {
+        let start = a.panes[p].starts[row.line]
+        if r.end < start + row.from || r.start > start + row.to { continue }
+        let text = a.panes[p].line_text(row.line)
+        let tab = a.panes[p].tab
+        let x0 = column_of(text, std.num.max(r.start, start + row.from) - start, tab) - row.col
+        let x1 = column_of(text, std.num.min(r.end - start, row.to), tab) - row.col
         // A selected line break shows as one more column.
-        if breaks && line < to { x1 += 1 }
+        if breaks && row.to == text.len && r.end > start + text.len { x1 += 1 }
         if x1 <= x0 { continue }
         let x = x0.to_f32() * g.cell_w - a.scroll_x
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, (x1 - x0).to_f32() * g.cell_w, CELL_H - 2.0), fill, radius, border_w: 1.0, border_color: border })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.row_y(p, row.row) + 1.0, (x1 - x0).to_f32() * g.cell_w, g.cell_h - 2.0), fill, radius, border_w: 1.0, border_color: border })
     }
 }
 
-/// Paint one line in cells. ASCII text of one color is one run, and each other character has its
-/// own run.
-priv fn text_line(line: str, colors: Vec<syntax.Span>, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.View<Msg>) {
-    let col: u64 = 0
-    let i: u64 = 0
+priv fn text_line(t: Theme, line: str, colors: Vec<syntax.Span>, tab: u64, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.View<Msg>) {
+    text_part(t, line, RowPart { line: 0, row: 0, from: 0, to: line.len, col: 0 }, colors, tab, x, y, cell_w, width, mut v)
+}
+
+/// Paint one row of a line in cells. ASCII text of one color is one run, and each other character
+/// has its own run. `x` is the place of the first column of the line.
+priv fn text_part(t: Theme, line: str, r: RowPart, colors: Vec<syntax.Span>, tab: u64, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.View<Msg>) {
+    let col = r.col
+    let i = r.from
     let part: u64 = 0
-    while i < line.len {
+    while i < r.to {
         let start = i
         let at = x + col.to_f32() * cell_w
         if at > width { return }
         while part < colors.len() && colors[part].end <= start { part += 1 }
         let colored = part < colors.len() && colors[part].start <= start
-        let stop = if part == colors.len() { line.len } else if colored { colors[part].end } else { colors[part].start }
-        let color = if colored { tone_ink(colors[part].tone) } else { ivory() }
+        let stop = std.num.min(if part == colors.len() { line.len } else if colored { colors[part].end } else { colors[part].start }, r.to)
+        let color = if colored { t.tone(colors[part].tone) } else { t.text() }
         while i < stop && line.byte(i) < 128 && line.byte(i) != '\t' && i - start < 512 { i += 1 }
         if i == start {
             i = next_char(line, start)
-            col += cell_width(line, start, i, col)
+            col += cell_width(line, start, i, col, tab)
             if line.byte(start) == '\t' { continue }
         } else {
             // The next character can be a mark that joins the last ASCII letter.
@@ -365,7 +354,7 @@ priv fn text_line(line: str, colors: Vec<syntax.Span>, x: f32, y: f32, cell_w: f
         }
         let end = x + col.to_f32() * cell_w
         if end < 0.0 { continue }
-        v.paint_text(line[start..i], ui.PaintText { at: ui.Rect.new(at, y, end - at + cell_w, CELL_H), font: mono(FONT_PT), color })
+        v.paint_text(line[start..i], ui.PaintText { at: ui.Rect.new(at, y, end - at + cell_w, t.cell_h()), font: t.mono(t.size), color })
     }
 }
 
@@ -379,7 +368,7 @@ priv fn gutter(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
             let r0 = a.line_y(link + 1, c.b0)
             let r1 = a.line_y(link + 1, c.b1)
             if (l1 < 0.0 && r1 < 0.0) || (l0 > g.h && r0 > g.h) { continue }
-            let alpha = tint(a.current == .Some(a.links[link].band[i]))
+            let alpha = a.theme.tint(a.current == .Some(a.links[link].band[i]))
             let from = chunk_ink(a, link, i, if c.len(.Left) == 0 { .Right } else { .Left })
             let to = chunk_ink(a, link, i, if c.len(.Right) == 0 { .Left } else { .Right })
             vessel(g.gutter_w(), l0, l1, r0, r1, from.with_alpha(alpha), to.with_alpha(alpha), mut v)
@@ -424,13 +413,13 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
         if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
         let top = y - BUTTON_H / 2.0
         let whole = ui.Rect.new((g.gutter_w() - width) / 2.0, top, width, BUTTON_H)
-        v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ink() })
+        v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: a.theme.ground() })
         if a.hover is .Some(b) && b.link == link && b.chunk == i {
             let (x, _) = a.badge_at(b)
             let blood = chunk_ink(a, link, i, if a.links[link].chunks[i].len(b.from) == 0 { b.from.other() } else { b.from })
             v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: blood })
         }
-        let line = if a.links[link].open[i] { plasma() } else { ivory().with_alpha(if a.current == .Some(a.links[link].band[i]) { 0.55 } else { 0.28 }) }
+        let line = if a.links[link].open[i] { a.theme.plasma() } else { a.theme.text().with_alpha(if a.current == .Some(a.links[link].band[i]) { 0.55 } else { 0.28 }) }
         v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ui.Color.clear(), border_w: 1.0, border_color: line })
     }
     // One canvas for each side, because one canvas holds a limited number of strokes.
@@ -442,7 +431,7 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
                 let (x, y) = a.badge_at(Badge { link, chunk: i, from })
                 if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
                 let icon: Icon = if a.links[link].chunks[i].len(from) == 0 { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
-                icon.paint(mut c, x, y, 12.0, ivory())
+                icon.paint(mut c, x, y, 12.0, a.theme.text())
             }
         })
     }
@@ -452,11 +441,11 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
 priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
     let rows = a.rows()
     v.stack("map", ui.Box { w: .Fixed { pt: MAP }, h: .Fill }) { mut v =>
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: raised() })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: a.theme.raised() })
         for link in 0..a.links.len() {
             for i in 0..a.links[link].chunks.len() {
                 let c = a.links[link].chunks[i]
-                let b = a.bands[a.links[link].band[i]]
+                let b = a.flow[a.flow_at[a.links[link].band[i]]]
                 let y = (b.row.to_f64() / rows).to_f32() * g.h
                 let h = std.num.max<f32>((b.rows().to_f64() / rows).to_f32() * g.h, 2.0)
                 for s in [Side.Left, Side.Right] {
@@ -468,17 +457,17 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
         }
         let shown_at: f32 = -2.0
         for m in a.find.spans {
-            let line = a.panes[a.active].line_of(m.start).to_f64()
-            let y = (row_at(a.bands, a.active, line) / rows).to_f32() * g.h
+            let row = a.panes[a.active].row_of(a.panes[a.active].line_of(m.start)).to_f64()
+            let y = (row_at(a.flow, a.active, row) / rows).to_f32() * g.h
             // Matches that are near make one mark.
             if y - shown_at < 2.0 { continue }
             shown_at = y
-            v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, y, 8.0, 1.5), fill: ivory() })
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, y, 8.0, 1.5), fill: a.theme.text() })
         }
-        let shown = std.num.min<f64>(g.h.to_f64() / CELL_H.to_f64() / rows, 1.0).to_f32() * g.h
+        let shown = std.num.min<f64>(g.h.to_f64() / g.cell_h.to_f64() / rows, 1.0).to_f32() * g.h
         if shown < g.h {
             let y = (a.row / rows).to_f32() * (g.h - shown)
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: ivory().with_alpha(0.05), border_w: 1.0, border_color: ivory().with_alpha(0.16) })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: a.theme.text().with_alpha(0.05), border_w: 1.0, border_color: a.theme.text().with_alpha(0.16) })
         }
     }
 }
@@ -489,7 +478,18 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
         else if a.buttons(0) == 0 { "⌥⌘↑↓ change   ⌘F find   ⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
-    foot(g, Foot { note: text, count: counter(a), keys, step: "change" }, mut v)
+    let chips: Vec<Chip> = []
+    if !a.merges() { chips.push(space_chip(!(a.compare.space is .Exact))) }
+    chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } })
+    chips.push(Chip { label: "Find", width: 50.0, on: a.find.open, msg: if a.find.open { .Find { what: .Close } } else { .Find { what: .Open } } })
+    foot(a.theme, g, Foot { note: text, count: counter(a), keys, step: "change", chips }, mut v)
+}
+
+/// An option in the bar at the bottom. It is full while it is on.
+pub struct Chip { pub label: str, pub width: f32, pub on: bool, pub msg: Msg }
+
+fn space_chip(on: bool) -> Chip {
+    Chip { label: "Ignore spaces", width: 100.0, on, msg: .Set { what: .Space { space: if on { .Exact } else { .All } } } }
 }
 
 /// The words of the bar at the bottom.
@@ -499,22 +499,36 @@ pub struct Foot {
     pub keys: str
     /// The name of one step: a change or a file.
     pub step: str
+    pub chips: Vec<Chip>
 }
 
-/// The bar at the bottom: a message, the steps through the changes, and the keys.
-fn foot(g: Geo, f: Foot, mut v: ui.View<Msg>) {
-    let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
-    let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
-    let middle = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
+/// The bar at the bottom: a message or the keys, the steps through the changes, and the options.
+fn foot(t: Theme, g: Geo, move f: Foot, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 10.0, bottom: 0.0 } })
+    let note = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let keys = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let middle = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
-        v.text_box("note", f.note, .Fill, .Hug, note)
-        v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
-            step_button("previous", "Previous ${f.step}", .Previous, .Step { n: -1 }, mut v)
-            v.text_box("count", f.count, .Fixed { pt: 120.0 }, .Hug, middle)
-            step_button("next", "Next ${f.step}", .Next, .Step { n: 1 }, mut v)
-        }
         // A narrow window has no space for the keys.
-        v.text_box("keys", if g.w < 1000.0 { "" } else { f.keys }, .Fill, .Hug, keys)
+        if f.note == "" { v.text_box("keys", if g.w < 1100.0 { "" } else { f.keys }, .Fill, .Hug, keys) }
+        else { v.text_box("note", f.note, .Fill, .Hug, note) }
+        v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+            step_button(t, "previous", "Previous ${f.step}", .Previous, .Step { n: -1 }, mut v)
+            v.text_box("count", f.count, .Fixed { pt: 120.0 }, .Hug, middle)
+            step_button(t, "next", "Next ${f.step}", .Next, .Step { n: 1 }, mut v)
+        }
+        v.row("options", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 4.0 }) { mut v =>
+            for c in move f.chips {
+                if g.w < 700.0 { break }
+                let chip = v.style(ui.Style {
+                    bg: .Some(if c.on { t.text().with_alpha(0.14) } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 11.0
+                    color: .Some(if c.on { t.text() } else { t.ash() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+                })
+                v.button_box(c.label, c.label, .Fixed { pt: c.width }, .Fixed { pt: 22.0 }, chip, c.msg.clone())
+            }
+            settings_button(t, mut v)
+        }
     }
 }
+
+fn settings_button(t: Theme, mut v: ui.View<Msg>) { step_button(t, "settings", "Settings", .Settings, .Set { what: .Panel { open: true } }, mut v) }

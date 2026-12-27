@@ -17,7 +17,7 @@ pub struct Finder {
 }
 
 @derive(Copy)
-pub enum FindDo { Next, Previous, Replace, ReplaceAll, Close }
+pub enum FindDo { Open, Next, Previous, Replace, ReplaceAll, Close }
 
 /// All the places of `what` in a text. A capital letter in `what` makes the search exact. If not,
 /// the search ignores the case of ASCII letters.
@@ -75,6 +75,7 @@ fn App.close_find(mut a: App) {
 
 fn App.find_do(mut a: App, what: FindDo) {
     match what {
+        .Open => a.open_find()
         .Next => a.step_match(1)
         .Previous => a.step_match(-1)
         .Replace => a.replace_match()
@@ -188,7 +189,7 @@ fn App.find_text(mut a: App, text: str) {
 fn App.press_field(mut a: App, field: u64, column: f32, clicks: u32) {
     a.find.typing = true
     a.find.field = field
-    let at = byte_of(a.find.fields[field].line_text(0), std.num.max<f32>(column, 0.0).to_f64())
+    let at = byte_of(a.find.fields[field].line_text(0), std.num.max<f32>(column, 0.0).to_f64(), a.find.fields[field].tab)
     a.find.fields[field].place(at, false)
     if clicks == 2 { a.find.fields[field].select_word() }
     if clicks >= 3 { a.find.fields[field].select_all() }

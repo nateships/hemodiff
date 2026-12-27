@@ -1,4 +1,4 @@
-/// The events of native/shell.h: the File menu, dropped files, and files from Finder.
+/// The events of native/shell.h: the menus, dropped files, and files from Finder.
 namespace hemodiff
 
 pub extern service ShellSys {
@@ -6,6 +6,9 @@ pub extern service ShellSys {
     fn install() = "hemodiff_shell_install"
     fn next(mut x: f32, mut len: u64) -> u32 = "hemodiff_shell_next"
     fn paths(mut out: [u8]) -> u64 = "hemodiff_shell_paths"
+    fn dark() -> bool = "hemodiff_shell_dark"
+    fn state(wrap: bool, space: bool) = "hemodiff_shell_state"
+    fn fonts(name: [u8]) = "hemodiff_shell_fonts"
 }
 
 /// A request from outside of the picture. `x` is a place in the width of the window, from 0 to 1.
@@ -13,6 +16,14 @@ pub enum Native {
     Open, OpenGit, New, Save
     Drag { x: f32 }, DragEnd, Drop { x: f32, paths: Vec<str> }
     Files { paths: Vec<str> }
+    /// A menu item that does the same as a key.
+    Press { key: ui.KeyIn, mods: ui.Mods }
+    Set { what: SetDo }
+    /// Open or close the panel of the settings.
+    Panel
+    /// macOS changed between its light and its dark look.
+    Look { dark: bool }
+    Font { name: str }
 }
 
 /// Take the next event. The numbers are in native/shell.h.
@@ -36,6 +47,23 @@ fn next_native() -> Option<Native> needs { ShellSys } {
         6 => .Some(.DragEnd)
         7 => .Some(.Drop { x, paths })
         8 => .Some(.Files { paths })
+        9 => .Some(.Panel)
+        10 => .Some(.Set { what: .Size { n: 1 } })
+        11 => .Some(.Set { what: .Size { n: -1 } })
+        12 => .Some(.Set { what: .NormalSize })
+        13 => .Some(.Set { what: .Wrap { on: x > 0.0 } })
+        14 => .Some(.Set { what: .Space { space: if x > 0.0 { .All } else { .Exact } } })
+        15 => .Some(press_of('f', false))
+        16 => .Some(press_of('g', false))
+        17 => .Some(press_of('g', true))
+        18 => .Some(.Press { key: .Down, mods: ui.Mods { cmd: true, opt: true } })
+        19 => .Some(.Press { key: .Up, mods: ui.Mods { cmd: true, opt: true } })
+        20 => .Some(.Press { key: .Right, mods: ui.Mods { cmd: true, opt: true } })
+        21 => .Some(.Press { key: .Left, mods: ui.Mods { cmd: true, opt: true } })
+        22 => .Some(.Look { dark: x > 0.0 })
+        23 => .Some(.Font { name: if paths.is_empty() { "" } else { paths[0].clone() } })
         _ => .None
     }
 }
+
+priv fn press_of(key: u8, shift: bool) -> Native { .Press { key: .Char { ch: key.to_u32() }, mods: ui.Mods { cmd: true, shift } } }

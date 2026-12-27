@@ -15,10 +15,8 @@ fn load_start(o: Options) -> Desk needs { std.sys.Fs, std.sys.Env } {
 }
 
 priv fn recent_file() -> str needs { std.sys.Env } {
-    match std.sys.Env.var("HOME") {
-        .Some(home) => "${home}/Library/Application Support/hemodiff/recent"
-        .None => ""
-    }
+    let folder = own_folder()
+    if folder == "" { "" } else { "${folder}/recent" }
 }
 
 /// Each line has the paths of one comparison, with a tab between two paths.
@@ -139,14 +137,19 @@ priv fn Desk.try_begin(mut d: Desk, ask: StartAsk)
 /// Open a comparison from its paths in the recent list.
 priv fn Desk.enter(mut d: Desk, paths: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, BadUsage } {
     let next = if paths.len() == 1 {
-        Desk.list(load_git(paths[0], Options { left: "HEAD" })?)
+        Desk.list(load_git(paths[0], Options { left: "HEAD", compare: d.set.compare() })?)
     } else if paths.len() == 2 {
-        load_desk(Options { left: paths[0].clone(), right: paths[1].clone() })?
+        load_desk(Options { left: paths[0].clone(), right: paths[1].clone(), compare: d.set.compare() })?
     } else {
         load_desk(Options { left: paths[0].clone(), base: paths[1].clone(), right: paths[2].clone(), output: paths[3].clone() })?
     }
     d.start.save_recent(paths, true)
     next.start = std.mem.replace(mut d.start, Start {})
     next.home = true
+    next.set = d.set.clone()
+    next.stored = d.stored.clone()
+    next.panel = d.panel
+    next.night = d.night
+    next.dress()
     d = move next
 }

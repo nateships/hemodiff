@@ -7,14 +7,14 @@ priv const INDENT: f32 = 18.0
 priv const BAND: f32 = ROW_H - 1.0
 
 pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
-    let root = v.style(ui.Style { bg: .Some(ink()) })
+    let root = v.style(ui.Style { bg: .Some(f.theme.ground()) })
     let first = (f.top / ROW_H).to_u64()
     let last = std.num.min(first + (g.h / ROW_H).to_u64() + 2, f.rows.len())
-    v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
-        let bar = v.style(ui.Style { bg: .Some(raised()) })
+    v.col("root", ui.Box { style: root, w: .Fixed { pt: g.w }, h: .Fill }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(f.theme.raised()) })
         v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
-            title_of(f.left, "", venous(), false, 0, LIGHTS, g.pane_w() + g.gutter_w(), mut v)
-            title_of(f.right, "", arterial(), false, 1, 0.0, g.pane_w() + g.gutter_w(), mut v)
+            title_of(f.theme, f.left, "", f.theme.venous(), false, 0, LIGHTS, g.pane_w() + g.gutter_w(), mut v)
+            title_of(f.theme, f.right, "", f.theme.arterial(), false, 1, 0.0, g.pane_w() + g.gutter_w(), mut v)
         }
         let clip = v.style(ui.Style { clip_children: true })
         v.row("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
@@ -25,7 +25,7 @@ pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
         }
         area_input(g, f.on_map, mut v)
         let text = if f.hover is .Some(b) && b.chunk < f.rows.len() { f.describe(b) } else { f.note.clone() }
-        foot(g, Foot { note: text, count: files_counter(f), step: "file", keys: files_keys(f) }, mut v)
+        foot(f.theme, g, Foot { note: text, count: files_counter(f), step: "file", keys: files_keys(f), chips: [space_chip(!(f.compare.space is .Exact))] }, mut v)
     }
     window_keys(mut v)
 }
@@ -47,13 +47,13 @@ fn files_counter(f: Files) -> str {
     if n == 1 { "1 file" } else { "${n} files" }
 }
 
-priv fn side_ink(s: Side) -> ui.Color { match s { .Left => venous(), .Right => arterial() } }
+priv fn side_ink(t: Theme, s: Side) -> ui.Color { match s { .Left => t.venous(), .Right => t.arterial() } }
 
 /// The color of a file on one side. A file that only the other side has shows the color of that
 /// side.
-priv fn entry_ink(e: Entry, s: Side) -> ui.Color {
-    if e.state is .Odd | .Conflict { return plasma() }
-    side_ink(if e.has(s) { s } else { s.other() })
+priv fn entry_ink(t: Theme, e: Entry, s: Side) -> ui.Color {
+    if e.state is .Odd | .Conflict { return t.plasma() }
+    side_ink(t, if e.has(s) { s } else { s.other() })
 }
 
 priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<Msg>) {
@@ -61,7 +61,7 @@ priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
     let width = g.pane_w()
     v.stack(match s { .Left => "left", .Right => "right" }, ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
         if f.rows.is_empty() && s is .Left {
-            v.paint_text(if f.in_git() { "There are no changes." } else { "The two folders have the same files." }, ui.PaintText { at: ui.Rect.new(18.0, 14.0, width, CELL_H), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: ash() })
+            v.paint_text(if f.in_git() { "There are no changes." } else { "The two folders have the same files." }, ui.PaintText { at: ui.Rect.new(18.0, 14.0, width, CELL_H), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: f.theme.ash() })
         }
         for i in first..last {
             let r = f.rows[i].clone()
@@ -69,43 +69,43 @@ priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
             let here = i == f.at
             let x = 14.0 + r.depth.to_f32() * INDENT
             let .Some(at) = r.entry else {
-                if here { v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: ivory().with_alpha(0.08) }) }
+                if here { v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: f.theme.text().with_alpha(0.08) }) }
                 folder(f, r, s, x, y, width, mut v)
                 continue
             }
             let e = f.entries[at].clone()
             if e.differs() && e.has(s) {
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: entry_ink(e, s).with_alpha(tint(here)) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: entry_ink(f.theme, e, s).with_alpha(f.theme.tint(here)) })
             } else if e.differs() {
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y + ROW_H / 2.0 - 1.0, width, 2.0), fill: entry_ink(e, s).with_alpha(if here { 0.6 } else { 0.25 }) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y + ROW_H / 2.0 - 1.0, width, 2.0), fill: entry_ink(f.theme, e, s).with_alpha(if here { 0.6 } else { 0.25 }) })
                 continue
             } else if here {
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: ivory().with_alpha(0.08) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: f.theme.text().with_alpha(0.08) })
             }
-            let color = if e.differs() { ivory() } else { ash() }
+            let color = if e.differs() { f.theme.text() } else { f.theme.ash() }
             // Keep space for the detail on the right. A long name ends with an ellipsis.
             let space = width - x - INDENT - (if e.note == "" { 70.0 } else { width / 2.0 })
             let name = if s is .Left && e.from != "" { e.from.clone() } else { r.name.clone() }
-            v.paint_text(name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + (ROW_H - CELL_H) / 2.0, std.num.max<f32>(space, 24.0), CELL_H), font: mono(13.0), color })
-            detail(e, s, y, width, mut v)
+            v.paint_text(name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + (ROW_H - CELL_H) / 2.0, std.num.max<f32>(space, 24.0), CELL_H), font: f.theme.mono(13.0), color })
+            detail(f.theme, e, s, y, width, mut v)
         }
     }
 }
 
 priv fn folder(f: Files, r: Row, s: Side, x: f32, y: f32, width: f32, mut v: ui.View<Msg>) {
     let closed = f.closed.contains(r.path)
-    v.paint_text(if closed { "▸" } else { "▾" }, ui.PaintText { at: ui.Rect.new(x, y + 2.0, INDENT, CELL_H), font: ui.Font.sized(17.0, ui.FACE_REGULAR), color: ash() })
-    v.paint_text(r.name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + 2.0, width, CELL_H), font: mono(13.0), color: ivory() })
+    v.paint_text(if closed { "▸" } else { "▾" }, ui.PaintText { at: ui.Rect.new(x, y + 2.0, INDENT, CELL_H), font: ui.Font.sized(17.0, ui.FACE_REGULAR), color: f.theme.ash() })
+    v.paint_text(r.name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + 2.0, width, CELL_H), font: f.theme.mono(13.0), color: f.theme.text() })
     // The files of a closed folder do not show, so show their number.
-    if closed && r.changes > 0 && s is .Right { right_text("${r.changes} different", ash(), 14.0, y, width, mut v) }
+    if closed && r.changes > 0 && s is .Right { right_text("${r.changes} different", f.theme.ash(), 14.0, y, width, mut v) }
 }
 
 /// The number of lines that are only on this side, or the reason why there is no number.
-priv fn detail(e: Entry, s: Side, y: f32, width: f32, mut v: ui.View<Msg>) {
+priv fn detail(t: Theme, e: Entry, s: Side, y: f32, width: f32, mut v: ui.View<Msg>) {
     if !e.differs() { return }
-    if e.note != "" { if s is .Right || !e.has(.Right) { right_text(e.note, ash(), 14.0, y, width, mut v) }; return }
+    if e.note != "" { if s is .Right || !e.has(.Right) { right_text(e.note, t.ash(), 14.0, y, width, mut v) }; return }
     let n = match s { .Left => e.deleted, .Right => e.added }
-    if n > 0 { right_text("${match s { .Left => "−", .Right => "+" }}${n}", ivory(), 14.0, y, width, mut v) }
+    if n > 0 { right_text("${match s { .Left => "−", .Right => "+" }}${n}", t.text(), 14.0, y, width, mut v) }
 }
 
 priv fn right_text(text: str, color: ui.Color, inset: f32, y: f32, width: f32, mut v: ui.View<Msg>) {
@@ -118,15 +118,15 @@ priv fn joints(f: Files, g: Geo, first: u64, last: u64, mut v: ui.View<Msg>) {
     v.stack("gutter", ui.Box { style: clip, w: .Fixed { pt: g.gutter_w() }, h: .Fill }) { mut v =>
         for i in first..last {
             let y = f.row_y(i)
-            if i == f.at { v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, g.gutter_w(), BAND), fill: if differs_at(f, i) { ui.Color.clear() } else { ivory().with_alpha(0.08) } }) }
+            if i == f.at { v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, g.gutter_w(), BAND), fill: if differs_at(f, i) { ui.Color.clear() } else { f.theme.text().with_alpha(0.08) } }) }
             let .Some(at) = f.rows[i].entry else { continue }
             let e = f.entries[at].clone()
             if !e.differs() { continue }
-            let alpha = tint(i == f.at)
+            let alpha = f.theme.tint(i == f.at)
             let middle = y + ROW_H / 2.0
             let (l0, l1) = if e.has(.Left) { (y, y + BAND) } else { (middle, middle) }
             let (r0, r1) = if e.has(.Right) { (y, y + BAND) } else { (middle, middle) }
-            vessel(g.gutter_w(), l0, l1, r0, r1, entry_ink(e, .Left).with_alpha(alpha), entry_ink(e, .Right).with_alpha(alpha), mut v)
+            vessel(g.gutter_w(), l0, l1, r0, r1, entry_ink(f.theme, e, .Left).with_alpha(alpha), entry_ink(f.theme, e, .Right).with_alpha(alpha), mut v)
             if f.offers(i, .Left) || f.offers(i, .Right) { capsule(f, g, i, e, mut v) }
         }
         // One canvas for each side, because one canvas holds a limited number of strokes.
@@ -137,7 +137,7 @@ priv fn joints(f: Files, g: Geo, first: u64, last: u64, mut v: ui.View<Msg>) {
                     let (x, y) = f.badge_at(Badge { chunk: i, from })
                     let has = f.rows[i].entry is .Some(at) && f.entries[at].has(from)
                     let icon: Icon = if !has { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
-                    icon.paint(mut c, x, y, 12.0, ivory())
+                    icon.paint(mut c, x, y, 12.0, f.theme.text())
                 }
             })
         }
@@ -151,12 +151,12 @@ priv fn capsule(f: Files, g: Geo, row: u64, e: Entry, mut v: ui.View<Msg>) {
     // The two buttons are one capsule. A list of Git has only one button.
     let half = if f.in_git() { BUTTON_W / 2.0 } else { BUTTON_W }
     let whole = ui.Rect.new(g.gutter_w() / 2.0 - half, top, half * 2.0, BUTTON_H)
-    v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ink() })
+    v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: f.theme.ground() })
     if f.hover is .Some(b) && b.chunk == row {
         let (x, _) = f.badge_at(b)
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: entry_ink(e, b.from) })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: entry_ink(f.theme, e, b.from) })
     }
-    let line = ivory().with_alpha(if row == f.at { 0.55 } else { 0.28 })
+    let line = f.theme.text().with_alpha(if row == f.at { 0.55 } else { 0.28 })
     let _ = v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ui.Color.clear(), border_w: 1.0, border_color: line })
 }
 
@@ -164,20 +164,20 @@ priv fn capsule(f: Files, g: Geo, row: u64, e: Entry, mut v: ui.View<Msg>) {
 priv fn strip(f: Files, g: Geo, mut v: ui.View<Msg>) {
     let rows = std.num.max<f32>(f.rows.len().to_f32(), g.h / ROW_H)
     v.stack("map", ui.Box { w: .Fixed { pt: MAP }, h: .Fill }) { mut v =>
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: raised() })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: f.theme.raised() })
         let h = std.num.max<f32>(g.h / rows, 2.0)
         for i in 0..f.rows.len() {
             let .Some(at) = f.rows[i].entry else { continue }
             if !f.entries[at].differs() { continue }
             for s in [Side.Left, Side.Right] {
                 if !f.entries[at].has(s) { continue }
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0 + s.ix().to_f32() * 4.0, i.to_f32() / rows * g.h, 4.0, h), fill: entry_ink(f.entries[at], s) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0 + s.ix().to_f32() * 4.0, i.to_f32() / rows * g.h, 4.0, h), fill: entry_ink(f.theme, f.entries[at], s) })
             }
         }
         let shown = g.h / ROW_H / rows * g.h
         if shown < g.h - 1.0 {
             let y = f.top / (rows * ROW_H) * g.h
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: ivory().with_alpha(0.05), border_w: 1.0, border_color: ivory().with_alpha(0.16) })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: f.theme.text().with_alpha(0.05), border_w: 1.0, border_color: f.theme.text().with_alpha(0.16) })
         }
     }
 }

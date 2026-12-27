@@ -88,6 +88,7 @@ all the changes in the files.
 | ⌘F | Find and replace in the active text |
 | ⌘G / ⇧⌘G | Go to the next or the previous match |
 | ⌘S | Save the texts that have changes |
+| ⌘, | Show or hide the [settings](#settings) |
 | ⌘Z / ⇧⌘Z | Undo or redo |
 | ⌘W | Close (press again to discard unsaved text) |
 
@@ -125,6 +126,30 @@ The comparison starts when both sides have something.
 
 ⌘W goes back from a comparison to the start screen. You can also drop files on
 the Dock icon, or use **Open With** in Finder.
+
+### Settings
+
+![The settings next to a comparison, in the light look](docs/settings.png)
+
+⌘, or the last button in the bottom bar opens the settings next to the texts, so
+you see each change immediately. hemodiff remembers them, and all its open
+windows follow.
+
+| Setting | Values |
+| --- | --- |
+| Look | The same as macOS, dark (the default) or light |
+| Font | Any fixed-width font on your Mac |
+| Size | ⌘+ and ⌘− change it, and ⌘0 goes back to 13 points |
+| Tab width | 2, 4 or 8 |
+| Wrap long lines | Also in the bottom bar, or ⌥⌘L |
+| Syntax colors | On or off |
+| Ignore white space | Off, only the amount, or all. The button in the bottom bar and ⌥⌘I ignore all |
+| Ignore blank lines, ignore case | On or off |
+
+The settings are only for the window. The text output always uses the options of
+the command, so a script gets the same result on every computer. An option such
+as `-w` together with `--open` applies to that window and does not change your
+settings. A merge always compares the exact text.
 
 ### Folders
 

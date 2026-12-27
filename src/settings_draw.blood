@@ -1,0 +1,99 @@
+/// The panel of the settings, on the right of the window. The texts stay next to it, so the user
+/// sees each change immediately.
+namespace hemodiff
+
+pub const PANEL_W: f32 = 300.0
+priv const INSET: f32 = 20.0
+priv const INNER: f32 = PANEL_W - INSET * 2.0
+priv const LINE: f32 = 34.0
+
+fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
+    let t = d.theme()
+    let s = d.set
+    let panel = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: INSET, top: HEADER_H, right: INSET, bottom: 0.0 } })
+    v.col("settings", ui.Box { style: panel, w: .Fixed { pt: PANEL_W }, h: .Fill }) { mut v =>
+        v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center }) { mut v =>
+            v.text_box("title", "Settings", .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) }))
+            step_button(t, "close", "Close the settings", .Remove, .Set { what: .Panel { open: false } }, mut v)
+        }
+        heading(t, "Look", mut v)
+        segments(t, "look", [
+            Choice { label: "System", on: s.look is .System, what: .Look { look: .System } }
+            Choice { label: "Dark", on: s.look is .Dark, what: .Look { look: .Dark } }
+            Choice { label: "Light", on: s.look is .Light, what: .Look { look: .Light } }
+        ], INNER, mut v)
+        heading(t, "Text", mut v)
+        v.row("font", ui.Box { w: .Fill, h: .Fixed { pt: LINE }, align: .Center }) { mut v =>
+            label(t, "Font", mut v)
+            word_button(t, "family", if s.font == "" { "System  ▾" } else { "${s.font}  ▾" }, 170.0, .Set { what: .Fonts }, mut v)
+        }
+        v.row("size", ui.Box { w: .Fill, h: .Fixed { pt: LINE }, align: .Center, gap: 4.0 }) { mut v =>
+            label(t, "Size", mut v)
+            word_button(t, "smaller", "−", 34.0, .Set { what: .Size { n: -1 } }, mut v)
+            v.text_box("points", "${s.size}", .Fixed { pt: 34.0 }, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center) }))
+            word_button(t, "bigger", "+", 34.0, .Set { what: .Size { n: 1 } }, mut v)
+        }
+        v.row("tab", ui.Box { w: .Fill, h: .Fixed { pt: LINE }, align: .Center }) { mut v =>
+            label(t, "Tab width", mut v)
+            let widths: Vec<Choice> = []
+            for n in [2u64, 4, 8] { widths.push(Choice { label: "${n}", on: s.tab == n, what: .Tab { n } }) }
+            segments(t, "widths", widths, 120.0, mut v)
+        }
+        switch(t, "wrap", "Wrap long lines", s.wrap, .Wrap { on: !s.wrap }, mut v)
+        switch(t, "colors", "Syntax colors", s.colors, .Colors { on: !s.colors }, mut v)
+        heading(t, "Ignore white space", mut v)
+        segments(t, "space", [
+            Choice { label: "Off", on: s.space is .Exact, what: .Space { space: .Exact } }
+            Choice { label: "Amount", on: s.space is .Change, what: .Space { space: .Change } }
+            Choice { label: "All", on: s.space is .All, what: .Space { space: .All } }
+        ], INNER, mut v)
+        v.stack("gap", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }) { _ => }
+        switch(t, "blank", "Ignore blank lines", s.blank, .Blank { on: !s.blank }, mut v)
+        switch(t, "case", "Ignore case", s.ignore_case, .Case { on: !s.ignore_case }, mut v)
+        let small = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+        v.stack("space_end", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }) { _ => }
+        v.text_box("merge", "A merge always compares the exact text.", .Fill, .Fixed { pt: 16.0 }, small)
+        v.text_box("command", "The text output does not use these settings.", .Fill, .Fixed { pt: 16.0 }, small)
+    }
+}
+
+priv fn heading(t: Theme, text: str, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } })
+    v.text_box("head ${text}", text, .Fill, .Fixed { pt: 36.0 }, style)
+}
+
+priv fn label(t: Theme, text: str, mut v: ui.View<Msg>) {
+    v.text_box("label", text, .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
+}
+
+/// One part of a control that has some values.
+priv struct Choice { label: str, on: bool, what: SetDo }
+
+priv fn segments(t: Theme, key: str, choices: Vec<Choice>, width: f32, mut v: ui.View<Msg>) {
+    let frame = v.style(ui.Style { bg: .Some(t.ground()), radius: 14.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0 } })
+    let part = (width - 4.0) / choices.len().to_f32()
+    v.row(key, ui.Box { style: frame, w: .Fixed { pt: width }, h: .Fixed { pt: 28.0 } }) { mut v =>
+        for c in choices {
+            let button = v.style(ui.Style {
+                bg: .Some(if c.on { t.arterial() } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(if c.on { 1.0 } else { 0.2 })), radius: 12.0
+                color: .Some(if c.on { t.on_blood() } else { t.text() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+            })
+            v.button_box(c.label, c.label, .Fixed { pt: part }, .Fill, button, .Set { what: c.what.clone() })
+        }
+    }
+}
+
+/// A row with a switch. A click at each place of the row changes it.
+priv fn switch(t: Theme, key: str, text: str, on: bool, what: SetDo, mut v: ui.View<Msg>) {
+    let button = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: 8.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR) })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: LINE } }) { mut v =>
+        v.button_box("action", "${text}: ${if on { "on" } else { "off" }}", .Fill, .Fill, button, .Set { what: what.clone() })
+        // A box paints below its children, so the picture needs a box after the button.
+        v.stack("words", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.paint_text(text, ui.PaintText { at: ui.Rect.new(0.0, (LINE - CELL_H) / 2.0, INNER - 50.0, CELL_H), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: t.text() })
+            let y = (LINE - 20.0) / 2.0
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(INNER - 34.0, y, 34.0, 20.0), radius: 10.0, fill: if on { t.arterial() } else { t.text().with_alpha(0.2) } })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(if on { INNER - 18.0 } else { INNER - 32.0 }, y + 2.0, 16.0, 16.0), radius: 8.0, fill: t.on_blood() })
+        }
+    }
+}

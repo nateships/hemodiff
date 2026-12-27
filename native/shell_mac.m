@@ -17,6 +17,17 @@ static NSMutableArray<HemoEvent *> *g_events;
 static NSData *g_paths;
 static int g_pipe[2] = {-1, -1};
 
+static void post_data(uint32_t kind, float x, NSData *data) {
+    HemoEvent *event = [HemoEvent new];
+    event.kind = kind;
+    event.x = x;
+    event.paths = data;
+    [g_events addObject:event];
+    // The byte wakes the window loop. A full pipe already has a byte that does.
+    ssize_t n = write(g_pipe[1], "", 1);
+    (void)n;
+}
+
 static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
     NSMutableData *paths = [NSMutableData data];
     for (NSURL *url in urls) {
@@ -28,21 +39,23 @@ static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
     HemoEvent *last = g_events.lastObject;
     // Only the last place of a drag is important.
     if (kind == HEMO_DRAG && last.kind == HEMO_DRAG) { last.x = x; return; }
-    HemoEvent *event = [HemoEvent new];
-    event.kind = kind;
-    event.x = x;
-    event.paths = paths;
-    [g_events addObject:event];
-    // The byte wakes the window loop. A full pipe already has a byte that does.
-    ssize_t n = write(g_pipe[1], "", 1);
-    (void)n;
+    post_data(kind, x, paths);
 }
 
 @interface HemoMenu : NSObject
 @end
 @implementation HemoMenu
-- (void)choose:(NSMenuItem *)item { post((uint32_t)item.tag, 0, nil); }
+- (void)choose:(NSMenuItem *)item { post((uint32_t)item.tag, item.state == NSControlStateValueOn ? 0 : 1, nil); }
+- (void)font:(NSMenuItem *)item {
+    post_data(HEMO_FONT, 0, [(NSString *)item.representedObject dataUsingEncoding:NSUTF8StringEncoding]);
+}
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    post(HEMO_LOOK, hemodiff_shell_dark() ? 1 : 0, nil);
+}
 @end
+
+static HemoMenu *g_menu;
+static NSMenuItem *g_wrap, *g_space;
 
 static NSArray<NSURL *> *dropped(id<NSDraggingInfo> info) {
     return [info.draggingPasteboard readObjectsForClasses:@[ NSURL.class ]
@@ -70,27 +83,85 @@ static BOOL drag_dropped(id self, SEL cmd, id<NSDraggingInfo> info) {
 
 static void open_urls(id self, SEL cmd, NSApplication *app, NSArray<NSURL *> *urls) { post(HEMO_FILES, 0, urls); }
 
-static void add_item(NSMenu *menu, HemoMenu *target, NSString *title, uint32_t kind, NSString *key, NSEventModifierFlags mods) {
+static NSMenuItem *add_item(NSMenu *menu, NSString *title, uint32_t kind, NSString *key, NSEventModifierFlags mods) {
     NSMenuItem *item = [menu addItemWithTitle:title action:@selector(choose:) keyEquivalent:key];
-    item.target = target;
+    item.target = g_menu;
     item.tag = kind;
     item.keyEquivalentModifierMask = mods;
+    return item;
 }
 
-static void install_menu(void) {
-    static HemoMenu *target;
-    target = [HemoMenu new];
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"File"];
-    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
-    add_item(menu, target, @"New Window", HEMO_NEW, @"n", cmd);
-    add_item(menu, target, @"Open…", HEMO_OPEN, @"o", cmd);
-    add_item(menu, target, @"Open Git Repository…", HEMO_OPEN_GIT, @"o", cmd | NSEventModifierFlagShift);
-    [menu addItem:NSMenuItem.separatorItem];
-    add_item(menu, target, @"Save", HEMO_SAVE, @"s", cmd);
+static void add_menu(NSMenu *menu, NSInteger at) {
     NSMenuItem *top = [NSMenuItem new];
     top.submenu = menu;
     NSMenu *bar = NSApp.mainMenu;
-    [bar insertItem:top atIndex:MIN(1, bar.numberOfItems)];
+    [bar insertItem:top atIndex:MIN(at, bar.numberOfItems)];
+}
+
+static void install_file_menu(void) {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"File"];
+    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    add_item(menu, @"New Window", HEMO_NEW, @"n", cmd);
+    add_item(menu, @"Open…", HEMO_OPEN, @"o", cmd);
+    add_item(menu, @"Open Git Repository…", HEMO_OPEN_GIT, @"o", cmd | NSEventModifierFlagShift);
+    [menu addItem:NSMenuItem.separatorItem];
+    add_item(menu, @"Save", HEMO_SAVE, @"s", cmd);
+    add_menu(menu, 1);
+}
+
+static void install_settings_item(void) {
+    NSMenu *menu = [NSApp.mainMenu itemAtIndex:0].submenu;
+    // The toolkit uses the title of the window as the name of the app.
+    for (NSMenuItem *old in menu.itemArray) {
+        if (old.action == @selector(hide:)) old.title = @"Hide hemodiff";
+        if ([old.keyEquivalent isEqualToString:@"q"]) old.title = @"Quit hemodiff";
+    }
+    NSMenuItem *item = add_item(menu, @"Settings…", HEMO_SETTINGS, @",", NSEventModifierFlagCommand);
+    [menu removeItem:item];
+    [menu insertItem:item atIndex:0];
+    [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+}
+
+// The toolkit has a View menu. These items go before its own items.
+static void install_view_items(void) {
+    NSMenu *view = [NSApp.mainMenu itemWithTitle:@"View"].submenu;
+    for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
+        if ([top.submenu.title isEqualToString:@"View"]) view = top.submenu;
+    }
+    if (view == nil) return;
+    NSArray<NSMenuItem *> *old = view.itemArray;
+    [view removeAllItems];
+    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    add_item(view, @"Bigger", HEMO_BIGGER, @"+", cmd);
+    // ⌘+ is ⌘= on a keyboard where + needs the Shift key.
+    NSMenuItem *equal = add_item(view, @"Bigger", HEMO_BIGGER, @"=", cmd);
+    equal.hidden = YES;
+    equal.allowsKeyEquivalentWhenHidden = YES;
+    add_item(view, @"Smaller", HEMO_SMALLER, @"-", cmd);
+    add_item(view, @"Actual Size", HEMO_NORMAL, @"0", cmd);
+    [view addItem:NSMenuItem.separatorItem];
+    g_wrap = add_item(view, @"Wrap Lines", HEMO_WRAP, @"l", cmd | NSEventModifierFlagOption);
+    g_space = add_item(view, @"Ignore White Space", HEMO_SPACE, @"i", cmd | NSEventModifierFlagOption);
+    [view addItem:NSMenuItem.separatorItem];
+    for (NSMenuItem *item in old) [view addItem:item];
+}
+
+static NSString *arrow(unichar key) { return [NSString stringWithCharacters:&key length:1]; }
+
+static void install_compare_menu(void) {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Compare"];
+    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    NSEventModifierFlags both = cmd | NSEventModifierFlagOption;
+    add_item(menu, @"Next Change", HEMO_NEXT, arrow(NSDownArrowFunctionKey), both);
+    add_item(menu, @"Previous Change", HEMO_PREVIOUS, arrow(NSUpArrowFunctionKey), both);
+    [menu addItem:NSMenuItem.separatorItem];
+    add_item(menu, @"Copy to the Right", HEMO_COPY_RIGHT, arrow(NSRightArrowFunctionKey), both);
+    add_item(menu, @"Copy to the Left", HEMO_COPY_LEFT, arrow(NSLeftArrowFunctionKey), both);
+    [menu addItem:NSMenuItem.separatorItem];
+    add_item(menu, @"Find and Replace…", HEMO_FIND, @"f", cmd);
+    add_item(menu, @"Find Next", HEMO_FIND_NEXT, @"g", cmd);
+    add_item(menu, @"Find Previous", HEMO_FIND_PREVIOUS, @"g", cmd | NSEventModifierFlagShift);
+    add_menu(menu, 4);
 }
 
 int32_t hemodiff_shell_prepare(void) {
@@ -109,7 +180,12 @@ int32_t hemodiff_shell_prepare(void) {
 
 void hemodiff_shell_install(void) {
     if (g_events == nil) return;
-    install_menu();
+    g_menu = [HemoMenu new];
+    install_file_menu();
+    install_settings_item();
+    install_view_items();
+    install_compare_menu();
+    [NSApp addObserver:g_menu forKeyPath:@"effectiveAppearance" options:0 context:nil];
     for (NSWindow *window in NSApp.windows) {
         if (window.delegate == nil) continue;
         Class c = [(id)window.delegate class];
@@ -139,4 +215,39 @@ uint64_t hemodiff_shell_paths(uint8_t *out, uint64_t cap) {
     if (g_paths.length > cap) return 0;
     [g_paths getBytes:out length:g_paths.length];
     return g_paths.length;
+}
+
+bool hemodiff_shell_dark(void) {
+    return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqualToString:@"Dark"];
+}
+
+void hemodiff_shell_state(bool wrap, bool space) {
+    g_wrap.state = wrap ? NSControlStateValueOn : NSControlStateValueOff;
+    g_space.state = space ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+static void add_font(NSMenu *menu, NSString *title, NSString *family, NSString *used) {
+    NSMenuItem *item = [menu addItemWithTitle:title action:@selector(font:) keyEquivalent:@""];
+    item.target = g_menu;
+    item.representedObject = family;
+    if ([family isEqualToString:used]) item.state = NSControlStateValueOn;
+    NSFont *font = [NSFont fontWithName:family size:13];
+    if (font != nil) item.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName : font}];
+}
+
+void hemodiff_shell_fonts(const uint8_t *name, uint64_t len) {
+    NSString *used = [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
+    NSMutableSet<NSString *> *families = [NSMutableSet set];
+    for (NSString *font in [NSFontManager.sharedFontManager availableFontNamesWithTraits:NSFixedPitchFontMask]) {
+        NSString *family = [NSFont fontWithName:font size:13].familyName;
+        // The name of a private font starts with a period.
+        if (family != nil && ![family hasPrefix:@"."]) [families addObject:family];
+    }
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Font"];
+    add_font(menu, @"System", @"", used);
+    [menu addItem:NSMenuItem.separatorItem];
+    for (NSString *family in [families.allObjects sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+        add_font(menu, family, family, used);
+    }
+    [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
 }

@@ -80,13 +80,17 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let ready = false
+    let font = ""
     while r.next(mut d,
         { d, mut sh =>
             // `tabbed` sends ⌘W to the program. Without it, ⌘W always closes the window.
             sh.window_with(ui.app.MAIN, d.title(), ui.app.WindowSpec {
                 kind: .Standard { initial_size: ui.app.Size.new(width, HEIGHT), min: .Some(ui.app.Size.new(720.0, 320.0)), close: .Ask, tabbed: true }
+                theme: if d.theme().light { .Light } else { .Dark }
             })
             sh.on_close(.Close)
+            // A new size can move the text to different rows.
+            sh.on_change({ _ => .Leave })
             sh.every("poll", std.time.millis(1000), .Tick)
             if shell >= 0 { sh.fd(shell, .Leave) }
         },
@@ -99,7 +103,20 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
             ShellSys.install()
             let _ = r.send(mut d, ui.app.MAIN, .Start, desk_on)
         }
-        while next_native() is .Some(event) { d.native(event); r.invalidate(ui.app.MAIN) }
+        while next_native() is .Some(event) {
+            if event is .Press { key, mods } { let _ = r.send(mut d, ui.app.MAIN, .Key { g: d.geo(), key, mods }, desk_on) }
+            else { d.native(event) }
+            r.invalidate(ui.app.MAIN)
+        }
+        for what in std.mem.take(mut d.set_asks) {
+            if what is .Fonts { let name = std.bytes.of_str(d.set.font); ShellSys.fonts(name); continue }
+            if d.change(what) { r.invalidate(ui.app.MAIN) }
+        }
+        ShellSys.state(d.set.wrap, !(d.set.space is .Exact))
+        if d.set.font != font {
+            font = d.set.font.clone()
+            if font != "" { r.font(ui.FACE_USER, font) }
+        }
         if d.begin_all() { r.invalidate(ui.app.MAIN) }
         for ask in d.take_asks() {
             match ask {
@@ -108,13 +125,14 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                 .Copy { text } => { let _ = ui.engine.host_clipboard_write(r.window_handle(ui.app.MAIN), text) }
                 .Paste => {
                     if ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) is .Some(text) {
-                        let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.app.geo, text }, desk_on)
+                        let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.geo(), text }, desk_on)
                     }
                 }
                 .Poll => if d.app.poll() { r.invalidate(ui.app.MAIN) }
                 _ => { d.work(ask); r.invalidate(ui.app.MAIN) }
             }
         }
+        if r.window(ui.app.MAIN) is .Some(info) && d.fit(info.w, info.h, cell_of(r.window_handle(ui.app.MAIN), d.theme())) { r.invalidate(ui.app.MAIN) }
     }
     // The list and the start screen have no result to report.
     if ready { if d.files.left == "" && !d.home { d.app.status } else { SAME } } else { TROUBLE }
@@ -123,6 +141,21 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
 /// Take the requests of the visible part.
 fn Desk.take_asks(mut d: Desk) -> Vec<Ask> {
     if d.listing && !d.starting { std.mem.take(mut d.files.asks) } else { std.mem.take(mut d.app.asks) }
+}
+
+/// The width of one cell of a text.
+priv fn cell_of(window: u64, t: Theme) -> f32 needs { ui.WindowHost } {
+    ui.WindowHost.measure_text(window, std.bytes.of_str(TEN), t.size, t.face.to_u64(), []) / 10.0
+}
+
+fn Desk.geo(d: Desk) -> Geo { if d.listing { d.files.geo } else { d.app.geo } }
+
+/// Use the size of the window. Returns true if it is new.
+fn Desk.fit(mut d: Desk, w: f32, h: f32, cell_w: f32) -> bool {
+    let g = d.geo_in(w, h, cell_w)
+    if d.starting || g == d.geo() { return false }
+    if d.listing { d.files.geo = g; d.files.scroll(0.0) } else { d.app.fit(g); d.app.scroll_by(0.0) }
+    true
 }
 
 fn Desk.title(d: Desk) -> str {
@@ -170,6 +203,7 @@ priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs, std.sys.Process }
     d.listing = true
     try {
         d.app = d.files.open(entry)?
+        d.dress()
         d.listing = false
     } catch {
         std.sys.IoError { kind, path } => d.files.note = "${path}: ${kind.message()}"
@@ -271,6 +305,12 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
         }
         .Open => if d.starting { let slot = d.start.free_slot(); d.start.asks.push(.Pick { slot }); return }
         .OpenGit => if d.starting { d.start.repo = ""; d.start.asks.push(.PickGit); return }
+        .Look { dark } => { d.night = dark; d.dress(); return }
+        .Font { name } => { d.set_asks.push(.Font { name: name.clone() }); return }
+        .Set { what } => { d.set_asks.push(what.clone()); return }
+        .Panel => { d.panel = !d.panel; return }
+        // The window loop sends this as a key.
+        .Press { .. } => return
         .New => {}
     }
     let args: Vec<str> = ["--start", "--"]
@@ -281,7 +321,7 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
 }
 
 /// Show a message in the bar at the bottom.
-priv fn Desk.tell(mut d: Desk, note: str) {
+fn Desk.tell(mut d: Desk, note: str) {
     if d.starting { d.start.note = note.clone() } else if d.listing { d.files.note = note.clone() } else { d.app.note = note.clone() }
 }
 
@@ -299,9 +339,12 @@ fn open_window(args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError
 }
 
 /// Draw one frame to a file, without a window on the screen.
-fn screenshot(a: Desk, path: str) -> bool needs { ui.WindowHost } {
-    let w = ui.Window.open(width_of(a.app), HEIGHT, "hemodiff", .Dark, .Headless { scale: .Retina2x })
+fn screenshot(mut a: Desk, path: str) -> bool needs { ui.WindowHost } {
+    let w = ui.Window.open(width_of(a.app), HEIGHT, "hemodiff", if a.theme().light { .Light } else { .Dark }, .Headless { scale: .Retina2x })
     if !w.is_open() { return false }
+    if a.set.font != "" { let _ = w.font(ui.FACE_USER, a.set.font, 0) }
+    let _ = a.fit(width_of(a.app), HEIGHT, w.measure_text(TEN, a.theme().size, a.theme().face, "") / 10.0)
+    if !a.listing && !a.app.merges() { a.app.go(0) }
     let scene = ui.Scene.open<Msg>(256, width_of(a.app), HEIGHT)
     scene.prefer(.Instant)
     let kind = scene.step_host_with(a, mut w, draw_desk)

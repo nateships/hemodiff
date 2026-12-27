@@ -86,7 +86,7 @@ fn bands_of_three(left: Vec<Chunk>, right: Vec<Chunk>) -> Vec<Band> {
     out
 }
 
-priv fn add_band(mut out: Vec<Band>, from: [u64; 3], to: [u64; 3]) {
+fn add_band(mut out: Vec<Band>, from: [u64; 3], to: [u64; 3]) {
     let row = from[0]
     if out.len() > 0 {
         let last = out[out.len() - 1]
