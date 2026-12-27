@@ -1,8 +1,10 @@
 ---
-// The times of scripts/bench.mjs. Each bar is a tube, and the blood in it is the
-// time. All the tubes end at LIMIT times the time of hemodiff. A tool that needs
-// more time fills its tube, and the tube is broken.
+// The numbers of scripts/bench.mjs and scripts/window.mjs. Each bar is a tube, and
+// the blood in it is the time or the size. All the tubes end at LIMIT times the
+// value of hemodiff. A tool with a larger value fills its tube, and the tube is
+// broken.
 import bench from "./bench.json";
+import app from "./window.json";
 import Crossmatch from "./Crossmatch.astro";
 import Tabs from "./Tabs.astro";
 
@@ -13,8 +15,8 @@ const { script } = Astro.props;
 const LIMIT = 12;
 
 const tests = [
-  { key: "large", name: "100,000 lines", change: "1% of the lines changed" },
   { key: "rewrite", name: "20,000 lines", change: "40% of the lines changed" },
+  { key: "large", name: "100,000 lines", change: "1% of the lines changed" },
   { key: "folders", name: "5,000 files", change: "7% of the files changed, deleted or new" },
   { key: "python", name: "Python source", change: "3.13.0 and 3.14.0, about 5,000 files each" },
 ] as const;
@@ -22,14 +24,38 @@ const tests = [
 type Times = Partial<Record<(typeof tests)[number]["key"], number>>;
 const ms = (value: number) =>
   `${value.toLocaleString("en-US", value < 100 ? { minimumFractionDigits: 1 } : { maximumFractionDigits: 0 })} ms`;
-const panels = tests.map((test) => {
-  const base = (bench.tools[0].ms as Times)[test.key]!;
-  const rows = bench.tools.flatMap(({ name, ms }) => {
-    const time = (ms as Times)[test.key];
-    return time === undefined ? [] : [{ name, time, times: time / base }];
-  });
-  return { ...test, rows };
+const mb = (bytes: number) => `${(bytes / 1e6).toLocaleString("en-US", { maximumSignificantDigits: bytes < 1e8 ? 2 : 3 })} MB`;
+const seconds = (value: number) => `${(value / 1000).toFixed(value < 1000 ? 2 : 1)} s`;
+
+// The first value is that of hemodiff.
+const table = (caption: string, values: [name: string, value: number][], text: (value: number) => string, more: string) => ({
+  caption,
+  more,
+  rows: values.map(([name, value]) => ({ name, text: text(value), times: value / values[0][1] })),
 });
+const panels = [
+  ...tests.map(({ key, name, change }) => ({
+    key,
+    name,
+    tables: [
+      table(
+        change,
+        bench.tools.flatMap(({ name, ms }) => ((ms as Times)[key] === undefined ? [] : [[name, (ms as Times)[key]!] as [string, number]])),
+        ms,
+        "as long",
+      ),
+    ],
+  })),
+  {
+    key: "window",
+    name: "Window",
+    tables: [
+      table("Open 20,000 lines", app.apps.map(({ name, ms }) => [name, ms.rewrite]), seconds, "as long"),
+      table("Open 100,000 lines", app.apps.map(({ name, ms }) => [name, ms.large]), seconds, "as long"),
+      table("Size of the app", app.apps.map(({ name, bytes }) => [name, bytes]), mb, "as large"),
+    ],
+  },
+];
 const versions = bench.tools
   .filter((tool) => tool.name !== "Apple diff")
   .map((tool) => `${tool.name} ${tool.version}`)
@@ -39,41 +65,43 @@ const versions = bench.tools
 <section class="speed" id="speed">
   <div class="wrap">
     <div class="lead">
-      <h2>100,000 lines in {ms(panels[0].rows[0].time)}</h2>
+      <h2>{tests[0].name} in {panels[0].tables[0].rows[0].text}</h2>
       <p>On large files and folders, hemodiff finishes first.</p>
     </div>
 
     <Tabs label="Tests" tabs={{ ...Object.fromEntries(panels.map(({ key, name }) => [`test-${key}`, name])), "test-merges": `${bench.merges.count.toLocaleString("en-US")} merges` }} />
     <div class="panels rack">
-      {panels.map(({ key, name, change, rows }, i) => (
+      {panels.map(({ key, name, tables }, i) => (
         <div role="tabpanel" id={`test-${key}`} aria-labelledby={`tab-test-${key}`} hidden={i > 0}>
-          <table>
-            <caption><span class="status">{name}: </span>{change}</caption>
-            <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Time</th></tr></thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr class:list={{ us: row.name === "hemodiff" }}>
-                  <th scope="row">{row.name}</th>
-                  <td>
-                    <span class:list={["tube", { broken: row.times > LIMIT }]} aria-hidden="true">
-                      <i style={`--part: ${Math.min(row.times / LIMIT, 1).toFixed(4)}`} />
-                    </span>
-                    <span>{ms(row.time)}{row.times > LIMIT && <small>{Math.round(row.times)} times as long</small>}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {tables.map(({ caption, more, rows }) => (
+            <table>
+              <caption><span class="status">{name}: </span>{caption}</caption>
+              <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Result</th></tr></thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr class:list={{ us: row.name === "hemodiff" }}>
+                    <th scope="row">{row.name}</th>
+                    <td>
+                      <span class:list={["tube", { broken: row.times > LIMIT }]} aria-hidden="true">
+                        <i style={`--part: ${Math.min(row.times / LIMIT, 1).toFixed(4)}`} />
+                      </span>
+                      <span>{row.text}{row.times > LIMIT && <small>{Math.round(row.times)} times {more}</small>}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
         </div>
       ))}
       <div role="tabpanel" id="test-merges" aria-labelledby="tab-test-merges" hidden><Crossmatch /></div>
     </div>
 
     <div class="method">
-      <p>Large inputs only. A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax.</p>
+      <p>Large inputs only. A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax. The command is one file of {mb(app.command)}, and it needs nothing else.</p>
       <details>
         <summary>How we measured</summary>
-        <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the time of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. <a href={script}>Read the script</a></p>
+        <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. A window is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}. <a href={script}>Read the scripts</a></p>
       </details>
     </div>
   </div>
