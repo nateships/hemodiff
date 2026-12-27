@@ -35,6 +35,12 @@ run = "hk check --all"
 description = "Run lint and the tests, the same as CI"
 depends = ["lint", "test"]
 
+[tasks.bench]
+description = "Time hemodiff and other diff tools, and write the numbers of the site. Close other work first"
+depends = ["build"]
+tools = { hyperfine = "2.0.0", "conda:diffutils" = "3.12", delta = "0.25.0", difftastic = "0.72.0" }
+run = "node scripts/bench.mjs"
+
 [tasks.docs]
 description = "Run the site locally"
 run = ["aube install", "aube run dev"]

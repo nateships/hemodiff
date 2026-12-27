@@ -316,6 +316,7 @@ h1 {
 
 /* Print and exit */
 .exits,
+.speed,
 .onto-signal {
   background: var(--ivory);
   color: var(--ink);
@@ -402,6 +403,50 @@ tbody th {
   font-weight: 400;
 }
 
+/* Speed. Each column of bars has its own scale. */
+.speed .wrap {
+  padding-block: clamp(4rem, 9vw, 7rem) 2rem;
+}
+
+.speed table {
+  margin-block: clamp(2rem, 4vw, 3rem) 2rem;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed thead > tr > * {
+  border: 0;
+}
+
+.speed small {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.speed i {
+  display: block;
+  height: 0.625rem;
+  margin-top: 0.4rem;
+  border-radius: 0 4px 4px 0;
+  background: #a3958d;
+}
+
+.us > * {
+  font-weight: 700;
+}
+
+.us i {
+  background: var(--signal);
+}
+
+.method {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem clamp(2rem, 6vw, 5.5rem);
+  font-size: 0.9375rem;
+}
+
 /* Set up */
 .setup {
   background: var(--signal);
@@ -475,7 +520,8 @@ footer nav {
   .facts,
   .merge > div,
   .exits .wrap,
-  .setup .wrap {
+  .setup .wrap,
+  .method {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -499,29 +545,40 @@ footer nav {
   }
 
   /* Each row becomes a block: the command, the result, the time. */
-  thead {
+  .exits thead {
     display: none;
   }
 
-  tr,
-  tbody th,
-  td {
+  .exits tr,
+  .exits tbody th,
+  .exits td {
     display: block;
   }
 
-  tbody th,
-  td {
+  .exits tbody th,
+  .exits td {
     padding: 0;
     border: 0;
   }
 
-  tbody tr {
+  .exits tbody tr {
     padding-block: 1rem;
     border-top: 1px solid rgb(20 19 24 / 0.2);
   }
 
-  td:last-child::before {
+  .exits td:last-child::before {
     content: "Returns: ";
+  }
+
+  .speed th,
+  .speed td {
+    padding-right: 0.75rem;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .speed small {
+    font-size: 0.75rem;
   }
 
   footer .command {
