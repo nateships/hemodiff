@@ -1,0 +1,161 @@
+/// Moved and renamed files in a comparison of folders: find the file on the left that a new file on
+/// the right comes from. Only the content counts, so the folder and the name can be different.
+namespace hemodiff
+
+/// Two files are one moved file if they share at least this part of the larger one, in percent.
+priv const ALIKE: u64 = 50
+/// The largest number of comparisons. Above it, hemodiff compares only files with the same name.
+priv const COMPARISONS: u64 = 250_000
+
+@derive(Copy)
+priv struct Line { sum: u64, size: u64 }
+
+/// A file that only one side has.
+struct Lone {
+    pub path: str
+    size: u64
+    sum: u64
+    /// The lines of a text in the order of their sums. A binary file has none.
+    lines: Vec<Line>
+}
+
+/// A file that moved.
+struct Moved { pub from: str, pub to: str }
+
+fn lone(path: str, bytes: [u8]) -> Lone {
+    let lines: Vec<Line> = []
+    if !binary(bytes) {
+        let at: u64 = 0
+        for i in 0..bytes.len {
+            if bytes[i] != '\n' && i + 1 < bytes.len { continue }
+            lines.push(Line { sum: std.hash.fnv1a(bytes[at..i + 1]), size: i + 1 - at })
+            at = i + 1
+        }
+        lines.sort_by { a, b => order(a.sum, b.sum) }
+    }
+    Lone { path: path.clone(), size: bytes.len, sum: std.hash.fnv1a(bytes), lines }
+}
+
+priv fn order(a: u64, b: u64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// The part of the larger file that the two files share, in percent.
+priv fn Lone.alike(a: Lone, b: Lone) -> u64 {
+    let most = std.num.max<u64>(a.size, b.size)
+    if a.lines.is_empty() || b.lines.is_empty() || std.num.min<u64>(a.size, b.size) * 100 < most * ALIKE { return 0 }
+    let shared: u64 = 0
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.lines.len() && j < b.lines.len() {
+        if a.lines[i].sum < b.lines[j].sum { i += 1 }
+        else if a.lines[i].sum > b.lines[j].sum { j += 1 }
+        else { shared += a.lines[i].size; i += 1; j += 1 }
+    }
+    shared * 100 / most
+}
+
+/// Pair the files of the two sides. Each file is in one pair at most. The best pairs come first: the
+/// same content, then the most common lines. If two pairs are equal, the same name wins.
+fn moves_of(left: Vec<Lone>, right: Vec<Lone>) -> Vec<Moved> {
+    let few = left.len() * right.len() <= COMPARISONS
+    let found: Vec<(u64, u64, u64)> = []
+    for i in 0..left.len() {
+        // Empty files say nothing about each other.
+        if left[i].size == 0 { continue }
+        for j in 0..right.len() {
+            let same = left[i].size == right[j].size && left[i].sum == right[j].sum
+            let named = leaf_of(left[i].path) == leaf_of(right[j].path)
+            if !same && !named && !few { continue }
+            let alike = if same { 101 } else { left[i].alike(right[j]) }
+            if alike >= ALIKE { found.push((alike * 2 + (if named { 1 } else { 0 }), i, j)) }
+        }
+    }
+    // The sort keeps the order of the paths for equal pairs.
+    found.sort_by { a, b => order(b.0, a.0) }
+    let used: [Vec<bool>; 2] = [[], []]
+    for _ in left { used[0].push(false) }
+    for _ in right { used[1].push(false) }
+    let out: Vec<Moved> = []
+    for (_, i, j) in found {
+        if used[0][i] || used[1][j] { continue }
+        used[0][i] = true
+        used[1][j] = true
+        out.push(Moved { from: left[i].path.clone(), to: right[j].path.clone() })
+    }
+    out
+}
+
+/// Read the files that only one side has, and pair them. A file that hemodiff cannot read has no
+/// partner.
+fn find_moves(trees: Vec<Tree>, left: Vec<str>, right: Vec<str>) -> Vec<Moved> needs { std.sys.Fs } {
+    if left.is_empty() || right.is_empty() { return [] }
+    let sides: Vec<Vec<Lone>> = [[], []]
+    for side in [Side.Left, Side.Right] {
+        for path in (if side is .Left { left } else { right }) {
+            let bytes = try { trees[side.ix()].read(path)? } catch { std.sys.IoError { .. } | BadUsage { .. } => continue }
+            sides[side.ix()].push(lone(path, bytes.view_of()))
+        }
+    }
+    moves_of(sides[0], sides[1])
+}
+
+/// Show each moved file of the list as one file.
+fn Files.join_moves(mut f: Files) needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    let left: Vec<str> = []
+    let right: Vec<str> = []
+    for e in f.entries {
+        if e.state is .LeftOnly { left.push(e.path.clone()) }
+        if e.state is .RightOnly { right.push(e.path.clone()) }
+    }
+    let moves = find_moves(f.trees, left, right)
+    if moves.is_empty() { return }
+    let gone = std.Map.new<str, bool>()
+    let come = std.Map.new<str, str>()
+    for m in moves { gone.insert(m.from.clone(), true); come.insert(m.to.clone(), m.from.clone()) }
+    let out: Vec<Entry> = []
+    for e in f.entries {
+        if e.state is .LeftOnly && gone.contains(e.path) { continue }
+        if e.state is .RightOnly && come.lookup(e.path) is .Some(from) {
+            let pair = entry_of(e.path, .Changed, f.trees[0].read(from)?, f.trees[1].read(e.path)?, f.compare)
+            // The name is different, also if the content is the same.
+            pair.state = .Changed
+            pair.from = from.clone()
+            out.push(move pair)
+            continue
+        }
+        out.push(e.clone())
+    }
+    f.entries = move out
+}
+
+/// The path of the file on one side.
+pub fn Entry.at(e: Entry, s: Side) -> str { if s is .Left && e.from != "" { e.from.clone() } else { e.path.clone() } }
+
+/// The files that only one side has, as the text output finds them.
+fn lone_paths(trees: Vec<Tree>, mut sieve: Sieve, dir: str, in_left: bool, in_right: bool, mut left: Vec<str>, mut right: Vec<str>)
+    needs { std.sys.Fs }
+{
+    // The walk that prints the result reports the errors.
+    let (a, b) = try { sieve.lists(trees, dir, in_left, in_right)? } catch { std.sys.IoError { .. } | BadUsage { .. } => return }
+    let kinds = std.Map.new<str, (Option<std.sys.FileKind>, Option<std.sys.FileKind>)>()
+    for e in a { kinds.insert(e.name.clone(), (.Some(e.kind), .None)) }
+    for e in b {
+        let old: Option<std.sys.FileKind> = if kinds.lookup(e.name) is .Some(k) { k.0 } else { .None }
+        kinds.insert(e.name.clone(), (old, .Some(e.kind)))
+    }
+    let names: Vec<str> = []
+    for e in a { names.push(e.name.clone()) }
+    for e in b { if kinds.lookup(e.name) is .Some(k) && k.0 is .None { names.push(e.name.clone()) } }
+    names.sort_by { x, y => std.text.cmp(x, y) }
+    for name in names {
+        let path = if dir == "" { name.clone() } else { "${dir}/${name}" }
+        let .Some(k) = kinds.lookup(name) else { continue }
+        match (k.0, k.1) {
+            (.Some(.Dir), .Some(.Dir)) => lone_paths(trees, mut sieve, path, true, true, mut left, mut right)
+            (.Some(.Dir), .None) => lone_paths(trees, mut sieve, path, true, false, mut left, mut right)
+            (.None, .Some(.Dir)) => lone_paths(trees, mut sieve, path, false, true, mut left, mut right)
+            (.Some(.File), .None) => left.push(move path)
+            (.None, .Some(.File)) => right.push(move path)
+            _ => {}
+        }
+    }
+}

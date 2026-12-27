@@ -22,7 +22,7 @@ pub struct Entry {
     pub added: u64 = 0
     pub deleted: u64 = 0
     pub note: str = ""
-    /// The old path of a file that Git found under a new name.
+    /// The path on the left of a file that has a new path on the right.
     pub from: str = ""
     /// The Git objects of the two sides, and of the base version of a conflict.
     pub old: str = ""
@@ -200,6 +200,7 @@ pub fn Files.describe(f: Files, b: Badge) -> str {
         return "Restore ${e.path} from ${f.left}. The file with the changes goes to the Trash"
     }
     let place = match b.from { .Left => "right", .Right => "left" }
+    if e.from != "" { return "Copy ${e.at(b.from)} to the ${place}. ${e.at(b.from.other())} there goes to the Trash" }
     if !e.has(b.from) { return "Move ${e.path} on the ${place} to the Trash" }
     if e.has(b.from.other()) { "Copy ${e.path} to the ${place}. The old file goes to the Trash" } else { "Copy ${e.path} to the ${place}" }
 }

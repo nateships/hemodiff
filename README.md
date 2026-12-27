@@ -80,6 +80,30 @@ hemodiff does not read a directory that is left out, so a comparison without
 `node_modules` is also faster. The filters are off until you use them, and they
 work for archives and in the GUI too.
 
+### Moved files
+
+`-M` finds the files that moved or got a new name. It compares the content of the
+files that only one side has, and pairs two of them if they share half of their
+lines or more. The two folders do not need Git.
+
+```sh
+hemodiff -M old/ new/
+```
+
+```diff
+Moved old/notes.txt to new/docs/notes.md
+--- old/notes.txt
++++ new/docs/notes.md
+@@ -1,2 +1,2 @@
+ Bring the red pen.
+-Call on Monday.
++Call on Tuesday.
+```
+
+A binary file has a partner only if the two files are equal. Without `-M`, the
+output shows one file that is gone and one new file, the same as `diff`. The GUI
+always finds moved files.
+
 ### File types
 
 hemodiff finds the type of each file by itself: an image, a PDF, JSON, YAML, TOML,
@@ -462,6 +486,9 @@ settings. A merge always compares the exact text.
 The list shows each file that is different, in the same colors. A file that
 only one side has becomes a thin line on the other side. Open a file to compare
 or edit it, and go on to the next file without a return to the list.
+
+A file that moved or got a new name is one row, with the old path on the left and
+the new name on the right. A copy of that row also copies the name.
 
 The bar above the list filters it by a part of the path, and by the kind of
 difference. The bar at the bottom counts the files that a filter hides, so a short

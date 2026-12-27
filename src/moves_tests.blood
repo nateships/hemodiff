@@ -1,0 +1,86 @@
+namespace hemodiff
+
+priv const TEXT: str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n"
+
+/// A file that moved, a file that moved and changed, a new file and a removed file.
+priv fn moved_folders() needs { std.sys.Fs } fails { std.sys.IoError } {
+    put("/a/keep", "k\n")?
+    put("/b/keep", "k\n")?
+    put("/a/src/util.py", TEXT)?
+    put("/b/lib/util.py", TEXT)?
+    put("/a/src/old.py", "a\nb\nc\nd\ne\nf\n")?
+    put("/b/src/new.py", "a\nb\nc\nd\ne\nF\n")?
+    put("/a/gone", "nothing like it\n")?
+    put("/b/fresh", "also different\n")?
+    put("/a/empty1", "")?
+    put("/b/empty2", "")?
+}
+
+priv fn moves_in(f: Files) -> str {
+    let out = ""
+    for e in f.entries { if e.from != "" { out = "${out}${e.from}>${e.path}:${e.added}${e.deleted} " } }
+    out
+}
+
+test "a moved file is one row, and the other files stay" {
+    provide { std.sys.MemFs, FakeTrash } {
+        moved_folders()?
+        let d = load_desk(Options { left: "/a", right: "/b" })?
+        assert moves_in(d.files) == "src/util.py>lib/util.py:00 src/old.py>src/new.py:11 "
+        assert files_in(d) == "empty1 empty2 fresh gone lib/util.py src/new.py "
+        for i in 0..d.files.entries.len() {
+            if d.files.entries[i].path != "src/new.py" { continue }
+            let a = d.files.open(i)?
+            assert a.panes[0].name == "/a/src/old.py" && a.panes[1].name == "/b/src/new.py" && a.panes[0].doc.text().starts_with("a\nb\n")
+        }
+    }
+}
+
+test "a copy of a moved file also copies its name" {
+    provide { std.sys.MemFs, FakeTrash } {
+        moved_folders()?
+        let d = load_desk(Options { left: "/a", right: "/b" })?
+        for i in 0..d.files.rows.len() { if d.files.rows[i].path == "src/new.py" { d.files.at = i } }
+        assert d.files.describe(Badge { chunk: d.files.at, from: .Left }) == "Copy src/old.py to the right. src/new.py there goes to the Trash"
+        let at = d.files.at
+        d.files.send(at, .Left)
+        for ask in d.take_asks() { d.work(ask) }
+        assert d.files.note == "Copied src/old.py."
+        assert read("/b/src/old.py")? == "a\nb\nc\nd\ne\nf\n" && read("/trash/new.py")? == "a\nb\nc\nd\ne\nF\n"
+        assert !std.sys.Fs.exists("/b/src/new.py")? && read("/a/src/old.py")? == "a\nb\nc\nd\ne\nf\n"
+        assert moves_in(d.files) == "src/util.py>lib/util.py:00 "
+    }
+}
+
+test "the best pairs win, and the same name wins between equal pairs" {
+    let one = std.bytes.of_str(TEXT)
+    let near = std.bytes.of_str("one\ntwo\nthree\nfour\nfive\nsix\nseven\nEIGHT\n")
+    let left: Vec<Lone> = [lone("a/x", one), lone("a/y", one)]
+    let right: Vec<Lone> = [lone("b/w", near), lone("b/y", one)]
+    let out = ""
+    for m in moves_of(left, right) { out = "${out}${m.from}>${m.to} " }
+    assert out == "a/y>b/y a/x>b/w "
+    // Half of the bytes must be the same, and only text can be similar.
+    assert moves_of([lone("a", std.bytes.of_str("1\n2\n3\n"))], [lone("b", std.bytes.of_str("1\n5\n6\n"))]).is_empty()
+    assert moves_of([lone("a", std.bytes.of_str("\0one\n"))], [lone("b", std.bytes.of_str("\0one\n2\n"))]).is_empty()
+    assert moves_of([lone("a", std.bytes.of_str("\0one\n"))], [lone("b", std.bytes.of_str("\0one\n"))]).len() == 1
+}
+
+test "the text output shows moves only with --moves" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
+        moved_folders()?
+        assert report(Options { left: "/a", right: "/b", brief: true })? == DIFFERENT
+        let plain = std.sys.Stdio.Capture.stdout_text()?
+        assert !plain.contains("Moved") && plain.contains("Only in right: /b/lib\n")
+        assert report(Options { left: "/a", right: "/b", brief: true, moves: true })? == DIFFERENT
+        let all = std.sys.Stdio.Capture.stdout_text()?
+        let text = all[plain.len..all.len]
+        assert text == "Only in left: /a/empty1\nOnly in right: /b/empty2\nOnly in right: /b/fresh\nOnly in left: /a/gone\nMoved /a/src/util.py to /b/lib/util.py\nMoved /a/src/old.py to /b/src/new.py\nFiles /a/src/old.py and /b/src/new.py differ\n"
+        // A moved file with the same content is a difference too.
+        std.sys.Fs.make_dir_all("/c")?
+        put("/c/one", TEXT)?
+        put("/d/two", TEXT)?
+        assert report(Options { left: "/c", right: "/d", moves: true })? == DIFFERENT
+        assert std.sys.Stdio.Capture.stdout_text()?.ends_with("Moved /c/one to /d/two\n")
+    }
+}

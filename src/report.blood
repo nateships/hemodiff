@@ -53,8 +53,15 @@ priv fn report_trees(o: Options, mut w: Paper) -> Option<u8> needs { std.sys.Fs,
         _ => ?
     }
     let .Some(trees) = trees else { return .None }
+    let moves: Vec<Moved> = []
+    if o.moves {
+        let left: Vec<str> = []
+        let right: Vec<str> = []
+        lone_paths(trees, mut Sieve.new(o.exclude, o.gitignore), "", true, true, mut left, mut right)
+        moves = find_moves(trees, left, right)
+    }
     let sieve = Sieve.new(o.exclude, o.gitignore)
-    let status = try { report_dirs(o, mut w, trees, mut sieve, "", true, true)? } catch {
+    let status = try { report_dirs(o, mut w, trees, moves, mut sieve, "", true, true)? } catch {
         BadUsage { message } => { w.trouble(message)?; return .Some(TROUBLE) }
         _ => ?
     }
@@ -77,7 +84,7 @@ fn skipped(name: str) -> bool {
 
 /// Compare two directory trees. A tree that does not exist has no entries. An unreadable entry
 /// gives a message, and the walk continues.
-priv fn report_dirs(o: Options, mut w: Paper, trees: Vec<Tree>, mut sieve: Sieve, dir: str, in_left: bool, in_right: bool) -> u8
+priv fn report_dirs(o: Options, mut w: Paper, trees: Vec<Tree>, moves: Vec<Moved>, mut sieve: Sieve, dir: str, in_left: bool, in_right: bool) -> u8
     needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, BadUsage }
 {
     let left = trees[0].at(dir)
@@ -99,7 +106,7 @@ priv fn report_dirs(o: Options, mut w: Paper, trees: Vec<Tree>, mut sieve: Sieve
         let name = if order is .Greater { b[j].name.clone() } else { a[i].name.clone() }
         let old: Option<std.sys.FileKind> = if order is .Greater { .None } else { .Some(a[i].kind) }
         let new: Option<std.sys.FileKind> = if order is .Less { .None } else { .Some(b[j].kind) }
-        let found = try { report_entry(o, mut w, trees, mut sieve, if dir == "" { move name } else { "${dir}/${name}" }, old, new)? } catch {
+        let found = try { report_entry(o, mut w, trees, moves, mut sieve, if dir == "" { move name } else { "${dir}/${name}" }, old, new)? } catch {
             BadUsage { message } => { w.trouble(message)?; TROUBLE }
             std.sys.IoError { kind, path } => {
                 // Output errors end the run. Input errors belong to one entry.
@@ -115,19 +122,31 @@ priv fn report_dirs(o: Options, mut w: Paper, trees: Vec<Tree>, mut sieve: Sieve
     status
 }
 
-priv fn report_entry(o: Options, mut w: Paper, trees: Vec<Tree>, mut sieve: Sieve, path: str, old: Option<std.sys.FileKind>, new: Option<std.sys.FileKind>) -> u8
+priv fn report_entry(o: Options, mut w: Paper, trees: Vec<Tree>, moves: Vec<Moved>, mut sieve: Sieve, path: str, old: Option<std.sys.FileKind>, new: Option<std.sys.FileKind>) -> u8
     needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, BadUsage }
 {
     let left = trees[0].at(path)
     let right = trees[1].at(path)
+    let gone = moves.any({ m => m.from == path })
+    let come = moves.any({ m => m.to == path })
     match (old, new) {
-        (.Some(.Dir), .Some(.Dir)) => return report_dirs(o, mut w, trees, mut sieve, path, true, true)?
+        (.Some(.Dir), .Some(.Dir)) => return report_dirs(o, mut w, trees, moves, mut sieve, path, true, true)?
         (.Some(.File), .Some(.File)) => {
             return report_bytes(o, mut w, trees[0].read(path)?, trees[1].read(path)?, left, right, left, right, false)?
         }
+        // The new path of a moved file reports it.
+        (.Some(.File), .None) if gone => {}
+        (.None, .Some(.File)) if come => {
+            for m in moves {
+                if m.to != path { continue }
+                let old_name = trees[0].at(m.from)
+                w.say("Moved ${old_name} to ${right}")?
+                let _ = report_bytes(o, mut w, trees[0].read(m.from)?, trees[1].read(path)?, old_name, right, old_name, right, false)?
+            }
+        }
         // Show the content of a file or a directory on one side, because an agent needs it.
-        (.Some(.Dir), .None) if !o.brief => return report_dirs(o, mut w, trees, mut sieve, path, true, false)?
-        (.None, .Some(.Dir)) if !o.brief => return report_dirs(o, mut w, trees, mut sieve, path, false, true)?
+        (.Some(.Dir), .None) if !o.brief || o.moves => return report_dirs(o, mut w, trees, moves, mut sieve, path, true, false)?
+        (.None, .Some(.Dir)) if !o.brief || o.moves => return report_dirs(o, mut w, trees, moves, mut sieve, path, false, true)?
         (.Some(.File), .None) if !o.brief => return report_bytes(o, mut w, trees[0].read(path)?, [], left, "/dev/null", left, "", false)?
         (.None, .Some(.File)) if !o.brief => return report_bytes(o, mut w, [], trees[1].read(path)?, "/dev/null", right, "", right, false)?
         (.Some(_), .None) => w.say("Only in left: ${left}")?

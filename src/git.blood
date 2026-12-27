@@ -203,7 +203,7 @@ fn Files.open_git(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Proce
         let base = blob(g, e.base, e.path, e.path)?.text
         return merge_app(blob_pane(g, e.old, e.path, "Ours")?, blob_pane(g, e.new, e.path, "Theirs")?, base, full, e.path)?
     }
-    let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+    let from = e.at(.Left)
     let left = blob_pane(g, if e.has(.Left) { e.old.clone() } else { "" }, from, "${f.left}:${from}")?
     let right = if g.fixed() { blob_pane(g, if e.has(.Right) { e.new.clone() } else { "" }, e.path, "${f.right}:${e.path}")? }
         else if e.has(.Right) { load_pane(full, e.path)? }
@@ -217,7 +217,7 @@ fn Files.restore(f: Files, e: Entry) needs { std.sys.Fs, std.sys.Process } fails
     let full = std.path.join(f.git.root, e.path)
     if std.sys.Fs.exists(full)? { trash(full)? }
     if !e.has(.Left) { return }
-    let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+    let from = e.at(.Left)
     let _ = git(f.git.root, ["restore", "--source=${f.git.old}", "--worktree", "--", from])?
 }
 
