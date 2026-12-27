@@ -259,6 +259,14 @@ test("git mergetool resolves a conflict in the window", options, async (t) => {
   assert.equal(await git(cwd, env, "ls-files", "-u"), "");
 });
 
+test("the service in Finder compares two files", options, async (t) => {
+  // The first ⌘W goes back to the start screen, and the second one closes the window.
+  const { cwd, env, read } = setup(t, "service:old.txt,new.txt alt+cmd+down alt+cmd+right cmd+s cmd+w cmd+w");
+  const r = await run(hemodiff, ["--start"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(read("new.txt"), text("three"));
+});
+
 test("the app menu shows the version", options, async (t) => {
   const { cwd, env, read } = setup(t, "menu:0 >about cmd+w");
   const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });

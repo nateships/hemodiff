@@ -501,6 +501,10 @@ The comparison starts when both sides have something.
 ⌘W goes back from a comparison to the start screen. You can also drop files on
 the Dock icon, or use **Open With** in Finder.
 
+To compare from Finder, select two files or two folders, right-click, and select
+**Compare with hemodiff**. The item can be in the **Services** submenu. With one
+file or folder, the start screen opens with it on the left.
+
 ### Settings
 
 ![The settings next to a comparison, in the light look](docs/settings.webp)
