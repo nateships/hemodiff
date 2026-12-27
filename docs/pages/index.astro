@@ -194,6 +194,22 @@ const [, venous, , , , signal] = blood;
           </tbody>
         </table>
       </div>
+      <div class="feature">
+        <div class="wrap">
+          <h2>Light or dark</h2>
+          <p>Choose the look, the font and the text size, wrap long lines, or ignore spaces and case. hemodiff remembers your settings. They never change the text output.</p>
+        </div>
+        <figure class="wrap window cut" style="--shown: 1320">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <img
+            src="/settings.webp"
+            width="2560"
+            height="1640"
+            loading="lazy"
+            alt="The hemodiff window in the light look, with the settings on the right: look, font, size, tab width, wrapping, syntax colors, and what to ignore."
+          />
+        </figure>
+      </div>
     </section>
 
     <div class="onto-signal"><Vessel layers={[...blood.slice(1, -1), signal]} flip /></div>
