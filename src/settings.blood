@@ -186,10 +186,12 @@ fn settings_of(text: str) -> Settings {
     s
 }
 
-/// The folder of the files that hemodiff keeps. It is empty if there is no home folder.
+/// The folder of the files that hemodiff keeps. It is empty if there is no home folder. The
+/// development app sets HEMODIFF_DEV, so that it does not change the settings of the released app.
 fn own_folder() -> str needs { std.sys.Env } {
+    let name = if std.sys.Env.var("HEMODIFF_DEV") is .Some(_) { "hemodiff dev" } else { "hemodiff" }
     match std.sys.Env.var("HOME") {
-        .Some(home) => if std.os.linux() { "${home}/.config/hemodiff" } else { "${home}/Library/Application Support/hemodiff" }
+        .Some(home) => if std.os.linux() { "${home}/.config/${name}" } else { "${home}/Library/Application Support/${name}" }
         .None => ""
     }
 }

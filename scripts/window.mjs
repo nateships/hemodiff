@@ -30,7 +30,7 @@ execFileSync("swiftc", ["-O", "-swift-version", "5", "-o", timer, join(root, "sc
 const plist = (app) =>
   execFileSync("plutil", ["-extract", "CFBundleShortVersionString", "raw", join(app, "Contents/Info.plist")], { encoding: "utf8" }).trim();
 const apps = [
-  { name: "hemodiff", app: join(root, "build/hemodiff.app"), program: "Contents/MacOS/hemodiff", args: ["--open", "--wait"] },
+  { name: "hemodiff", app: join(root, "build/hemodiff dev.app"), program: "Contents/MacOS/hemodiff", args: ["--open", "--wait"] },
   { name: "Meld", app: "/Applications/Meld.app", program: "Contents/MacOS/Meld", args: [] },
 ].map((app) => ({ ...app, version: plist(app.app), times: { rewrite: [], large: [] } }));
 

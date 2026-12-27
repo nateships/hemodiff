@@ -71,9 +71,10 @@ static bool start(NSString *tool, NSArray<NSString *> *args) {
     task.executableURL = [NSURL fileURLWithPath:tool];
     task.arguments = args;
     // The editor must not get HEMODIFF_APP. If it does, hemodiff with no paths
-    // in a terminal of the editor opens the start screen and waits.
+    // in a terminal of the editor opens the start screen and waits. With
+    // HEMODIFF_DEV, the released hemodiff uses the settings of the development app.
     NSMutableDictionary<NSString *, NSString *> *env = [NSProcessInfo.processInfo.environment mutableCopy];
-    [env removeObjectForKey:@"HEMODIFF_APP"];
+    [env removeObjectsForKeys:@[ @"HEMODIFF_APP", @"HEMODIFF_DEV" ]];
     task.environment = env;
     task.standardInput = NSFileHandle.fileHandleWithNullDevice;
     task.standardOutput = NSFileHandle.fileHandleWithNullDevice;

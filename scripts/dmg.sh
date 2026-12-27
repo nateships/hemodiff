@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Put build/hemodiff.app in build/hemodiff.dmg.
+# Put the release app in build/hemodiff.dmg.
 #
 # SIGN_IDENTITY   the Developer ID Application certificate that signs the image
 # NOTARY_PROFILE  the notarytool keychain profile that notarizes it
@@ -10,7 +10,9 @@ dmg=build/hemodiff.dmg
 staging=build/dmg
 rm -rf "$staging" "$dmg"
 mkdir -p "$staging"
-cp -R build/hemodiff.app "$staging/"
+scripts/bundle.sh release
+# With a copy in build, Finder shows it next to an installed hemodiff.
+mv build/hemodiff.app "$staging/"
 ln -s /Applications "$staging/Applications"
 hdiutil create -quiet -volname hemodiff -srcfolder "$staging" -format UDZO "$dmg"
 rm -rf "$staging"

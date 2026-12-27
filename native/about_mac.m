@@ -33,9 +33,11 @@ void hemodiff_shell_about(const uint8_t *version, uint64_t len) {
     add(@"GitHub", GITHUB);
     add(@"  ·  ", nil);
     add(@"GPL-3.0 license", [GITHUB stringByAppendingString:@"/blob/main/LICENSE"]);
+    // The development app has a different name. A program that is not in an app has none.
+    NSString *name = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"] ?: @"hemodiff";
     // An empty build number, because it is the same as the version.
     [NSApp orderFrontStandardAboutPanelWithOptions:@{
-        NSAboutPanelOptionApplicationName : @"hemodiff",
+        NSAboutPanelOptionApplicationName : name,
         NSAboutPanelOptionApplicationVersion : text_of(version, len),
         NSAboutPanelOptionVersion : @"",
         NSAboutPanelOptionCredits : credits,

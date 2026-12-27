@@ -176,3 +176,12 @@ test "a tab has the width of the setting" {
     a.panes[0].place(1, false)
     assert a.panes[0].caret_column() == 8
 }
+
+test "the development app has its own folder" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.TestControl.set("HOME", "/me")
+        let released = own_folder()
+        std.sys.Env.TestControl.set("HEMODIFF_DEV", "1")
+        assert own_folder() == "${released} dev"
+    }
+}
