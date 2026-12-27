@@ -63,17 +63,16 @@ test "an image of the list opens as images, and the steps go to the next file" {
     }
 }
 
-test "two images from the command line are images, and an image and a text are an error" {
+test "two images from the command line are images, and an image and a text are bytes" {
     provide { std.sys.MemFs, FakeTrash } {
         let _ = two_images()?
         let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
         assert d.viewing() && d.at_end()
         std.sys.Fs.write("/l/text", std.bytes.of_str("text\n"))?
-        let message = try { let _ = load_desk(Options { left: "/l/text", right: "/r/a.png" })?; "" } catch {
-            BadUsage { message } => message
-            _ => ?
-        }
-        assert message == "/r/a.png is not a text file"
+        let bytes = load_desk(Options { left: "/l/text", right: "/r/a.png" })?
+        assert !bytes.viewing() && bytes.app.hex
+        let forced = load_desk(Options { left: "/l/a.png", right: "/r/a.png", kind: "hex" })?
+        assert !forced.viewing() && forced.app.hex
     }
 }
 

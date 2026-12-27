@@ -80,7 +80,7 @@ test "two tables open as tables, and the user can select a different type" {
     assert !mixed.app.meaning
 }
 
-priv fn place_of(label: str) -> u64 {
+fn place_of(label: str) -> u64 {
     for i in 0..LANGUAGES.len() { if LANGUAGES[i].0 == label { return i } }
     0
 }

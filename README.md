@@ -31,6 +31,7 @@ hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
 hemodiff v1.tar.gz v2.zip         # compare the files in two archives
 hemodiff old.png new.png          # print how much two images differ
+hemodiff --as hex old.bin new.bin # print the bytes that changed
 hemodiff --by-meaning a.json b.yml # print the values that changed
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open the GUI and return immediately
@@ -57,7 +58,7 @@ with conflicts. `hemodiff --help` lists every option.
 ### File types
 
 hemodiff finds the type of each file by itself: an image, JSON, YAML, TOML, a
-CSV or TSV table, or the language of a text. A file with an unusual name or no
+CSV or TSV table, or the language of a text. All other files open as bytes. A file with an unusual name or no
 extension, such as a temporary file, gets its type from its content. The type is
 below each text in the GUI. Click it to select a different one. In the CLI,
 `--as TYPE` does the same.
@@ -126,6 +127,30 @@ Use `--as text` to compare the archives and not their files.
 The files stay in memory. hemodiff never writes them to the disk and never changes
 an archive. It does not open an archive that has a path out of its folder, or that
 is too large.
+
+### Other binary files
+
+The GUI shows the bytes of two files that are not text, with 16 bytes on each row
+and their characters next to them. Each byte that changed has a mark. If one file
+has more bytes in the middle, the rows after them still line up. For a large file,
+the view leaves out the long parts that are the same.
+
+Select "Hex" from the types below a text to see its bytes, for example to find a
+different line ending. ⌘L goes to a byte: type its place in base 16. The bytes are
+read-only.
+
+The CLI prints one line for binary files, so its output stays short. Use
+`--as hex` to print the bytes:
+
+```text
+The bytes, with the place of each row in its file. This is not a patch.
+--- old.bin
++++ new.bin
+@@ -00000000 +00000000 @@
+-00000000  48 65 6c 6c 6f 00 77 6f 72 6c 64 2c 20 61 6e 64 Hello.world, and
++00000000  48 65 6c 6c 6f 00 57 6f 72 6c 64 2c 20 61 6e 64 Hello.World, and
+ 00000010  20 6d 6f 72 65 0a                                more.
+```
 
 ### Agents and scripts
 
@@ -339,8 +364,9 @@ the usual conflict markers there.
 - hemodiff does not open archives with bzip2 or a password, or an archive in
   another archive. The limits are 512 MB for an archive, 256 MB for one file in
   it, 200,000 files, and 1 GB of files for tar or 4 GB for zip.
-- hemodiff does not merge images. A merge conflict in an image stays in the Git
-  list.
+- The view of the bytes stops after 262,144 rows for each file.
+- hemodiff does not merge images or other binary files. A merge conflict in one of
+  them stays in the Git list.
 - The Git list shows links, submodules and deleted files in a conflict, but it does
   not open them.
 

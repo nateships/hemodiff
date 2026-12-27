@@ -11,8 +11,25 @@ priv fn width_of(a: App) -> f32 { if a.merges() { MERGE_WIDTH } else { WIDTH } }
 /// merge.
 fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     if o.git { return Desk.list(load_git(".", o)?) }
-    if o.base == "" && open_trees(o)? is .Some(trees) { return Desk.list(load_files(o, move trees)?) }
-    if o.base == "" && load_pics(o)? is .Some(p) { let d = Desk.one(blank()); d.take_pics(move p); return d }
+    if o.base != "" { return Desk.one(load(o)?) }
+    let note = ""
+    let trees = try { open_trees(o)? } catch {
+        BadUsage { message } => {
+            // A damaged archive still has bytes to compare, but not with a folder.
+            if std.sys.Fs.stat(o.left)?.kind is .Dir || std.sys.Fs.stat(o.right)?.kind is .Dir { fail BadUsage { message } }
+            note = "${message}. The window shows the bytes."
+            .None
+        }
+        _ => ?
+    }
+    if trees is .Some(t) { return Desk.list(load_files(o, move t)?) }
+    if load_raws(o)? is .Some(raws) {
+        let d = Desk.one(blank())
+        if d.show_raws(move raws, o.kind) {
+            if note != "" { d.app.note = move note }
+            return d
+        }
+    }
     Desk.one(load(o)?)
 }
 
@@ -233,10 +250,9 @@ priv fn Desk.save(mut d: Desk) needs { std.sys.Fs, std.sys.Process } {
 priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs, std.sys.Process } {
     d.listing = true
     try {
-        match d.files.pics(entry)? {
-            .Some(p) => { d.take_pics(move p); d.app.child = true }
-            .None => { d.app = d.files.open(entry)?; d.texts = .None; d.pics.on = false }
-        }
+        let e = d.files.entries[entry].clone()
+        if !(e.state is .Conflict) && d.show_raws(d.files.raws(e)?, "") { d.app.child = true }
+        else { d.app = d.files.open(entry)?; d.texts = .None; d.pics.on = false }
         d.dress()
         d.prefer()
         d.listing = false

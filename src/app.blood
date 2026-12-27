@@ -145,6 +145,11 @@ pub struct App {
     /// True if the texts are tables, and true if their first line has the names of the columns.
     pub table: bool = false
     pub head: bool = false
+    /// True if the panes show the bytes of two files. `fixed` and `marks` have the changes then,
+    /// because the rows come from a comparison of the bytes.
+    pub hex: bool = false
+    pub fixed: Vec<Chunk> = []
+    pub marks: Words = Words {}
     /// True if the real texts have unsaved edits.
     pub behind: bool = false
     /// The exit status when the window closes.
@@ -193,6 +198,12 @@ pub fn App.conflicts_left(a: App) -> u64 {
 fn App.rediff(mut a: App) {
     let links: Vec<Link> = []
     for k in 0..a.panes.len() - 1 {
+        if a.hex {
+            let l = Link { chunks: a.fixed.clone(), words: a.marks.clone() }
+            for _ in l.chunks { l.open.push(false) }
+            links.push(move l)
+            break
+        }
         let l = Link { chunks: chunks_of(a.panes[k].doc.text(), a.panes[k + 1].doc.text(), a.compare) }
         // The result is the right side of the first link and the left side of the second link.
         let side: Side = if k == 0 { .Right } else { .Left }
@@ -286,8 +297,8 @@ priv fn App.join_rows(mut a: App, lines: [u64; 3], n: u64) {
 /// Use new settings.
 fn App.dress(mut a: App, theme: Theme, wrap: bool, tab: u64) {
     a.theme = theme
-    // A row of a table is always one line.
-    a.wrap = wrap && !a.table
+    // A row of a table or of bytes is always one line.
+    a.wrap = wrap && !a.table && !a.hex
     if a.panes[0].tab != tab {
         for p in 0..a.panes.len() { a.panes[p].tab = tab; a.panes[p].fold() }
         a.layout()
@@ -388,11 +399,19 @@ fn App.show_caret(mut a: App) {
 }
 
 pub fn App.number_w(a: App) -> f32 {
+    if a.hex { return a.place_digits().to_f32() * a.geo.cell_w + 18.0 }
     let n: u64 = 0
     for p in 0..a.panes.len() { n = std.num.max(n, a.panes[p].lines()) }
     let digits: f32 = 1.0
     while n >= 10 { n /= 10; digits += 1.0 }
     std.num.max<f32>(digits, 3.0) * a.geo.cell_w + 18.0
+}
+
+/// The number of digits for each place in two files.
+fn App.place_digits(a: App) -> u64 {
+    let most: u64 = 0
+    for p in 0..a.panes.len() { most = std.num.max(most, a.panes[p].places[a.panes[p].places.len() - 1]) }
+    place_text(most, 6).len
 }
 
 // Changes.
@@ -648,7 +667,7 @@ fn App.unsaved(a: App) -> bool {
 
 /// The reason that a text does not change.
 priv fn App.locked(a: App, p: u64) -> str {
-    if a.meaning { "This view shows the values only. Press ⌥⌘E to edit the text." } else { "${a.panes[p].name} is read-only." }
+    if a.meaning { "This view shows the ${if a.hex { "bytes" } else { "values" }} only. Press ⌥⌘E to edit the text." } else { "${a.panes[p].name} is read-only." }
 }
 
 fn App.refuse(mut a: App) {

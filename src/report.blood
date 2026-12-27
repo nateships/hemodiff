@@ -5,10 +5,10 @@ pub const SAME: u8 = 0
 pub const DIFFERENT: u8 = 1
 pub const TROUBLE: u8 = 2
 
-priv const RED: str = "\x1b[31m"
-priv const GREEN: str = "\x1b[32m"
-priv const CYAN: str = "\x1b[36m"
-priv const BOLD: str = "\x1b[1m"
+const RED: str = "\x1b[31m"
+const GREEN: str = "\x1b[32m"
+const CYAN: str = "\x1b[36m"
+const BOLD: str = "\x1b[1m"
 priv const RESET: str = "\x1b[0m"
 
 /// Compare the two paths, print the result and return the exit status.
@@ -137,6 +137,7 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
         return DIFFERENT
     }
     if a.eq(b) { return SAME }
+    if o.kind == "hex" { return report_hex(o, a, b, left, right)? }
     if binary(a) || binary(b) {
         let line: Option<str> = if o.brief { .None } else { image_line(a, b, left, right) }
         std.sys.Stdio.write_out(match line { .Some(text) => "${text}\n", .None => "Binary files ${left} and ${right} differ\n" })?
@@ -158,6 +159,22 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
         }
     }
     report_lines(o, o.compare, a, b, left, right, "")?
+}
+
+/// Compare the bytes of two files that are not the same.
+priv fn report_hex(o: Options, a: [u8], b: [u8], left: str, right: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if o.brief { std.sys.Stdio.write_out("Files ${left} and ${right} differ\n")?; return DIFFERENT }
+    let h = hex_of(a, b)
+    if o.stat {
+        let old: u64 = 0
+        let new: u64 = 0
+        for c in h.chunks { old += c.a1 - c.a0; new += c.b1 - c.b0 }
+        std.sys.Stdio.write_out("+${new} -${old} ${if right == "/dev/null" { left } else { right }}\n")?
+        return DIFFERENT
+    }
+    std.sys.Stdio.write_out("The bytes, with the place of each row in its file. This is not a patch.\n")?
+    std.sys.Stdio.write_out(hex_lines(h, left, right, o.context, o.color).view_of())?
+    DIFFERENT
 }
 
 /// Compare two texts. `head` goes before a unified diff.
@@ -197,7 +214,7 @@ fn unified(a: [u8], b: [u8], c: diff.Comparison, left: str, right: str, context:
     out
 }
 
-priv fn paint(mut out: std.bytes.Bytes, color: bool, ink: str, text: str) {
+fn paint(mut out: std.bytes.Bytes, color: bool, ink: str, text: str) {
     if color { out.push_str(ink) }
     out.push_str(text)
     if color { out.push_str(RESET) }

@@ -5,7 +5,7 @@ namespace hemodiff
 /// Find the data format of a text. The choice of the user is more important than the content.
 fn Pane.detect(mut p: Pane) {
     let before = p.lexer_name()
-    p.kind = .Some(if p.language != "" { data_kind(".${p.language}") } else { kind_of(p.path, p.doc.text()) })
+    p.kind = .Some(if p.language == "hex" { "hex" } else if p.language != "" { data_kind(".${p.language}") } else { kind_of(p.path, p.doc.text()) })
     if p.lexer_name() != before { p.read_colors() }
 }
 
@@ -25,24 +25,56 @@ priv fn App.opens_table(a: App) -> bool {
     a.panes[0].doc.len() + a.panes[1].doc.len() < TABLE_MAX
 }
 
-fn App.has_meaning(a: App) -> bool { a.meaning || (!a.merges() && a.kinds().0 != "") }
+fn App.has_meaning(a: App) -> bool { a.meaning || (!a.merges() && !a.hex && a.kinds().0 != "") }
+
+/// True if the user selected the bytes as the type of two texts.
+fn App.has_bytes(a: App) -> bool { a.kinds().0 == "hex" }
 
 /// A larger table opens as text, because its view needs more time.
 priv const TABLE_MAX: u64 = 33_554_432
 
 /// Make the view from the texts, with their unsaved edits.
 fn App.meant(a: App) -> App fails { BadUsage } {
+    if a.has_bytes() {
+        let v = hex_app(value_pane(a.panes[0], "", "hex"), std.bytes.of_str(a.panes[0].doc.text()), value_pane(a.panes[1], "", "hex"), std.bytes.of_str(a.panes[1].doc.text()))
+        v.follow(a)
+        return v
+    }
     let values = data_values(a.panes[0].doc.text(), a.panes[1].doc.text(), a.kinds(), a.panes[0].name, a.panes[1].name)?
     let language = if values.table { "plain" } else { "yaml" }
     let v = App.new(value_pane(a.panes[0], values.left, language), value_pane(a.panes[1], values.right, language), meant(a.compare))
     // The rows of a table need a different search for what changed in them.
     if values.table { v.table = true; v.head = values.head; v.rediff() }
+    v.follow(a)
+    v
+}
+
+/// Make this the view of the texts of `a`.
+priv fn App.follow(mut v: App, a: App) {
     v.meaning = true
     v.behind = a.unsaved()
     v.child = a.child
     v.status = a.status
     v.geo = a.geo
+}
+
+/// A comparison of the bytes of two files. The panes have the names of the files.
+fn hex_app(move left: Pane, a: [u8], move right: Pane, b: [u8]) -> App {
+    let h = hex_of(a, b)
+    let v = App { panes: [bytes_pane(left, h.left, h.left_at), bytes_pane(right, h.right, h.right_at)], hex: true, fixed: h.chunks.clone(), marks: h.words.clone() }
+    v.rediff()
+    v.go(0)
     v
+}
+
+priv fn bytes_pane(p: Pane, text: str, places: Vec<u64>) -> Pane {
+    let out = Pane.new(p.name, text.clone())
+    out.path = p.path.clone()
+    out.read_only = true
+    out.language = "hex"
+    out.kind = .Some("hex")
+    out.places = places.clone()
+    out
 }
 
 priv fn value_pane(p: Pane, text: str, language: str) -> Pane {
@@ -69,24 +101,25 @@ fn Desk.turn(mut d: Desk) {
         d.app.rediff()
         return
     }
+    if d.app.hex { d.app.note = "These files are not text, so the bytes are the only view."; return }
     if !d.app.has_meaning() { d.app.note = "Only JSON, YAML, TOML, CSV and TSV files have a comparison by meaning."; return }
     try {
         let v = d.app.meant()?
         d.texts = .Some(std.mem.replace(mut d.app, move v))
-        d.by_meaning = true
+        d.by_meaning = !d.app.hex
         d.dress()
         d.app.go(0)
-        if d.app.bands.is_empty() { d.app.note = if d.app.table { "The two tables have the same cells." } else { "The two files have the same meaning." } }
+        if d.app.bands.is_empty() { d.app.note = if d.app.hex { "The two files have the same bytes." } else if d.app.table { "The two tables have the same cells." } else { "The two files have the same meaning." } }
     } catch {
         BadUsage { message } => d.app.note = "${message}."
     }
 }
 
-/// Show the best view of a new comparison: the table of two tables, or the meaning of other data if
+/// Show the best view of a new comparison: the table of two tables, the bytes if they are the type of the texts, or the meaning of other data if
 /// the user prefers it.
 fn Desk.prefer(mut d: Desk) {
     if !(d.texts is .None) || d.listing || d.starting || d.viewing() { return }
-    if d.app.opens_table() || (d.by_meaning && d.app.has_meaning()) {
+    if d.app.opens_table() || (!d.app.merges() && !d.app.hex && d.app.has_bytes()) || (d.by_meaning && d.app.has_meaning()) {
         let prefers = d.by_meaning
         d.turn()
         d.by_meaning = prefers
@@ -95,6 +128,11 @@ fn Desk.prefer(mut d: Desk) {
 
 /// Use a type from the menu for a text, and show the view of that type.
 fn Desk.speak(mut d: Desk, choice: u64) {
+    if d.app.hex && !d.app.meaning {
+        if LANGUAGES[choice].1 != "hex" { d.app.note = "These files are not text, so the bytes are the only view." }
+        return
+    }
+    if d.app.merges() && LANGUAGES[choice].1 == "hex" { d.app.note = "A merge needs texts."; return }
     let menu = d.app.menu
     let prefers = d.app.meaning
     if prefers { d.turn() }
@@ -107,7 +145,7 @@ fn Desk.speak(mut d: Desk, choice: u64) {
 /// Load the texts again when another program changes them.
 fn Desk.poll(mut d: Desk) -> bool needs { std.sys.Fs } {
     let texts: Option<App> = std.mem.replace(mut d.texts, .None)
-    let .Some(a) = move texts else { return d.app.poll() }
+    let .Some(a) = move texts else { return if d.app.hex { d.poll_raws() } else { d.app.poll() } }
     let changed = a.poll()
     let note = a.note.clone()
     if changed {

@@ -1,0 +1,105 @@
+/// The best view of two files that can have each type of content: images, bytes or texts.
+namespace hemodiff
+
+/// The content of one side.
+struct Raw {
+    pub name: str
+    /// The file on disk. It is empty for a side with no file, and for a version in Git or an archive.
+    pub path: str = ""
+    pub bytes: Vec<u8> = []
+    pub stamp: Option<(i64, u64)> = .None
+}
+
+priv fn raw_file(name: str, path: str) -> Raw needs { std.sys.Fs } fails { std.sys.IoError } {
+    let stamp = stamp_of(path)?
+    Raw { name: name.clone(), path: path.clone(), bytes: std.sys.Fs.read(path)?, stamp: .Some(stamp) }
+}
+
+/// Read two files from the command line or the start screen. The result is `.None` for a pipe,
+/// because it has its content only one time, and the comparison of texts reads it.
+fn load_raws(o: Options) -> Option<Vec<Raw>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Raw> = []
+    for (ix, path) in [(0u64, o.left.clone()), (1u64, o.right.clone())] {
+        if path == "/dev/null" { out.push(Raw { name: o.label(ix, path) }); continue }
+        if !(std.sys.Fs.stat(path)?.kind is .File) { return .None }
+        out.push(raw_file(o.label(ix, path), path)?)
+    }
+    .Some(out)
+}
+
+/// Read the two sides of a file of the list. A side that has no file is empty.
+fn Files.raws(f: Files, e: Entry) -> Vec<Raw> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let out: Vec<Raw> = []
+    if f.in_git() {
+        let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+        out.push(Raw { name: "${f.left}:${from}", bytes: if e.has(.Left) { blob_bytes(f.git, e.old, from)? } else { [] } })
+        out.push(if f.git.new != "" { Raw { name: "${f.right}:${e.path}", bytes: if e.has(.Right) { blob_bytes(f.git, e.new, e.path)? } else { [] } } }
+            else if e.has(.Right) { raw_file(e.path, std.path.join(f.git.root, e.path))? }
+            else { Raw { name: e.path.clone() } })
+        return out
+    }
+    for s in [Side.Left, Side.Right] {
+        let t = f.trees[s.ix()]
+        let name = t.at(e.path)
+        out.push(if !e.has(s) { Raw { name } } else if t.packed() { Raw { name, bytes: t.read(e.path)? } } else { raw_file(name, name)? })
+    }
+    out
+}
+
+/// Show two images as pictures, and other files that are not text as bytes. The result is false
+/// for two texts.
+fn Desk.show_raws(mut d: Desk, move raws: Vec<Raw>, kind: str) -> bool needs { std.sys.Fs } {
+    let note = ""
+    if kind == "" {
+        try {
+            if pics_of(raws[0], raws[1])? is .Some(p) { d.take_pics(move p); return true }
+        } catch {
+            BadUsage { message } => note = "${message}. The window shows the bytes."
+        }
+    }
+    if text_problem(raws[0]) == "" && text_problem(raws[1]) == "" { return false }
+    for r in raws {
+        // A file with no zero byte looks like a text, so say why it does not open as one.
+        if note == "" && !binary(r.bytes.view_of()) && text_problem(r) != "" { note = "${text_problem(r)}. The window shows the bytes." }
+    }
+    d.pics.on = false
+    d.texts = .None
+    let g = d.app.geo
+    d.app = hex_app(Pane.new(raws[0].name, ""), raws[0].bytes.view_of(), Pane.new(raws[1].name, ""), raws[1].bytes.view_of())
+    d.app.geo = g
+    d.app.note = move note
+    d.raws = move raws
+    true
+}
+
+/// The reason that a file does not open as a text, or nothing.
+priv fn text_problem(r: Raw) -> str {
+    try { let _ = utf8_of(r.bytes, r.name)?; "" } catch { BadUsage { message } => message }
+}
+
+/// Show the bytes again when another program changes one of the files.
+fn Desk.poll_raws(mut d: Desk) -> bool needs { std.sys.Fs } {
+    let changed = ""
+    for i in 0..d.raws.len() {
+        if d.raws[i].path == "" { continue }
+        let next = try {
+            if d.raws[i].stamp == .Some(stamp_of(d.raws[i].path)?) { continue }
+            raw_file(d.raws[i].name, d.raws[i].path)?
+        } catch {
+            // The file is gone. Keep the last bytes.
+            std.sys.IoError { .. } => continue
+        }
+        changed = next.name.clone()
+        d.raws[i] = move next
+    }
+    if changed == "" { return false }
+    let next = hex_app(Pane.new(d.raws[0].name, ""), d.raws[0].bytes.view_of(), Pane.new(d.raws[1].name, ""), d.raws[1].bytes.view_of())
+    next.child = d.app.child
+    next.geo = d.app.geo
+    next.row = d.app.row
+    d.app = move next
+    d.dress()
+    d.app.scroll_by(0.0)
+    d.app.note = "${changed} changed on disk, and the window shows the new bytes."
+    true
+}

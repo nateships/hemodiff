@@ -74,6 +74,17 @@ test("compares a tar archive with a folder", async (t) => {
   assert.equal((await hemo("--as", "text", "app-1.tgz", "app-2.tgz")).out, "Binary files app-1.tgz and app-2.tgz differ\n");
 });
 
+test("prints the bytes of a binary file only on request", async (t) => {
+  const { cwd, hemo } = setup(t);
+  writeFileSync(join(cwd, "a.bin"), Buffer.from([0, 1, 2, 255]));
+  writeFileSync(join(cwd, "b.bin"), Buffer.from([0, 1, 3, 255]));
+  assert.equal((await hemo("a.bin", "b.bin")).out, "Binary files a.bin and b.bin differ\n");
+  const { code, out } = await hemo("--as", "hex", "a.bin", "b.bin");
+  assert.equal(code, 1);
+  assert.match(out, /^-00000000  00 01 02 ff +\.{4}$/m);
+  assert.match(out, /^\+00000000  00 01 03 ff +\.{4}$/m);
+});
+
 test("the settings of the window do not change the output", async (t) => {
   const { cwd, hemo } = setup(t);
   const own = join(cwd, "Library/Application Support/hemodiff");

@@ -236,10 +236,11 @@ priv fn pane(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
         v.row("columns", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.stack("numbers", ui.Box { w: .Fixed { pt: number_w }, h: .Fill }) { mut v =>
                 let here = a.panes[p].line_of(a.panes[p].sel.caret)
+                let digits = if a.hex { a.place_digits() } else { 0 }
                 for r in rows {
                     // Only the first row of a line has the number.
                     if r.from > 0 { continue }
-                    v.paint_text("${r.line + 1}", ui.PaintText {
+                    v.paint_text(if a.hex { place_text(a.panes[p].places[r.line], digits) } else { "${r.line + 1}" }, ui.PaintText {
                         at: ui.Rect.new(0.0, a.row_y(p, r.row), number_w - 12.0, g.cell_h)
                         font: ui.Font.aligned(a.theme.size * 0.85, a.theme.face, .Right)
                         color: if a.active == p && r.line == here { a.theme.text() } else { a.theme.ash().with_alpha(0.75) }
@@ -516,9 +517,9 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
     let chips: Vec<Chip> = []
-    if a.has_meaning() { chips.push(Chip { label: if a.has_table() { "Table" } else { "By meaning" }, width: if a.has_table() { 56.0 } else { 88.0 }, on: a.meaning, msg: .Meaning }) }
-    if !a.merges() && !a.meaning { chips.push(space_chip(!(a.compare.space is .Exact))) }
-    if !a.table { chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } }) }
+    if a.has_meaning() { chips.push(Chip { label: if a.has_bytes() { "Hex" } else if a.has_table() { "Table" } else { "By meaning" }, width: if a.has_bytes() { 46.0 } else if a.has_table() { 56.0 } else { 88.0 }, on: a.meaning, msg: .Meaning }) }
+    if !a.merges() && !a.meaning && !a.hex { chips.push(space_chip(!(a.compare.space is .Exact))) }
+    if !a.table && !a.hex { chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } }) }
     chips.push(Chip { label: "Find", width: 50.0, on: a.find.open, msg: if a.find.open { .Find { what: .Close } } else { .Find { what: .Open } } })
     foot(a.theme, g, Foot { note: text, count: counter(a), keys, step: "change", chips }, mut v)
 }
