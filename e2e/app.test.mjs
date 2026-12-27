@@ -151,7 +151,7 @@ test("opens the line of a change in the editor", options, async (t) => {
   writeFileSync(editor, `#!/bin/sh\nprintf '%s\\n' "$@" > "$HOME/sent.part"\nmv "$HOME/sent.part" "$HOME/sent"\n`, { mode: 0o755 });
   writeFileSync(join(own, "settings"), `editor = ${editor}\n`);
   const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
-  assert.equal(r.code, 1, r.err);
+  assert.equal(r.code, 0, r.err);
   for (let i = 0; i < 50 && !existsSync(join(cwd, "sent")); i += 1) await wait(100);
   const [path, line] = read("sent").trim().split("\n");
   assert.equal(realpathSync(path), realpathSync(join(cwd, "old.txt")));
