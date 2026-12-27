@@ -26,7 +26,7 @@ pub fn draw_desk(d: Desk, mut v: ui.View<Msg>) {
     let g = d.geo_in(v.width(), v.height(), v.measure_text(TEN, d.theme().mono(d.theme().size)) / 10.0)
     v.row("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         if d.setup.open { draw_setup(d, g.w, mut v) } else if d.starting { draw_start(d.start, g.w, mut v) } else if d.listing { draw_files(d.files, g, mut v) } else if d.viewing() { draw_pics(d, g, mut v) } else { draw(d.app, g, mut v) }
-        if d.panel { draw_settings(d, mut v) }
+        if d.panel { draw_settings(d, mut v) } else if d.ruling() { draw_rules(d, mut v) }
     }
 }
 
@@ -39,7 +39,7 @@ fn Desk.geo_in(d: Desk, w: f32, h: f32, cell_w: f32) -> Geo {
     let used: f32 = (if texts { DETAILS_H } else { 0.0 }) + (if texts && d.app.find.open { FIND_H } else { 0.0 })
     let panes = if d.starting || d.listing { 2 } else { d.app.panes.len() }
     Geo {
-        w: if d.panel { w - PANEL_W } else { w }, h: std.num.max<f32>(h - HEADER_H - FOOTER_H - used, CELL_H)
+        w: if d.panel || d.ruling() { w - PANEL_W } else { w }, h: std.num.max<f32>(h - HEADER_H - FOOTER_H - used, CELL_H)
         cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, cell_h: d.theme().cell_h(), panes
     }
 }
@@ -527,6 +527,7 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let chips: Vec<Chip> = []
     if a.has_pages() { chips.push(Chip { label: "Pages", width: 58.0, on: false, msg: .Meaning }) }
     if a.has_meaning() { chips.push(Chip { label: if a.has_bytes() { "Hex" } else if a.has_table() { "Table" } else { "By meaning" }, width: if a.has_bytes() { 46.0 } else if a.has_table() { 56.0 } else { 88.0 }, on: a.meaning, msg: .Meaning }) }
+    if a.table { chips.push(Chip { label: "Columns", width: 70.0, on: a.rows.ruled, msg: .Rule { what: .Show } }) }
     if !a.merges() && !a.meaning && !a.hex { chips.push(space_chip(!(a.compare.space is .Exact))) }
     if a.can_collapse() { chips.push(Chip { label: "Collapse", width: 72.0, on: a.collapse, msg: .Set { what: .Collapse { on: !a.collapse } } }) }
     if !a.table && !a.hex { chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } }) }

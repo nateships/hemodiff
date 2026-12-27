@@ -3,7 +3,7 @@ namespace hemodiff
 
 /// Compare two folders, archives or databases and make the list.
 fn load_files(o: Options, move trees: Vec<Tree>) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare }
+    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare, rules: o.rules.clone() }
     f.scan()?
     f.step_first()
     f
@@ -71,7 +71,7 @@ priv fn scan_entry(f: Files, path: str, old: Option<std.sys.FileKind>, new: Opti
         (.Some(.Dir), .Some(.Dir)) => scan_folder(f, path, true, true, mut out)?
         (.Some(.Dir), .None) => scan_folder(f, path, true, false, mut out)?
         (.None, .Some(.Dir)) => scan_folder(f, path, false, true, mut out)?
-        (.Some(.File), .Some(.File)) => out.push(entry_of(path, .Changed, left.read(path)?, right.read(path)?, f.compare))
+        (.Some(.File), .Some(.File)) => out.push(f.pair_of(path, left.read(path)?, right.read(path)?))
         (.Some(.File), .None) => out.push(entry_of(path, .LeftOnly, left.read(path)?, [], f.compare))
         (.None, .Some(.File)) => out.push(entry_of(path, .RightOnly, [], right.read(path)?, f.compare))
         (.Some(.Symlink), .Some(.Symlink)) => {
@@ -83,6 +83,30 @@ priv fn scan_entry(f: Files, path: str, old: Option<std.sys.FileKind>, new: Opti
         (.None, .Some(b)) => out.push(Entry { path: path.clone(), state: .Odd, note: "a ${b} only on the right" })
         (.None, .None) => {}
     }
+}
+
+/// Compare a file that the two folders have. The rules for tables decide if two tables are the same.
+priv fn Files.pair_of(f: Files, path: str, old: Vec<u8>, new: Vec<u8>) -> Entry {
+    let e = entry_of(path, .Changed, old, new, f.compare)
+    if !(e.state is .Changed) || !f.rules.any() || e.note != "" { return e }
+    try {
+        let from = utf8_of(old, path)?
+        let to = utf8_of(new, path)?
+        let kinds = both_kinds(kind_of(path, from), kind_of(path, to))
+        if !table_kind(kinds.0) || !table_kind(kinds.1) { return e }
+        let t = data_values(from, to, kinds, path, path, f.rules)?
+        let a = std.bytes.of_str(t.left)
+        let b = std.bytes.of_str(if t.rows.seen == "" { t.right } else { t.rows.seen })
+        let c = diff.compare(a, b, meant(f.compare), 0)
+        let s = c.visible_stats(a, b)
+        e.added = s.added
+        e.deleted = s.deleted
+        if !c.changed(a, b) { e.state = .Same }
+    } catch {
+        // The list shows the comparison of the text if a file is not a correct table.
+        BadUsage { .. } => return e
+    }
+    e
 }
 
 /// Compare the content of a file. `state` is the state if the content is different.

@@ -25,7 +25,7 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
     let right_name = o.label(1, right)
     let old = std.sys.Fs.read(left)?
     let new = std.sys.Fs.read(right)?
-    report_bytes(o, old, new, left_name, right_name, left, right)?
+    report_bytes(o, old, new, left_name, right_name, left, right, true)?
 }
 
 /// Compare two folders, archives or databases. The result is `.None` if one of the paths is a different file.
@@ -101,13 +101,13 @@ priv fn report_entry(o: Options, trees: Vec<Tree>, path: str, old: Option<std.sy
     match (old, new) {
         (.Some(.Dir), .Some(.Dir)) => return report_dirs(o, trees, path, true, true)?
         (.Some(.File), .Some(.File)) => {
-            return report_bytes(o, trees[0].read(path)?, trees[1].read(path)?, left, right, left, right)?
+            return report_bytes(o, trees[0].read(path)?, trees[1].read(path)?, left, right, left, right, false)?
         }
         // Show the content of a file or a directory on one side, because an agent needs it.
         (.Some(.Dir), .None) if !o.brief => return report_dirs(o, trees, path, true, false)?
         (.None, .Some(.Dir)) if !o.brief => return report_dirs(o, trees, path, false, true)?
-        (.Some(.File), .None) if !o.brief => return report_bytes(o, trees[0].read(path)?, [], left, "/dev/null", left, "")?
-        (.None, .Some(.File)) if !o.brief => return report_bytes(o, [], trees[1].read(path)?, "/dev/null", right, "", right)?
+        (.Some(.File), .None) if !o.brief => return report_bytes(o, trees[0].read(path)?, [], left, "/dev/null", left, "", false)?
+        (.None, .Some(.File)) if !o.brief => return report_bytes(o, [], trees[1].read(path)?, "/dev/null", right, "", right, false)?
         (.Some(_), .None) => std.sys.Stdio.write_out("Only in left: ${left}\n")?
         (.None, .Some(_)) => std.sys.Stdio.write_out("Only in right: ${right}\n")?
         (.Some(.Symlink), .Some(.Symlink)) => {
@@ -126,8 +126,10 @@ fn binary(d: [u8]) -> bool {
     std.bytes.count_byte(d[0..std.num.min(d.len, 8192)], 0) > 0
 }
 
-/// `left` and `right` are the names to show, and `old_path` and `new_path` are the files.
-priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str) -> u8
+/// `left` and `right` are the names to show, and `old_path` and `new_path` are the files. `named` is
+/// true if the user gave these two files, and not a folder with them. Then the rules for tables must
+/// apply to them.
+priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str, named: bool) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
     let a = old.view_of()
@@ -150,22 +152,32 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
         std.sys.Stdio.write_out(match line { .Some(text) => "${text}\n", .None => "Binary files ${left} and ${right} differ\n" })?
         return DIFFERENT
     }
-    if o.by_meaning {
+    if o.by_meaning || o.rules.any() {
         try {
             let from = utf8_of(old, left)?
             let to = utf8_of(new, right)?
             let kinds = if o.kind != "" { (o.kind.clone(), o.kind.clone()) } else { both_kinds(kind_of(old_path, from), kind_of(new_path, to)) }
             // Text that is not data has only one comparison.
-            if kinds.0 == "" { return report_lines(o, o.compare, a, b, left, right, "", [])? }
-            let v = data_values(from, to, kinds, left, right)?
+            if named && o.rules.any() && !(table_kind(kinds.0) && table_kind(kinds.1)) {
+                std.sys.Stdio.eprintln("hemodiff: --key, --skip-column and --number-tolerance need two CSV or TSV files")
+                return TROUBLE
+            }
+            if kinds.0 == "" || (!o.by_meaning && !table_kind(kinds.0)) { return report_lines(o, o.compare, a, b, b, left, right, "", [])? }
+            let v = data_values(from, to, kinds, left, right, o.rules)?
+            if named && !v.missing.is_empty() {
+                for text in v.missing { std.sys.Stdio.eprintln("hemodiff: ${text}") }
+                return TROUBLE
+            }
             let head = if v.table { "The tables, with their columns in line. This is not a patch.\n" } else { "The values, in the order of their keys. This is not a patch.\n" }
-            return report_lines(o, meant(o.compare), std.bytes.of_str(v.left).view_of(), std.bytes.of_str(v.right).view_of(), left, right, head, [])?
+            let shown = std.bytes.of_str(v.right).view_of()
+            let seen = if v.rows.seen == "" { shown } else { std.bytes.of_str(v.rows.seen).view_of() }
+            return report_lines(o, meant(o.compare), std.bytes.of_str(v.left).view_of(), shown, seen, left, right, head, [])?
         } catch {
             BadUsage { message } => std.sys.Stdio.eprintln("hemodiff: ${message}. This is a comparison of the text")
             _ => ?
         }
     }
-    report_lines(o, o.compare, a, b, left, right, "", [])?
+    report_lines(o, o.compare, a, b, b, left, right, "", [])?
 }
 
 /// Compare the text of two PDF files that are not the same.
@@ -180,7 +192,7 @@ priv fn report_pdf(o: Options, a: [u8], b: [u8], left: str, right: str) -> u8 ne
         std.sys.Stdio.write_out("PDF files ${left} and ${right} have the same text, but they differ\n")?
         return DIFFERENT
     }
-    report_lines(o, o.compare, std.bytes.of_str(old.text).view_of(), std.bytes.of_str(new.text).view_of(), left, right, "The text of the PDF files. This is not a patch.\n", new.pages)?
+    report_lines(o, o.compare, std.bytes.of_str(old.text).view_of(), std.bytes.of_str(new.text).view_of(), std.bytes.of_str(new.text).view_of(), left, right, "The text of the PDF files. This is not a patch.\n", new.pages)?
 }
 
 /// Compare the bytes of two files that are not the same.
@@ -199,23 +211,32 @@ priv fn report_hex(o: Options, a: [u8], b: [u8], left: str, right: str) -> u8 ne
     DIFFERENT
 }
 
-/// Compare two texts. `head` goes before a unified diff. `pages` has the first line of each page
-/// of the right text, if it has pages.
-priv fn report_lines(o: Options, compare: diff.Options, a: [u8], b: [u8], left: str, right: str, head: str, pages: Vec<u64>) -> u8
+/// Compare two texts. `head` goes before a unified diff. The comparison uses `seen`
+/// and the output shows `b`. The two have the same number of lines, and are usually the same text.
+/// `pages` has the first line of each page of the right text, if it has pages.
+priv fn report_lines(o: Options, compare: diff.Options, a: [u8], b: [u8], seen: [u8], left: str, right: str, head: str, pages: Vec<u64>) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
-    let c = diff.compare(a, b, compare, o.context)
-    if !c.changed(a, b) { return SAME }
+    let c = diff.compare(a, seen, compare, o.context)
+    if !c.changed(a, seen) { return SAME }
     if o.brief {
         std.sys.Stdio.write_out("Files ${left} and ${right} differ\n")?
     } else if o.stat {
-        let s = c.visible_stats(a, b)
+        let s = c.visible_stats(a, seen)
         std.sys.Stdio.write_out("+${s.added} -${s.deleted} ${if right == "/dev/null" { left } else { right }}\n")?
     } else {
         std.sys.Stdio.write_out(head)?
+        if !seen.eq(b) { c.right = line_starts(b) }
         std.sys.Stdio.write_out(unified(a, b, c, left, right, o.context, o.color, pages).view_of())?
     }
     DIFFERENT
+}
+
+/// The start of each line, and the end of the text.
+priv fn line_starts(d: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    for i in 0..d.len { if d[i] == '\n' { out.push(i + 1) } }
+    out
 }
 
 /// Unified format. The lines come from the inputs, so an ignore option never changes them.

@@ -3,8 +3,8 @@
 namespace hemodiff
 
 pub const PANEL_W: f32 = 300.0
-priv const INSET: f32 = 20.0
-priv const INNER: f32 = PANEL_W - INSET * 2.0
+const INSET: f32 = 20.0
+const INNER: f32 = PANEL_W - INSET * 2.0
 priv const LINE: f32 = 34.0
 
 fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
@@ -59,7 +59,7 @@ fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn heading(t: Theme, text: str, mut v: ui.View<Msg>) {
+fn heading(t: Theme, text: str, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } })
     v.text_box("head ${text}", text, .Fill, .Fixed { pt: 36.0 }, style)
 }
@@ -72,15 +72,22 @@ priv fn label(t: Theme, text: str, mut v: ui.View<Msg>) {
 priv struct Choice { label: str, on: bool, what: SetDo }
 
 priv fn segments(t: Theme, key: str, choices: Vec<Choice>, width: f32, mut v: ui.View<Msg>) {
+    let parts: Vec<(str, bool, Msg)> = []
+    for c in choices { parts.push((c.label.clone(), c.on, .Set { what: c.what.clone() })) }
+    segment_row(t, key, parts, width, mut v)
+}
+
+/// The parts of a control: the text of each part, true if it is the current one, and its message.
+fn segment_row(t: Theme, key: str, choices: Vec<(str, bool, Msg)>, width: f32, mut v: ui.View<Msg>) {
     let frame = v.style(ui.Style { bg: .Some(t.ground()), radius: 14.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0 } })
     let part = (width - 4.0) / choices.len().to_f32()
     v.row(key, ui.Box { style: frame, w: .Fixed { pt: width }, h: .Fixed { pt: 28.0 } }) { mut v =>
-        for c in choices {
+        for (label, on, msg) in choices {
             let button = v.style(ui.Style {
-                bg: .Some(if c.on { t.arterial() } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(if c.on { 1.0 } else { 0.2 })), radius: 12.0
-                color: .Some(if c.on { t.on_blood() } else { t.text() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+                bg: .Some(if on { t.arterial() } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(if on { 1.0 } else { 0.2 })), radius: 12.0
+                color: .Some(if on { t.on_blood() } else { t.text() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
             })
-            v.button_box(c.label, c.label, .Fixed { pt: part }, .Fill, button, .Set { what: c.what.clone() })
+            v.button_box(label, label, .Fixed { pt: part }, .Fill, button, msg.clone())
         }
     }
 }

@@ -34,17 +34,17 @@ fn App.has_bytes(a: App) -> bool { a.kinds().0 == "hex" }
 priv const TABLE_MAX: u64 = 33_554_432
 
 /// Make the view from the texts, with their unsaved edits.
-fn App.meant(a: App) -> App fails { BadUsage } {
+fn App.meant(a: App, rules: TableRules) -> App fails { BadUsage } {
     if a.has_bytes() {
         let v = hex_app(value_pane(a.panes[0], "", "hex"), std.bytes.of_str(a.panes[0].doc.text()), value_pane(a.panes[1], "", "hex"), std.bytes.of_str(a.panes[1].doc.text()))
         v.follow(a)
         return v
     }
-    let values = data_values(a.panes[0].doc.text(), a.panes[1].doc.text(), a.kinds(), a.panes[0].name, a.panes[1].name)?
+    let values = data_values(a.panes[0].doc.text(), a.panes[1].doc.text(), a.kinds(), a.panes[0].name, a.panes[1].name, rules)?
     let language = if values.table { "plain" } else { "yaml" }
     let v = App.new(value_pane(a.panes[0], values.left, language), value_pane(a.panes[1], values.right, language), meant(a.compare))
     // The rows of a table need a different search for what changed in them.
-    if values.table { v.table = true; v.head = values.head; v.rediff() }
+    if values.table { v.table = true; v.head = values.head; v.rows = values.rows.clone(); if !values.missing.is_empty() { v.note = "A rule has no effect: ${values.missing[0]}." }; v.rediff() }
     v.follow(a)
     v
 }
@@ -106,7 +106,7 @@ fn Desk.turn(mut d: Desk) {
     if d.app.hex { d.app.note = "These files are not text, so the bytes are the only view."; return }
     if !d.app.has_meaning() { d.app.note = "Only JSON, YAML, TOML, CSV and TSV files have a comparison by meaning."; return }
     try {
-        let v = d.app.meant()?
+        let v = d.app.meant(d.rules)?
         d.texts = .Some(std.mem.replace(mut d.app, move v))
         d.by_meaning = !d.app.hex
         d.dress()
@@ -154,11 +154,7 @@ fn Desk.poll(mut d: Desk) -> bool needs { std.sys.Fs } {
     let note = a.note.clone()
     if changed {
         try {
-            let v = a.meant()?
-            v.row = d.app.row
-            d.app = move v
-            d.dress()
-            d.app.scroll_by(0.0)
+            d.remake(a)?
             d.app.note = move note
         } catch {
             // A program can still write the file. Keep the last values that were good.

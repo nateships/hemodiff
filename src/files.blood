@@ -48,6 +48,7 @@ pub struct Files {
     /// The two folders, archives or databases. It is empty for a Git repository.
     pub trees: Vec<Tree> = []
     pub compare: diff.Options = diff.Options {}
+    pub rules: TableRules = TableRules {}
     pub git: Git = Git {}
     /// The files in the order of their paths, so the files of a folder are together.
     pub entries: Vec<Entry> = []
@@ -220,7 +221,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Step { n } => { f.note = ""; f.step(n) }
         .Close => f.asks.push(.Quit)
         .Back => f.asks.push(.Back)
-        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } => {}
+        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } => {}
     }
 }
 
@@ -297,6 +298,10 @@ pub struct Desk {
     pub texts: Option<App> = .None
     /// Show the meaning of each comparison that has one.
     pub by_meaning: bool = false
+    /// The rules for the tables of this window.
+    pub rules: TableRules = TableRules {}
+    /// True if the panel for the rules is open. It shows only next to a table.
+    pub columns: bool = false
     pub files: Files = Files {}
     /// The images, if the window compares images and not texts. `app` is empty then, but it has the
     /// requests, the message and the size of the area.
@@ -340,6 +345,7 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if !d.starting { cmds.focus(area_id()) }
         return
     }
+    if msg is .Rule { what } { d.rule_on(what); cmds.focus(area_id()); return }
     if msg is .Setup { what } { d.setup.asks.push(what); return }
     if msg is .Tick { d.set_asks.push(.Read) }
     if d.setup.open {
@@ -352,6 +358,7 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         return
     }
     if d.panel && escapes(msg) { d.panel = false; return }
+    if d.ruling() && escapes(msg) { d.columns = false; return }
     if d.starting {
         match msg {
             .Begin { what } => d.start.on(move what)

@@ -1,0 +1,108 @@
+namespace hemodiff
+
+priv fn ruled(a: str, b: str, rules: TableRules) -> Values fails { BadUsage } { data_values(a, b, ("csv", "csv"), "a.csv", "b.csv", rules)? }
+
+priv fn is_near(a: str, b: str, tolerance: str) -> bool fails { BadUsage } { near_of(tolerance)?.same(a, b) }
+
+test "numbers are the same up to the tolerance" {
+    assert is_near("1.0", "1.05", "0.1")? && !is_near("1.0", "1.2", "0.1")?
+    // These differences are the tolerance, but a value in memory is not exact.
+    assert is_near("0.3", "0.2", "0.1")? && is_near("1.1", "1.0", "0.1")?
+    assert is_near("5", "5.0", "0")? && is_near("1e3", "1000", "0")? && !is_near("5", "5.1", "0")?
+    assert is_near("100", "101", "1%")? && !is_near("100", "102", "1%")? && is_near("-100", "-101", "1%")?
+    assert is_near("1,234.5", "1234.5", "0")? && is_near("1,5", "1.5", "0")? && is_near("1,500", "1500", "0")?
+    assert is_near("5%", "5.0%", "0")? && !is_near("5%", "5", "0")?
+}
+
+test "text, dates and long IDs are not near a different text" {
+    assert !is_near("a", "b", "9")? && !is_near("", "0", "9")? && !is_near("2026-01-01", "2026-01-02", "9")?
+    assert !is_near("12345678901234567", "12345678901234568", "0")? && !is_near("nan", "nan ", "9")? && !is_near("-", "0", "9")?
+}
+
+test "a tolerance is a number that is not negative" {
+    let refused: u64 = 0
+    for text in ["x", "-1", "", "%", "1%%"] { try { let _ = near_of(text)? } catch { BadUsage { .. } => refused += 1 } }
+    assert refused == 5
+}
+
+test "a key puts the rows of the right table in the order of the left table" {
+    let v = ruled("id,n\n1,a\n2,b\n3,c\n", "id,n\n3,c\n9,z\n1,a\n2,B\n", TableRules { keys: ["id"] })?
+    assert v.left == "id │ n\n───┼──\n 1 │ a\n 2 │ b\n 3 │ c\n"
+    // Row 9 follows row 3 in the file, so it follows it here.
+    assert v.right == "id │ n\n───┼──\n 1 │ a\n 2 │ B\n 3 │ c\n 9 │ z\n"
+    assert v.rows.lines.len() == 5 && v.rows.lines[2] == 2 && v.rows.lines[4] == 4 && v.missing.is_empty()
+}
+
+test "a key can have more than one column, a number, and the same value in some rows" {
+    let two = ruled("a,b,n\n1,23,x\n12,3,y\n", "a,b,n\n12,3,y\n1,23,x\n", TableRules { keys: ["a", "b"] })?
+    assert two.left == two.right
+    let plain = ruled("1,2\n3,4\n", "3,4\n1,2\n", TableRules { keys: ["1"] })?
+    assert !plain.head && plain.left == plain.right
+    let same = ruled("id,n\n1,a\n1,b\n2,c\n", "id,n\n2,c\n1,a\n1,b\n", TableRules { keys: ["id"] })?
+    assert same.left == same.right
+}
+
+test "a skipped column is not in the tables" {
+    let v = ruled("id,time,n\n1,9:00,a\n", "id,time,n\n1,9:30,a\n", TableRules { skips: ["time"] })?
+    assert v.left == v.right && v.left == "id │ n\n───┼──\n 1 │ a\n"
+}
+
+test "a rule for a column that is not there has a message, and the comparison continues without it" {
+    let v = ruled("id,n\n1,a\n", "no,n\n1,b\n", TableRules { keys: ["id"], skips: ["x", "0"] })?
+    assert v.missing.len() == 3 && v.missing[0] == "the two tables do not both have the key column 'id'"
+    assert v.missing[1] == "the tables have no column 'x' to skip" && v.rows.lines.is_empty()
+}
+
+test "a near number has the text of its partner in the comparison, and its own text in the view" {
+    let v = ruled("name,n\nAda,1.00\nBo,2.0\n", "name,n\nAda,1.01\nCy,7.5\nBo,3.0\n", TableRules { near: .Some(near_of("0.1")?) })?
+    assert v.right == "name │    n\n─────┼─────\nAda  │ 1.01\nCy   │  7.5\nBo   │  3.0\n"
+    assert v.rows.seen == "name │    n\n─────┼─────\nAda  │ 1.00\nCy   │  7.5\nBo   │  3.0\n"
+    let same = ruled("n\n1\n", "n\n1\n", TableRules { near: .Some(near_of("0.1")?) })?
+    assert same.rows.seen == ""
+}
+
+test "a view marks only the numbers that are not near" {
+    let a = App.new(Pane.new("a.csv", "id,x,y\n1,1.00,5\n2,2.00,6\n"), Pane.new("b.csv", "id,x,y\n2,2.01,8\n1,1.01,5\n"), diff.Options {})
+    a.panes[0].path = "a.csv"
+    a.panes[1].path = "b.csv"
+    let v = a.meant(TableRules { keys: ["id"], near: .Some(near_of("0.1")?) })?
+    assert v.links[0].chunks.len() == 1 && v.links[0].words.right.len() == 1
+    let s = v.links[0].words.right[0]
+    assert v.panes[1].doc.text()[s.start..s.end] == "8"
+    assert v.panes[1].doc.text().contains("2.01")
+}
+
+test "row pairs keep their order, and a large group is not slow" {
+    let pairs = row_pairs(["a", "b", "a"], ["a", "a", "b"])
+    assert pairs.len() == 2 && pairs[0].1 == 0 && pairs[1].1 == 2
+    let many: Vec<str> = []
+    for _ in 0..20000 { many.push("x") }
+    assert row_pairs(many, many).len() == 20000
+}
+
+test "the panel changes the rules of a table, and the texts stay" {
+    let a = App.new(Pane.new("a.csv", "id,x\n1,1.00\n2,2.00\n"), Pane.new("b.csv", "id,x\n2,2.01\n1,1.00\n"), diff.Options {})
+    let d = Desk.one(move a)
+    d.app.panes[0].path = "a.csv"
+    d.app.panes[1].path = "b.csv"
+    d.prefer()
+    assert d.app.table && !d.app.rows.ruled && !d.ruling()
+    d.rule_on(.Show)
+    assert d.ruling()
+    d.rule_on(.Key { column: 0 })
+    assert d.app.bands.len() == 1 && d.app.rows.columns[0].key && d.app.rows.ruled
+    d.rule_on(.Near { near: .Some(Near { most: 0.1 }) })
+    assert d.app.bands.is_empty() && d.app.panes[1].doc.text().contains("2.01")
+    // A column is a key or skipped, but not the two.
+    d.rule_on(.Skip { column: 0 })
+    assert d.rules.keys.is_empty() && d.rules.skips.len() == 1 && d.app.rows.columns.len() == 2 && d.app.rows.columns[0].skip
+    d.rule_on(.Skip { column: 0 })
+    d.rule_on(.Near { near: .None })
+    assert !d.rules.any() && d.app.bands.len() == 2
+    d.turn()
+    assert !d.app.table && !d.ruling() && d.app.panes[1].doc.text() == "id,x\n2,2.01\n1,1.00\n"
+}
+
+test "a tolerance has a short text" {
+    assert near_of("1%")?.text() == "1%" && near_of("0.05")?.text() == "0.05" && near_of("10")?.text() == "10"
+}
