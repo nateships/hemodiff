@@ -6,8 +6,8 @@
       "version": "0.0.0",
       "bytes": 11240917,
       "ms": {
-        "rewrite": 262.3,
-        "large": 283
+        "rewrite": 308.3,
+        "large": 327.8
       }
     },
     {
@@ -15,8 +15,8 @@
       "version": "3.22.3",
       "bytes": 134176395,
       "ms": {
-        "rewrite": 4007.3,
-        "large": 15341.8
+        "rewrite": 4064.5,
+        "large": 15368.7
       }
     }
   ]
