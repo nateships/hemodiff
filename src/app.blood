@@ -4,7 +4,9 @@ namespace hemodiff
 pub const CELL_H: f32 = 20.0
 pub const GUTTER: f32 = 72.0
 pub const MAP: f32 = 14.0
-pub const BADGE: f32 = 9.0
+/// The size of one button of a change. The two buttons of a change are side by side.
+pub const BUTTON_W: f32 = 23.0
+pub const BUTTON_H: f32 = 20.0
 
 /// The size of the comparison area and of one character. Each input brings the current values.
 @derive(Copy)
@@ -212,15 +214,18 @@ priv fn lines(n: u64) -> str { if n == 1 { "1 line" } else { "${n} lines" } }
 
 // Places.
 
-/// The center of the button at one end of a change, relative to the gutter.
-/// The button stays in the area while a part of the change is in the area.
+/// The center of a button, relative to the gutter. The two buttons of a change are in the
+/// middle of the vessel, on one row. Each button is on the side of the text that it changes.
+/// The buttons stay in the area while a part of the change is in the area.
 pub fn App.badge_at(a: App, b: Badge) -> (f32, f32) {
     let c = a.chunks[b.chunk]
-    let y0 = a.line_y(b.from, c.start(b.from))
-    let y1 = a.line_y(b.from, c.end(b.from))
-    let y = std.num.min<f32>(std.num.max<f32>(y0 + CELL_H / 2.0, CELL_H / 2.0), std.num.max<f32>(y1 - CELL_H / 2.0, y0))
-    if y1 == y0 { y = y0 }
-    (match b.from { .Left => BADGE + 5.0, .Right => GUTTER - BADGE - 5.0 }, y)
+    // Halfway across the gutter, the edges of the vessel are halfway between its two ends.
+    let y0 = (a.line_y(.Left, c.a0) + a.line_y(.Right, c.b0)) / 2.0
+    let y1 = (a.line_y(.Left, c.a1) + a.line_y(.Right, c.b1)) / 2.0
+    let top = std.num.min<f32>(std.num.max<f32>(y0, 0.0), y1)
+    let bottom = std.num.max<f32>(std.num.min<f32>(y1, a.geo.h), y0)
+    let half = BUTTON_W / 2.0
+    (GUTTER / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), (top + bottom) / 2.0)
 }
 
 priv fn App.badge_under(a: App, x: f32, y: f32) -> Option<Badge> {
@@ -228,9 +233,8 @@ priv fn App.badge_under(a: App, x: f32, y: f32) -> Option<Badge> {
         for from in [Side.Left, Side.Right] {
             let b = Badge { chunk: i, from }
             let (bx, by) = a.badge_at(b)
-            let dx = x - a.geo.pane_w() - bx
-            let dy = y - by
-            if dx * dx + dy * dy <= (BADGE + 3.0) * (BADGE + 3.0) { return .Some(b) }
+            let dx = std.f32.abs(x - a.geo.pane_w() - bx)
+            if dx <= BUTTON_W / 2.0 && std.f32.abs(y - by) <= BUTTON_H / 2.0 + 1.0 { return .Some(b) }
         }
     }
     .None

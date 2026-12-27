@@ -270,21 +270,22 @@ priv fn edge(l0: f32, l1: f32, r0: f32, r1: f32, t: f32) -> (f32, f32) {
     (y0 - thin, y1 + thin)
 }
 
+/// The two buttons of each change, as one capsule in the middle of the vessel.
 priv fn badges(a: App, g: Geo, mut v: ui.View<Msg>) {
     for i in 0..a.chunks.len() {
-        for from in [Side.Left, Side.Right] {
-            let b = Badge { chunk: i, from }
-            let (x, y) = a.badge_at(b)
-            if y < -BADGE || y > g.h + BADGE { continue }
-            let hot = a.hover == .Some(b)
-            let empty = a.chunks[i].len(from) == 0
-            let blood = blood_of(if empty { from.other() } else { from })
-            let r = if hot { BADGE + 1.5 } else { BADGE }
-            v.paint_rect(ui.PaintRect {
-                at: ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0), radius: r
-                fill: if hot { blood } else { ink() }, border_w: 1.5, border_color: blood
-            })
+        let (x, y) = a.badge_at(Badge { chunk: i, from: .Right })
+        if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
+        let left = x - BUTTON_W / 2.0
+        let top = y - BUTTON_H / 2.0
+        let whole = ui.Rect.new(left, top, BUTTON_W * 2.0, BUTTON_H)
+        v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ink() })
+        if a.hover is .Some(b) && b.chunk == i {
+            let blood = blood_of(if a.chunks[i].len(b.from) == 0 { b.from.other() } else { b.from })
+            let at = left + (match b.from { .Right => 0.0, .Left => BUTTON_W })
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(at, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: blood })
         }
+        let line = ivory().with_alpha(if a.current == .Some(i) { 0.55 } else { 0.28 })
+        v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ui.Color.clear(), border_w: 1.0, border_color: line })
     }
     // One canvas for each side, because one canvas holds a limited number of strokes.
     for from in [Side.Left, Side.Right] {
@@ -292,9 +293,9 @@ priv fn badges(a: App, g: Geo, mut v: ui.View<Msg>) {
         v.canvas_static(key, ui.Size { w: GUTTER, h: g.h }, |mut c| {
             for i in 0..a.chunks.len() {
                 let (x, y) = a.badge_at(Badge { chunk: i, from })
-                if y < -BADGE || y > g.h + BADGE { continue }
+                if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
                 let icon: Icon = if a.chunks[i].len(from) == 0 { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
-                icon.paint(mut c, x, y, BADGE * 1.25, ivory())
+                icon.paint(mut c, x, y, 12.0, ivory())
             }
         })
     }
