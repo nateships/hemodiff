@@ -30,7 +30,7 @@
   const lines = [...figure.querySelectorAll<HTMLElement>("code > *")];
 
   // The agent reads and thinks. hemodiff prints all its lines together.
-  const pause = (line: HTMLElement) => (line.matches(".say, b") ? 900 : line.matches(".say + b") ? 600 : 25);
+  const pause = (line: HTMLElement) => (line.matches(".say + b") ? 600 : line.matches(".say, b") ? 900 : 25);
   let timers: number[] = [];
   const play = () => {
     timers.forEach(clearTimeout);

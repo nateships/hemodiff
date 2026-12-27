@@ -55,6 +55,15 @@ test("copies a change, saves it and closes", options, async (t) => {
   assert.equal(read("old.txt"), text("three"));
 });
 
+// The undo test below needs this copy to work. Without this test, it passes also if the copy does nothing.
+test("copies a change to the left and saves it", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+left cmd+s cmd+w");
+  const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(read("old.txt"), text("THREE"));
+  assert.equal(read("new.txt"), text("THREE"));
+});
+
 test("undo takes the copy back", options, async (t) => {
   const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+left cmd+s cmd+z cmd+s cmd+w");
   const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });

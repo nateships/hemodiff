@@ -50,6 +50,8 @@ function time({ name, app, program, args }, test, round) {
     const picture = join(dir, `${name}-${test}-${round}.png`);
     const out = execFileSync(timer, ["90", picture, join(app, program), ...args, ...paths], { env, encoding: "utf8" });
     const { done, stolen } = JSON.parse(out);
+    // A run that draws nothing has no time. Stop, so that no false number goes to the site.
+    if (!stolen && !(done > 0)) throw new Error(`${name} drew nothing in round ${round} of ${test}. Look at ${picture}.`);
     if (!stolen) return done;
     console.log(`${stolen} took the focus from ${name}, so this run starts again`);
   }

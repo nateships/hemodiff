@@ -38,7 +38,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <dict>
       <key>CFBundleTypeName</key><string>File or folder</string>
       <key>CFBundleTypeRole</key><string>Editor</string>
-      <key>LSHandlerRank</key><string>None</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
       <key>LSItemContentTypes</key>
       <array><string>public.data</string><string>public.folder</string></array>
     </dict>
