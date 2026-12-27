@@ -13,7 +13,7 @@ pub struct Tree {
 /// Open two folders. An archive or a database is a folder too. The result is `.None` if one of the paths is
 /// a file of a different type, or if the user gives the type of the files.
 fn open_trees(o: Options) -> Option<Vec<Tree>> needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
-    if o.kind != "" && !(std.sys.Fs.stat(o.left)?.kind is .Dir && std.sys.Fs.stat(o.right)?.kind is .Dir) { return .None }
+    if o.kind != "" && !(given_stat(o.left)?.kind is .Dir && given_stat(o.right)?.kind is .Dir) { return .None }
     let .Some(a) = open_tree(o.left)? else { return .None }
     let .Some(b) = open_tree(o.right)? else { return .None }
     let top = (a.only_folder(b)?, b.only_folder(a)?)
@@ -25,8 +25,14 @@ fn open_trees(o: Options) -> Option<Vec<Tree>> needs { std.sys.Fs } fails { std.
     .Some(out)
 }
 
+/// The stat of a path that the user gives. A link counts as the file or the folder that it points to, as in
+/// diff. Use this function only for such paths. In a folder, a link stays a link.
+fn given_stat(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+}
+
 priv fn open_tree(path: str) -> Option<Tree> needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
-    match std.sys.Fs.stat(path)?.kind {
+    match given_stat(path)?.kind {
         .Dir => .Some(Tree { root: path.clone() })
         .File => {
             let stamps = stamps_of(path)?
@@ -46,18 +52,21 @@ priv fn open_tree(path: str) -> Option<Tree> needs { std.sys.Fs } fails { std.sy
     }
 }
 
-/// The times and the sizes of a file, and of the two files that a database can have next to it.
+/// The times and the sizes of a file, and of the two files that a database can have next to it. For a link,
+/// these two files are next to the database, and not next to the link.
 priv fn stamps_of(path: str) -> Vec<(i64, u64)> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out: Vec<(i64, u64)> = [stamp_of(path)?]
+    let real = std.sys.Fs.resolve(path)?
+    let out: Vec<(i64, u64)> = [stamp_of(real)?]
     for end in ["-wal", "-journal"] {
-        out.push(try { stamp_of("${path}${end}")? } catch { std.sys.IoError { kind, .. } if kind is .NotFound => (0, 0), e => fail e })
+        out.push(try { stamp_of("${real}${end}")? } catch { std.sys.IoError { kind, .. } if kind is .NotFound => (0, 0), e => fail e })
     }
     out
 }
 
 /// A file next to a database. Most databases do not have it.
 priv fn read_beside(path: str, end: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
-    try { std.sys.Fs.read("${path}${end}")? } catch { std.sys.IoError { kind, .. } if kind is .NotFound => [], e => fail e }
+    let real = std.sys.Fs.resolve(path)?
+    try { std.sys.Fs.read("${real}${end}")? } catch { std.sys.IoError { kind, .. } if kind is .NotFound => [], e => fail e }
 }
 
 /// Many archives have all their files in one folder with the version in its name. Two such folders

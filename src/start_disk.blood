@@ -112,7 +112,7 @@ priv fn Desk.try_begin(mut d: Desk, ask: StartAsk)
         .Go => {
             let paths = d.start.paths.clone()
             if d.start.merges() {
-                for path in paths { if std.sys.Fs.stat(path)?.kind is .Dir { fail BadUsage { message: "A merge needs three files, and ${path} is a folder." } } }
+                for path in paths { if given_stat(path)?.kind is .Dir { fail BadUsage { message: "A merge needs three files, and ${path} is a folder." } } }
                 let .Some(output) = ui.desktop.Host.save_file(ui.desktop.SaveFileOptions {
                     title: .Some("Save the result of the merge"), prompt: .Some("Merge"), directory: if d.start.is_pasted(paths[1]) { .None } else { .Some(parent_of(paths[1])) }, default_name: .Some(d.start.name_of(paths[1]))
                 })? else { return }

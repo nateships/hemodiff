@@ -67,6 +67,46 @@ test "directories show changed, added and removed files, and skip .git" {
     assert !out.contains(".git")
 }
 
+test "a link on the command line counts as the file or the folder that it points to, and a link in a folder stays a link" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-link")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        for side in ["old", "new"] { std.sys.Fs.make_dir_all("${root}/${side}")? }
+        std.sys.Fs.write("${root}/old/a", std.bytes.of_str("1\n"))?
+        std.sys.Fs.write("${root}/new/a", std.bytes.of_str("2\n"))?
+        std.sys.Fs.symlink("a", "${root}/old/x")?
+        std.sys.Fs.symlink("../old", "${root}/new/x")?
+        std.sys.Fs.symlink("new", "${root}/current")?
+        provide { std.sys.Stdio.Capture, std.sys.Env.Empty } {
+            assert run(["${root}/old", "${root}/current"]) is .Exit(1)
+            assert std.sys.Stdio.Capture.stdout_text()? == "--- ${root}/old/a\n+++ ${root}/current/a\n@@ -1 +1 @@\n-1\n+2\nLinks ${root}/old/x -> a and ${root}/current/x -> ../old differ\n"
+            std.sys.Stdio.Capture.feed_text("1\n")
+            assert run(["-", "${root}/current"]) is .Exit(2)
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("not with the directory")
+        }
+        // The window opens the same list, and the bytes of a file through a link.
+        assert load_desk(Options { left: "${root}/old", right: "${root}/current" })?.listing
+        std.sys.Fs.write("${root}/one.bin", [0, 1, 2])?
+        std.sys.Fs.write("${root}/two.bin", [0, 1, 3])?
+        std.sys.Fs.symlink("two.bin", "${root}/link.bin")?
+        let d = load_desk(Options { left: "${root}/one.bin", right: "${root}/link.bin" })?
+        assert d.app.hex
+        // A change of the file behind the link shows.
+        std.sys.Fs.write("${root}/two.bin", [0, 1, 3, 4])?
+        assert d.poll()
+        // A database has its log next to it, and not next to the link.
+        let db = bsqlite.Database.open_writer("${root}/real.db", "")?
+        defer bsqlite.Database.close(move db)
+        let _ = db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES (1)")?
+        std.sys.Fs.symlink("real.db", "${root}/link.db")?
+        let .Some(t) = open_tree("${root}/link.db")? else { assert false; return }
+        assert std.text.from_utf8_lossy(t.read("t.tsv")?.view_of()) == "x\n1\n" && t.fresh()?
+        let _ = db.exec("INSERT INTO t VALUES (2)")?
+        assert !t.fresh()?
+    }
+}
+
 test "a folder that only one side has shows each file in it" {
     let files: Vec<(str, str)> = [
         ("l/f", "s\n"), ("r/f", "s\n"),
@@ -117,6 +157,15 @@ test "only --open asks for a window" {
     assert wait == 2
 }
 
+test "--help and --version print their text, also after --open" {
+    let cases: Vec<(Vec<str>, str)> = [(["--open", "--help"], HELP.clone()), (["--open", "-V"], "hemodiff ${VERSION}\n")]
+    for (args, text) in cases {
+        let (code, out, _) = ran([], args)?
+        assert code == 0
+        assert out == text
+    }
+}
+
 test "--by-meaning compares values and not text" {
     let files: Vec<(str, str)> = [("a.json", "{\"b\": 1, \"a\": [1, 2]}"), ("b.yml", "# x\na: [1, 2]\nb: 1\n"), ("c.toml", "b = 2\na = [1, 2]\n"), ("bad.json", "{"), ("x.txt", "1\n"), ("y.txt", "2\n")]
     let (same, nothing, _) = ran(files, ["--by-meaning", "a.json", "b.yml"])?
@@ -150,6 +199,30 @@ test "--as gives the type, and the content gives it for --by-meaning" {
     assert code == 1 && out.starts_with("--- o.csv\n+++ p.csv\n")
     let (bad, _, err) = ran(files, ["--as", "word", "a", "b"])?
     assert bad == 2 && err.contains("'word'")
+}
+
+test "--as text and --as pdf compare the text, also with --by-meaning" {
+    let files: Vec<(str, str)> = [("a.txt", "a = 1\nb = 2\n"), ("b.txt", "b = 2\na = 1\n"), ("c.json", "{\"a\": 1}"), ("d.json", "{\"a\": 2}")]
+    for args in ["--as text --by-meaning a.txt b.txt", "--as text --by-meaning c.json d.json"] {
+        let (code, out, err) = ran(files, std.text.split(args, " "))?
+        assert code == 1 && out.starts_with("--- ") && err == ""
+    }
+    let (code, out, err) = ran(files, ["--as", "pdf", "--by-meaning", "a.txt", "b.txt"])?
+    assert code == 1 && out.starts_with("--- a.txt\n") && err == "hemodiff: a.txt and b.txt are not two PDF files\n"
+}
+
+test "--brief compares the text of PDF files with the same options as the full output" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.write("/a.pdf", paper(["BT /F1 10 Tf 10 700 Td (Hello world) Tj ET"]))?
+        std.sys.Fs.write("/b.pdf", paper(["BT /F1 10 Tf 10 700 Td (hello world) Tj ET"]))?
+        std.sys.Fs.write("/c.pdf", paper(["BT  /F1 10 Tf 10 700 Td (Hello world) Tj ET"]))?
+        assert run(["-i", "/a.pdf", "/b.pdf"]) is .Exit(0)
+        assert run(["-i", "--brief", "/a.pdf", "/b.pdf"]) is .Exit(0)
+        assert run(["--brief", "/a.pdf", "/b.pdf"]) is .Exit(1)
+        // Two files with the same text are not the same file.
+        assert run(["--brief", "/a.pdf", "/c.pdf"]) is .Exit(1)
+        assert std.sys.Stdio.Capture.stdout_text()? == "Files /a.pdf and /b.pdf differ\nFiles /a.pdf and /c.pdf differ\n"
+    }
 }
 
 test "the rules for tables decide the exit status" {

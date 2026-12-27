@@ -31,6 +31,11 @@ test "quotes and separators do not change a table, but its spaces do" {
     assert tabs.left == tabs.right
 }
 
+test "an empty value in a table with one column is a row, but an empty line is not" {
+    let v = both("name\nAda\n\"\"\nBo\n", "name\n\nAda\nBo\n\n")?
+    assert v.left == "name\n────\nAda\n\nBo\n" && v.right == "name\n────\nAda\nBo\n"
+}
+
 test "a long cell does not make each row long" {
     let v = both("a,b\n${std.text.repeat("x", 500)},1\ny,2\n", "")?
     assert v.left.len < 1000
@@ -51,4 +56,13 @@ test "the marks are on full cells of the same row" {
     assert w.left.len() == 1 && w.right.len() == 1
     assert a[w.left[0].start - 100..w.left[0].end - 100] == "1.0"
     assert b[w.right[0].start..w.right[0].end] == "1.5"
+}
+
+test "a table view can show a change that ends with an empty row" {
+    let a = App.new(Pane.new("a.csv", "id,v\nx,1.0\ny,abc\nz,foo\n"), Pane.new("b.csv", "id,v\nx,1\ny,abc\nz,\n"), Compare {})
+    a.panes[0].path = "a.csv"
+    a.panes[1].path = "b.csv"
+    // The near number has the text of its partner, so only the last row changed.
+    let v = a.meant(TableRules { skips: ["id"], near: .Some(near_of("0")?) })?
+    assert v.links[0].chunks.len() == 1 && v.links[0].chunks[0].a0 == 4 && v.links[0].chunks[0].b1 == 5
 }

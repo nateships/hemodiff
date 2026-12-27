@@ -102,3 +102,18 @@ test "--html never replaces a file to compare, and a wrong use writes nothing" {
     let (missing, _, no_page) = page_for([("a", "1\n")], ["a", "nothing"])?
     assert missing == 2 && no_page == ""
 }
+
+test "--html never replaces a file in a folder to compare, also through a link" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
+        for dir in ["l", "r"] { std.sys.Fs.make_dir_all(dir)? }
+        for (path, text) in [("l/a", "1\n"), ("r/a", "2\n"), ("r/notes", "keep\n"), ("a", "1\n")] { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+        std.sys.Fs.symlink("r", "link")?
+        std.sys.Fs.symlink("r/notes", "to_notes")?
+        for line in ["l r --html r/notes", "a r --html r/a", "l r --html link/notes", "l link --html r/notes", "a to_notes --html r/notes"] {
+            assert run(std.text.split(line, " ")) is .Exit(2)
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("--html would replace")
+            std.sys.Stdio.Capture.clear_stderr()
+        }
+        assert std.sys.Fs.read_text("r/notes")? == "keep\n" && std.sys.Fs.read_text("r/a")? == "2\n"
+    }
+}

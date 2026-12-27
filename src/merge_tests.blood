@@ -35,6 +35,15 @@ test "a merge does not take a line of the input for a marker" {
     assert m.conflicts[0].right == "R\n"
 }
 
+test "a long line with characters that are not ASCII merges" {
+    // Byte 64 of this line is in the middle of a character.
+    let line = std.text.repeat("漢", 22)
+    let m = merge_texts("${line}\nb\n", "${line}\nL\n", "${line}\nR\n")?
+    assert m.text == "${line}\nb\n"
+    assert m.conflicts.len() == 1
+    assert m.conflicts[0].left == "L\n"
+}
+
 priv fn versions(left: str, right: str) -> Vec<(str, str)> {
     [("l", left.clone()), ("b", BASE.clone()), ("r", right.clone())]
 }

@@ -62,6 +62,20 @@ test "folders that differ only in excluded names are the same" {
     }
 }
 
+test "--brief does not count a folder that has only excluded names" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, FakeTrash } {
+        put("/a/one", "1\n")?
+        put("/b/one", "1\n")?
+        put("/b/cache/x.tmp", "x\n")?
+        put("/b/new/sub/y.tmp", "y\n")?
+        assert report(Options { left: "/a", right: "/b", exclude: ["*.tmp"], brief: true })? == SAME
+        // An empty folder is a difference, as in the full output.
+        std.sys.Fs.make_dir_all("/b/empty")?
+        assert report(Options { left: "/a", right: "/b", exclude: ["*.tmp"], brief: true })? == DIFFERENT
+        assert std.sys.Stdio.Capture.stdout_text()? == "Only in right: /b/empty\n"
+    }
+}
+
 test "the list shows one kind of file, and counts the files that it hides" {
     provide { std.sys.MemFs, FakeTrash } {
         projects()?

@@ -51,6 +51,8 @@ priv fn number_in(cell: str) -> Option<(f64, bool)> {
 fn Near.same(n: Near, a: str, b: str) -> bool {
     let .Some(x) = number_in(a) else { return false }
     let .Some(y) = number_in(b) else { return false }
+    // A number that is too large becomes infinite. It is not near a number.
+    if !std.f64.is_finite(x.0) || !std.f64.is_finite(y.0) { return false }
     if x.1 != y.1 { return false }
     let far = std.f64.abs(x.0 - y.0)
     let size = std.num.max<f64>(std.f64.abs(x.0), std.f64.abs(y.0))

@@ -68,6 +68,8 @@ fn Hide.add_pattern(mut h: Hide, pattern: str) fails { BadUsage } {
 fn Hide.add_same(mut h: Hide, pair: str) fails { BadUsage } {
     let (old, new) = names_of(pair)
     if old == "" || new == "" || old == new { fail BadUsage { message: "'${pair}' is not two different texts, such as old=new" } }
+    // The copies of the texts must keep the number of lines.
+    if pair.contains("\n") { fail BadUsage { message: "a pair of texts must be on one line" } }
     h.same.push(pair.clone())
 }
 
@@ -169,7 +171,7 @@ fn Hide.parts_of(h: Hide, text: [u8], language: str) -> Vec<ui.doc.ByteSpan> {
         let here: Vec<ui.doc.ByteSpan> = []
         if lexes {
             tones.clear()
-            syntax.lex_line(mut lexer, std.text.from_utf8_lossy(line), mut tones)
+            syntax.lex_line(mut lexer, same_places(line), mut tones)
             for t in tones { if t.tone is .Comment { here.push(ui.doc.ByteSpan { start: from + t.start, end: from + std.num.min(t.end, line.len) }) } }
         }
         for f in h.finders {
@@ -186,6 +188,15 @@ fn Hide.parts_of(h: Hide, text: [u8], language: str) -> Vec<ui.doc.ByteSpan> {
         from = end + 1
     }
     out
+}
+
+/// The text of a line for the lexer, with each byte at its place in the line. If the line is not
+/// UTF-8, each byte that is not ASCII becomes the letter x.
+priv fn same_places(line: [u8]) -> str {
+    if std.bytes.is_valid_utf8(line) { return std.text.from_utf8_lossy(line) }
+    let out = std.bytes.Bytes.with_capacity(line.len)
+    for c in line { out.push_byte(if c < 0x80 { c } else { 'x' }) }
+    out.into_str_lossy()
 }
 
 /// A copy of a text without some parts. A line that has only such parts becomes empty, and the

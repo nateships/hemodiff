@@ -42,6 +42,22 @@ test "a report shows the text of UTF-16 files" {
     }
 }
 
+test "the text output compares the text of Windows-1252 files, and shows their bytes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        for (path, text) in [("/a", "Größe 1\nok\n"), ("/b", "Größe 2\nok\n"), ("/c", "ÄÄÄÄ\n\n"), ("/d", "ÄÄÄÄ\n"), ("/e", "Größe\n\nmitte\nende 1\n"), ("/f", "Größe\nmitte\nende 2\n")] {
+            std.sys.Fs.write(path, encode(text, .Windows1252, "")?)?
+        }
+        assert run(["--ignore-text", "Größe \\d", "/a", "/b"]) is .Exit(0)
+        assert run(["--html", "/p", "--ignore-text", "Größe \\d", "/a", "/b"]) is .Exit(0)
+        // A blank line next to other characters.
+        assert run(["-B", "/c", "/d"]) is .Exit(0)
+        assert run(["/a", "/b"]) is .Exit(1)
+        assert run(["-B", "-U0", "/e", "/f"]) is .Exit(1)
+        // The lines have the bytes of the files, so the output is a correct patch.
+        assert std.sys.Stdio.Capture.stdout_bytes() == encode("--- /a\n+++ /b\n@@ -1,2 +1,2 @@\n-Größe 1\n+Größe 2\n ok\n--- /e\n+++ /f\n@@ -4 +3 @@\n-ende 1\n+ende 2\n", .Windows1252, "")?
+    }
+}
+
 test "a merge keeps the encoding of the left file" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
         std.sys.Fs.write("/l", wide("one\n2\nthree\nfour\n", false, true)?)?

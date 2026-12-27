@@ -19,7 +19,7 @@ fn report_input(o: Options, mut w: Paper) -> u8 needs { std.sys.Fs, std.sys.Stdi
     check_input()?
     let first = o.left == "-"
     let path = if first { o.right.clone() } else { o.left.clone() }
-    if std.sys.Fs.stat(path)?.kind is .Dir { fail BadUsage { message: "compare standard input with a file, and not with the directory ${path}" } }
+    if given_stat(path)?.kind is .Dir { fail BadUsage { message: "compare standard input with a file, and not with the directory ${path}" } }
     let text = read_input()?
     let file = std.sys.Fs.read(path)?
     let left = o.label(0, o.left)
@@ -37,7 +37,7 @@ fn Options.store(mut o: Options) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env 
         if paths[i] == "-" {
             check_input()?
             o.stored[i] = store(read_input()?.view_of(), leaf_of(paths[1 - i]))?
-        } else if paths[i] != "/dev/null" && std.sys.Fs.stat(paths[i])?.kind is .Other {
+        } else if paths[i] != "/dev/null" && given_stat(paths[i])?.kind is .Other {
             o.stored[i] = store(std.sys.Fs.read(paths[i])?.view_of(), leaf_of(paths[1 - i]))?
         }
     }

@@ -77,8 +77,9 @@ fn Pics.poll(mut p: Pics) -> bool needs { std.sys.Fs } {
     true
 }
 
+/// A link has the time and the size of the file that it points to, because a read gives that file.
 fn stamp_of(path: str) -> (i64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let s = std.sys.Fs.stat(path)?
+    let s = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
     (s.modified.ns, s.len)
 }
 

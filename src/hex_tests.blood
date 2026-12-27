@@ -88,6 +88,20 @@ test "the text of the rows" {
     assert grouped(1_234_567) == "1,234,567" && grouped(12) == "12"
 }
 
+test "a context larger than the file shows each row one time" {
+    let a = noise(200, 7)
+    let b = a.clone()
+    b[5] = b[5] ^ 255
+    b[150] = b[150] ^ 255
+    let h = hex_of(a.view_of(), b.view_of())
+    assert h.chunks.len() == 2
+    assert hex_lines(h, "a", "b", std.u64.MAX, false).into_str_lossy() == hex_lines(h, "a", "b", 100, false).into_str_lossy()
+    let parts = hex_parts(h, std.u64.MAX)
+    assert parts.len() == 1
+    let steps = parts[0].steps.clone()
+    assert steps[0].c.a0 == 0 && steps[steps.len() - 1].c.a1 == lines_in(h.left).len()
+}
+
 test "files that are not text open as bytes" {
     provide { std.sys.MemFs, FakeTrash } {
         std.sys.Fs.write("/a.bin", [0, 1, 2, 3])?

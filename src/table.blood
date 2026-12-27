@@ -64,8 +64,8 @@ priv fn table_of(file: str, kind: str, name: str) -> Table fails { BadUsage } {
     let record = csv.OwnedRecord.new()
     try {
         while at.next_record(bytes.view_of(), options, mut record)? is .Some(_) {
-            // A line with no text is not a row.
-            if record.len() == 0 || (record.len() == 1 && record.field(0).len == 0) { continue }
+            // A line with no text is not a row. A line with only "" is a row with one empty cell.
+            if record.len() == 0 { continue }
             let row: Vec<str> = []
             for i in 0..record.len() { row.push(cell_text(std.bytes.to_str(record.field(i))?)) }
             t.width = std.num.max(t.width, row.len())
@@ -207,7 +207,8 @@ priv fn tables(a: Table, move b: Table, rules: TableRules) -> Values {
 }
 
 /// The place of the column with a name, or with a number if no column has that name. The first
-/// column is 1.
+/// column is 1. If the first row does not have the names, a number comes before the text of that
+/// row.
 priv fn column_called(a: Table, b: Table, columns: Vec<Column>, head: bool, name: str) -> Option<u64> {
     if head && name != "" {
         // A name with a space at an end has quotes in the table.
@@ -217,10 +218,14 @@ priv fn column_called(a: Table, b: Table, columns: Vec<Column>, head: bool, name
             }
         }
     }
-    let n = try { std.text.parse_u64(name)? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
-    if n == 0 { return .None }
-    for i in 0..columns.len() { if columns[i].left == .Some(n - 1) { return .Some(i) } }
-    for i in 0..columns.len() { if columns[i].right == .Some(n - 1) { return .Some(i) } }
+    let n = try { std.text.parse_u64(name)? } catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+    if n > 0 {
+        for i in 0..columns.len() { if columns[i].left == .Some(n - 1) { return .Some(i) } }
+        for i in 0..columns.len() { if columns[i].right == .Some(n - 1) { return .Some(i) } }
+    }
+    // A first row with an empty cell or a number is not a row of names. A rule can still find a
+    // column by the text of that row.
+    if !head && name != "" { return column_called(a, b, columns, true, name) }
     .None
 }
 
@@ -251,12 +256,14 @@ priv fn line_of(row: u64, head: bool) -> u64 { if head && row > 0 { row + 1 } el
 /// The rows that belong together in two tables without keys. The rows around them are the same.
 priv fn likely_pairs(a: Table, left: str, b: Table, right: str, first: Column, head: bool) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
+    // Find the names of the rows one time, because a large table can have many changes.
+    let left_names = row_names(a, [first], true)
+    let right_names = row_names(b, [first], false)
     for c in chunks_of(left, right, Compare {}) {
         if !c.replaces() { continue }
         let a0 = row_on(c.a0, head)
         let b0 = row_on(c.b0, head)
-        let names = row_names(a, [first], true)[a0..row_on(c.a1, head)]
-        for (i, k) in row_pairs(names, row_names(b, [first], false)[b0..row_on(c.b1, head)]) { out.push((a0 + i, b0 + k)) }
+        for (i, k) in row_pairs(left_names[a0..row_on(c.a1, head)], right_names[b0..row_on(c.b1, head)]) { out.push((a0 + i, b0 + k)) }
     }
     out
 }
@@ -359,7 +366,8 @@ fn RowMatch.mark(m: RowMatch, c: Chunk, a: str, a_at: u64, b: str, b_at: u64, se
         }
         known = .Some(move pairs)
     }
-    let text = if m.seen == "" { b.clone() } else { m.seen[seen[c.b0].0..seen[c.b1 - 1].1].clone() }
+    // The text keeps the line break of its last line, because the last line can be empty.
+    let text = if m.seen == "" { b.clone() } else { m.seen[seen[c.b0].0..seen[c.b1 - 1].1 + 1].clone() }
     mark_cells(a, a_at, b, b_at, text, known, mut out)
 }
 
