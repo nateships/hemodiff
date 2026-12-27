@@ -23,8 +23,6 @@ const title = `hemodiff: ${tagline}`;
 const description = "Compare text, folders, Git changes, images, PDF, CSV, JSON and SQLite, and merge text. A CLI that never waits, and a GUI when you ask. Written in Blood.";
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
 
-// Before the first release there is nothing to install.
-const released = versions["."] !== "0.0.0";
 const install = "brew install --cask nateships/tap/hemodiff";
 const git = "hemodiff --git-setup on";
 const gitView = "hemodiff --open --git";
@@ -51,7 +49,8 @@ const structured = {
       license: `${github}/blob/main/LICENSE`,
       offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
       sameAs: [github],
-      ...(released && { softwareVersion: versions["."], downloadUrl: `${github}/releases/latest` }),
+      softwareVersion: versions["."],
+      downloadUrl: `${github}/releases/latest`,
     },
   ],
 };
@@ -117,17 +116,11 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
           <p class="made">Written in <a href="https://blood-lang.org">Blood</a></p>
           <ul class="types" aria-label="What hemodiff compares">{things.map((thing) => <li>{thing}</li>)}</ul>
           <p>{about}</p>
-          {released ? (
-            <>
-              <Command text={install} label="Copy the Homebrew install command" />
-              <p class="other">
-                Or download <a href={`${github}/releases/latest/download/hemodiff.dmg`}><Icon name="download" />hemodiff.dmg</a> for macOS 15 or later on Apple silicon.
-                On Linux, <a href={`${github}#install-on-linux`}><Icon name="cli" />install the CLI</a>.
-              </p>
-            </>
-          ) : (
-            <p class="other">Coming with version 0.1.0: the CLI and GUI for macOS 15 or later on Apple silicon, and the CLI for Linux.</p>
-          )}
+          <Command text={install} label="Copy the Homebrew install command" />
+          <p class="other">
+            Or download <a href={`${github}/releases/latest/download/hemodiff.dmg`}><Icon name="download" />hemodiff.dmg</a> for macOS 15 or later on Apple silicon.
+            On Linux, <a href={`${github}#install-on-linux`}><Icon name="cli" />install the CLI</a>.
+          </p>
         </div>
         <div class="showcase">
           <Tabs label="The window" tabs={{ files: "Files", folders: "Folders", merge: "Merge", images: "Images", table: "Tables", start: "Start" }} />
@@ -228,10 +221,10 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
 
     <footer>
       <div class="wrap">
-        {released && <Command text={install} label="Copy the Homebrew install command" />}
+        <Command text={install} label="Copy the Homebrew install command" />
         <nav aria-label="Project">
           <a href={github}><Icon name="github" />GitHub</a>
-          {released && <a href={`${github}/releases`}><Icon name="releases" />Releases</a>}
+          <a href={`${github}/releases`}><Icon name="releases" />Releases</a>
           <a href={`${github}/issues`}><Icon name="problem" />Report a problem</a>
           <a href="https://blood-lang.org"><Icon name="language" />The Blood language</a>
         </nav>
