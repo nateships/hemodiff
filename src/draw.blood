@@ -437,39 +437,60 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
     }
 }
 
-/// The whole comparison in one strip. Click or drag to scroll.
+/// One strip for each text. A strip has the full text, and its marks are the changes in that text.
 priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
-    let rows = a.rows()
-    v.stack("map", ui.Box { w: .Fixed { pt: MAP }, h: .Fill }) { mut v =>
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: a.theme.raised() })
-        for link in 0..a.links.len() {
+    v.row("map", ui.Box { w: .Fixed { pt: g.map_w() }, h: .Fill }) { mut v =>
+        for p in 0..g.panes {
+            strip_box(a.theme, g, p, mut v) { mut v => map_strip(a, g, p, mut v) }
+        }
+    }
+}
+
+priv fn map_strip(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
+    for link in 0..a.links.len() {
+        for s in [Side.Left, Side.Right] {
+            if link + s.ix() != p { continue }
             for i in 0..a.links[link].chunks.len() {
-                let c = a.links[link].chunks[i]
-                let b = a.flow[a.flow_at[a.links[link].band[i]]]
-                let y = (b.row.to_f64() / rows).to_f32() * g.h
-                let h = std.num.max<f32>((b.rows().to_f64() / rows).to_f32() * g.h, 2.0)
-                for s in [Side.Left, Side.Right] {
-                    // A comparison has a column for each side, and a merge has one for each version.
-                    let shows = if a.merges() { s.ix() == link || a.links[link].open[i] } else { c.len(s) > 0 }
-                    if shows { v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0 + s.ix().to_f32() * 4.0, y, 4.0, h), fill: chunk_ink(a, link, i, s) }) }
-                }
+                let (y, h) = a.mark_of(p, a.links[link].band[i])
+                strip_mark(g, y, h, chunk_ink(a, link, i, s), mut v)
             }
         }
+    }
+    if p == a.active {
         let shown_at: f32 = -2.0
+        let scale = g.h.to_f64() / a.rows_in(p)
         for m in a.find.spans {
-            let row = a.panes[a.active].row_of(a.panes[a.active].line_of(m.start)).to_f64()
-            let y = (row_at(a.flow, a.active, row) / rows).to_f32() * g.h
+            let y = (a.panes[p].row_of(a.panes[p].line_of(m.start)).to_f64() * scale).to_f32()
             // Matches that are near make one mark.
             if y - shown_at < 2.0 { continue }
             shown_at = y
-            v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, y, 8.0, 1.5), fill: a.theme.text() })
-        }
-        let shown = std.num.min<f64>(g.h.to_f64() / g.cell_h.to_f64() / rows, 1.0).to_f32() * g.h
-        if shown < g.h {
-            let y = (a.row / rows).to_f32() * (g.h - shown)
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: a.theme.text().with_alpha(0.05), border_w: 1.0, border_color: a.theme.text().with_alpha(0.16) })
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(2.0, y, STRIP - 4.0, 1.5), fill: a.theme.text() })
         }
     }
+    let (y, h) = a.shown_in(p)
+    if a.scrolls() { strip_view(a.theme, y, h, mut v) }
+}
+
+/// The frame of one strip.
+fn strip_box(t: Theme, g: Geo, p: u64, mut v: ui.View<Msg>, body: |mut ui.View<Msg>|) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("gap${p}", ui.Box { w: .Fixed { pt: STRIP_GAP }, h: .Fill }) { _ => }
+    v.stack("strip${p}", ui.Box { style: clip, w: .Fixed { pt: STRIP }, h: .Fill }) { mut v =>
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, STRIP, g.h), fill: t.raised() })
+        body(mut v)
+    }
+}
+
+/// A change on a strip. A small change stays easy to see, and a side without lines has a thin line.
+fn strip_mark(g: Geo, y: f32, h: f32, ink: ui.Color, mut v: ui.View<Msg>) {
+    let tall: f32 = if h <= 0.0 { 1.5 } else { std.num.max<f32>(h, 3.0) }
+    let top = std.num.min<f32>(y, g.h - tall)
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(2.0, top, STRIP - 4.0, tall), radius: if tall < 6.0 { 0.0 } else { 2.0 }, fill: ink.with_alpha(if h <= 0.0 { 0.6 } else { 1.0 }) })
+}
+
+/// The part of the text that the window shows.
+fn strip_view(t: Theme, y: f32, h: f32, mut v: ui.View<Msg>) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.5, y, STRIP - 1.0, std.num.max<f32>(h, 8.0)), radius: 4.0, fill: t.text().with_alpha(0.04), border_w: 1.0, border_color: t.text().with_alpha(0.3) })
 }
 
 priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {

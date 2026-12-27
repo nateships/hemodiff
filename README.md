@@ -85,8 +85,9 @@ before the tool started.
 Blue is the left text and red is the right text. A vessel joins the two sides
 of each change, and stronger color marks the words that changed. Code has pale
 syntax colors that stay clear of the blue and the red. Both texts are
-editable, and the comparison follows each edit. The strip on the right shows
-all the changes in the files.
+editable, and the comparison follows each edit. The strips on the right,
+one for each text, show all its changes and the part that you see. Click a mark
+to go to that change.
 
 | Key | Action |
 | --- | --- |
@@ -136,7 +137,7 @@ the Dock icon, or use **Open With** in Finder.
 
 ### Settings
 
-![The settings next to a comparison, in the light look](docs/settings.png)
+![The settings next to a comparison, in the light look](docs/settings.webp)
 
 ⌘, or the last button in the bottom bar opens the settings next to the texts, so
 you see each change immediately. hemodiff remembers them, and all its open

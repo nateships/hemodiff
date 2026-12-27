@@ -115,7 +115,7 @@ priv fn narrow(left: str, right: str) -> App {
     a.dress(Theme {}, true, 4)
     let g = Geo { w: 1.0, h: 100.0, cell_w: 8.0 }
     a.fit(g)
-    let w = (a.number_w() + 11.0 * 8.0 + 1.0) * 2.0 + GUTTER + MAP
+    let w = (a.number_w() + 11.0 * 8.0 + 1.0) * 2.0 + GUTTER + Geo {}.map_w()
     a.fit(Geo { w, h: 100.0, cell_w: 8.0 })
     a
 }
