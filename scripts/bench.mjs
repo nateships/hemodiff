@@ -9,6 +9,8 @@
 //   /dev/null.
 // - git is the binary itself. /usr/bin/git first looks for Xcode, which costs
 //   time that is not part of git.
+// - There is one round for each tool, and each round starts with a different
+//   tool. The time is the median of the runs of all the rounds.
 // - The output of each line diff must change the old text into the new text.
 // - For folders, each line diff shows the content of new and deleted files, and
 //   git does not look for renamed files.
@@ -19,7 +21,8 @@ import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const cache = join(root, "build/bench-cache");
-const dir = join(root, "build/bench");
+// Spotlight does not index a folder with this suffix, so it does not disturb the times.
+const dir = join(root, "build/bench.noindex");
 rmSync(dir, { recursive: true, force: true });
 for (const path of [cache, dir]) mkdirSync(path, { recursive: true });
 
@@ -105,6 +108,25 @@ function twoFiles(name, count, share) {
   write(`${name}-old.py`, old);
   write(`${name}-new.py`, edit(old, share));
   return [`${name}-old.py`, `${name}-new.py`];
+}
+
+// Two folders with 5,000 files of 200 lines. 5% of the files have changes in 5%
+// of their lines, 1% are deleted and 1% are new.
+function twoFolders() {
+  next = random(1);
+  for (let i = 0; i < 5000; i++) {
+    const folder = `package_${i % 100}`;
+    const lines = source(200);
+    const kind = next();
+    for (const side of ["folders-old", "folders-new"]) {
+      if (i < 100) mkdirSync(join(side, folder), { recursive: true });
+      if (kind < 0.01 && side === "folders-new") continue;
+      if (kind >= 0.01 && kind < 0.02 && side === "folders-old") continue;
+      const changed = kind >= 0.02 && kind < 0.07 && side === "folders-new";
+      write(join(side, folder, `module_${i}.py`), changed ? edit(lines, 0.05) : lines);
+    }
+  }
+  return ["folders-old", "folders-new"];
 }
 
 // The source of two releases of Python, from python.org.
@@ -194,6 +216,7 @@ for (const tool of tools) {
 const inputs = [
   { name: "large", paths: twoFiles("large", 100_000, 0.01) },
   { name: "rewrite", paths: twoFiles("rewrite", 20_000, 0.4) },
+  { name: "folders", paths: twoFolders(), folders: true },
   { name: "python", paths: pythonReleases(), folders: true },
 ];
 for (const { name, paths, folders } of inputs) {
@@ -206,14 +229,24 @@ for (const { name, paths, folders } of inputs) {
   const commands = runners.map((tool) => [`'${tool.path}'`, ...args(tool), ...paths].join(" "));
   // The exit status of a diff is 1 when the inputs are different.
   const options = ["-N", "-i", "--output", "pipe", "--warmup", "1", "--min-runs", "5", "--export-json", "times.json"];
-  execFileSync("hyperfine", [...options, ...commands], { stdio: ["ignore", "inherit", "ignore"] });
-  JSON.parse(readFileSync("times.json", "utf8")).results.forEach(({ measurements }, i) => {
-    const median = (field) => {
-      const values = measurements.map((m) => m[field].value).sort((a, b) => a - b);
-      return values[Math.floor(values.length / 2)];
-    };
-    runners[i].ms[name] = Number((median("time_wall_clock") * 1000).toFixed(1));
-    runners[i].mb[name] = Math.round(median("memory_peak_resident") / 1e6);
+  const runs = runners.map(() => []);
+  const median = (measurements, field) => {
+    const values = measurements.map((m) => m[field].value).sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)];
+  };
+  const ms = (measurements) => Number((median(measurements, "time_wall_clock") * 1000).toFixed(1));
+  const rounds = runners.map((_, first) => {
+    const order = runners.map((_, i) => (first + i) % runners.length);
+    execFileSync("hyperfine", [...options, ...order.map((i) => commands[i])], { stdio: "ignore" });
+    const { results } = JSON.parse(readFileSync("times.json", "utf8"));
+    order.forEach((tool, i) => runs[tool].push(...results[i].measurements));
+    return Object.fromEntries(order.map((tool, i) => [runners[tool].name, ms(results[i].measurements)]));
+  });
+  console.log(`${name}: ms in each round`);
+  console.table(rounds);
+  runners.forEach((tool, i) => {
+    tool.ms[name] = ms(runs[i]);
+    tool.mb[name] = Math.round(median(runs[i], "memory_peak_resident") / 1e6);
   });
 }
 
