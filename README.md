@@ -31,6 +31,7 @@ hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
 hemodiff v1.tar.gz v2.zip         # compare the files in two archives
 hemodiff old.db new.db            # compare the tables in two SQLite databases
+hemodiff old.pdf new.pdf          # compare the text of two PDF files
 hemodiff old.png new.png          # print how much two images differ
 hemodiff --as hex old.bin new.bin # print the bytes that changed
 hemodiff --by-meaning a.json b.yml # print the values that changed
@@ -58,8 +59,8 @@ with conflicts. `hemodiff --help` lists every option.
 
 ### File types
 
-hemodiff finds the type of each file by itself: an image, JSON, YAML, TOML, a
-CSV or TSV table, or the language of a text. All other files open as bytes. A file with an unusual name or no
+hemodiff finds the type of each file by itself: an image, a PDF, JSON, YAML, TOML,
+a CSV or TSV table, or the language of a text. All other files open as bytes. A file with an unusual name or no
 extension, such as a temporary file, gets its type from its content. The type is
 below each text in the GUI. Click it to select a different one. In the CLI,
 `--as TYPE` does the same.
@@ -152,6 +153,29 @@ the same as `NULL`. A long BLOB shows its first bytes, its size and a hash.
 hemodiff reads a copy in memory, with the changes in the `-wal` file, and never
 writes to the database. A different program can have it open. Use `--as hex` to
 compare the bytes of the files.
+
+### PDF files
+
+hemodiff compares the text of two PDF files, in the order in which the file draws
+it. A short rule is between two pages, and each change in the CLI has its page:
+
+```text
+The text of the PDF files. This is not a patch.
+--- old.pdf
++++ new.pdf
+@@ -1,4 +1,4 @@ page 1
+ Ward report
+-The office filed 12 units on Monday.
++The office filed 14 units on Monday.
+ donor name visits
+ 1042 Ada Moreno 12
+```
+
+If the text is the same and only the pictures, the layout or the fonts changed,
+hemodiff says so. Some fonts do not say which characters they show. hemodiff shows
+"�" for these and prints how many there are. A scanned page has no text, and a file
+with a password does not open. Select "Hex" below a text, or use `--as hex`, to see
+the bytes.
 
 ### Other binary files
 

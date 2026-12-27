@@ -1,0 +1,461 @@
+/// The text of a PDF file. The package `pdf` reads the objects and the pages, but not the fonts that
+/// most files have. This file reads the fonts and puts the characters of each page in lines.
+namespace hemodiff
+
+/// The line between two pages.
+const PAGE_LINE: str = "────────"
+/// The character for a glyph that has no known text.
+priv const NO_TEXT: str = "\u{FFFD}"
+priv const PAGE_BYTES: u64 = 134_217_728
+priv const TEXT_BYTES: u64 = 67_108_864
+priv const CODES_MAX: u64 = 1_000_000
+/// A form is a drawing that a page can use many times, and a form can use a different form.
+priv const FORMS_DEEP: u64 = 8
+priv const FORMS_MAX: u64 = 100_000
+
+pub struct PdfText {
+    pub text: str
+    /// The first line of each page.
+    pub pages: Vec<u64>
+    /// The number of glyphs that have no known text.
+    pub unread: u64 = 0
+}
+
+/// The matrix of a movement, a scale and a turn, in the order of the six numbers in a PDF file.
+@derive(Copy)
+struct Shape { a: f64 = 1.0, b: f64 = 0.0, c: f64 = 0.0, d: f64 = 1.0, e: f64 = 0.0, f: f64 = 0.0 }
+
+/// The shape `s`, and then the shape `t`.
+priv fn Shape.then(s: Shape, t: Shape) -> Shape {
+    Shape {
+        a: s.a * t.a + s.b * t.c, b: s.a * t.b + s.b * t.d
+        c: s.c * t.a + s.d * t.c, d: s.c * t.b + s.d * t.d
+        e: s.e * t.a + s.f * t.c + t.e, f: s.e * t.b + s.f * t.d + t.f
+    }
+}
+
+struct Font {
+    /// True if two bytes make one code.
+    wide: bool = false
+    texts: std.Map<u32, str>
+    /// The width of each glyph. A width of 1 is the size of the font.
+    widths: std.Map<u32, f64>
+    width: f64 = 0.5
+}
+
+/// The state of the text that the operators q and Q keep and give back.
+@derive(Copy)
+struct Pen {
+    page: Shape = Shape {}
+    font: Option<u64> = .None
+    size: f64 = 0.0
+    between: f64 = 0.0
+    word: f64 = 0.0
+    scale: f64 = 1.0
+    leading: f64 = 0.0
+    rise: f64 = 0.0
+}
+
+struct PdfReader {
+    doc: pdf.Doc
+    fonts: Vec<Font> = []
+    /// The place of each font in `fonts`.
+    known: std.Map<pdf.ObjId, u64>
+    glyphs: std.Map<str, str>
+    out: std.bytes.Bytes
+    /// The end of the last glyph and the size and the direction of its text.
+    x: f64 = 0.0
+    y: f64 = 0.0
+    high: f64 = 0.0
+    way: (f64, f64)
+    unread: u64 = 0
+    forms: u64 = 0
+}
+
+/// True for two PDF files. One side can have no file.
+fn both_pdf(a: [u8], b: [u8]) -> bool {
+    a.len + b.len > 0 && (a.len == 0 || a.starts_with(b"%PDF-")) && (b.len == 0 || b.starts_with(b"%PDF-"))
+}
+
+/// The number of the page of a line. The first page is 0.
+fn page_of(pages: Vec<u64>, line: u64) -> u64 {
+    let n: u64 = 0
+    while n + 1 < pages.len() && pages[n + 1] <= line { n += 1 }
+    n
+}
+
+/// True if the view shows the text of PDF files.
+fn App.has_pages(a: App) -> bool { !a.panes[0].pages.is_empty() || !a.panes[a.panes.len() - 1].pages.is_empty() }
+
+/// A comparison of the text of two PDF files.
+fn pdf_app(left: Raw, right: Raw, compare: diff.Options) -> App fails { BadUsage } {
+    let a = pdf_text(left.name, left.bytes.view_of())?
+    let b = pdf_text(right.name, right.bytes.view_of())?
+    let v = App.new(paper_pane(left, a), paper_pane(right, b), compare)
+    if a.unread + b.unread > 0 { v.note = "${a.unread + b.unread} characters have no known text. The window shows � for them." }
+    else if a.text == b.text { v.note = "The two PDF files have the same text, but they are not the same." }
+    v
+}
+
+priv fn paper_pane(r: Raw, t: PdfText) -> Pane {
+    let out = Pane.new(r.name, t.text.clone())
+    out.read_only = true
+    out.language = "pdf"
+    out.kind = .Some("pdf")
+    out.pages = t.pages.clone()
+    out
+}
+
+fn pdf_text(name: str, d: [u8]) -> PdfText fails { BadUsage } {
+    if d.len == 0 { return PdfText { text: "", pages: [] } }
+    try { read_pdf(d)? } catch {
+        pdf.Error.Unsupported { what } if what.contains("ncrypt") => fail BadUsage { message: "${name} has a password or a protection, so hemodiff cannot read its text" }
+        e => fail BadUsage { message: "hemodiff cannot read the text of ${name}: ${std.text.trim(pdf.format_pdf_error(e))}" }
+    }
+}
+
+priv fn read_pdf(d: [u8]) -> PdfText fails { pdf.Error } {
+    let doc = pdf.parse_doc(d)?
+    let list = pdf.collect_pages(d, mut doc)?
+    let glyphs = std.Map.new<str, str>()
+    let words = std.text.split(GLYPHS, " ")
+    for i in 0..words.len() / 2 { let _ = glyphs.insert(words[i * 2].clone(), words[i * 2 + 1].clone()) }
+    let r = PdfReader { doc: move doc, known: std.Map.new<pdf.ObjId, u64>(), glyphs: move glyphs, out: std.bytes.Bytes.new(), way: (1.0, 0.0) }
+    let pages: Vec<u64> = []
+    let line: u64 = 0
+    let counted: u64 = 0
+    for page in list {
+        if !pages.is_empty() { r.end_line(); r.out.push_str(PAGE_LINE); r.out.push_byte('\n') }
+        line += std.bytes.count_byte(r.out.view_of()[counted..r.out.len()], '\n')
+        counted = r.out.len()
+        pages.push(line)
+        r.high = 0.0
+        let id = pdf.get_obj(d, mut r.doc, page.obj_num)?
+        let own = r.value(d, id, "Resources")?
+        let resources = if own is .Some(_) { own } else { page.inh_resources }
+        let content = std.bytes.Bytes.new()
+        if r.value(d, id, "Contents")? is .Some(c) {
+            // The parts of a page are one text, but no word goes from one part to the next.
+            for part in r.items(c, true) {
+                let bytes = r.stream(d, part)?
+                if content.len() + bytes.len() > PAGE_BYTES { fail .LimitExceeded { what: "the size of a page" } }
+                content.push_bytes(bytes.view_of())
+                content.push_byte('\n')
+            }
+        }
+        r.run(d, content.view_of(), resources, Shape {}, 0)?
+    }
+    r.end_line()
+    PdfText { text: r.out.into_str_lossy(), pages, unread: r.unread }
+}
+
+/// The value of a key in a dictionary.
+fn PdfReader.value(mut r: PdfReader, d: [u8], id: pdf.ObjId, key: str) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let dict = pdf.resolve_obj(d, mut r.doc, id)?
+    let .Some(at) = pdf.dict_get(d, r.doc.arena, r.doc.objstm_pool.view_of(), dict, std.bytes.of_str(key).view_of()) else { return .None }
+    let found = pdf.resolve_obj(d, mut r.doc, at)?
+    if pdf.arena_get(r.doc.arena, found) is .Null { .None } else { .Some(found) }
+}
+
+/// The items of an array. If `one` is true, a different value is an array with one item.
+fn PdfReader.items(r: PdfReader, id: pdf.ObjId, one: bool) -> Vec<pdf.ObjId> {
+    match pdf.arena_get(r.doc.arena, id) {
+        .Array { start, len } => r.doc.arena.items()[start.to_u64()..start.to_u64() + len.to_u64()].to_vec()
+        _ => if one { [id] } else { [] }
+    }
+}
+
+fn PdfReader.name(r: PdfReader, d: [u8], id: Option<pdf.ObjId>) -> str {
+    let .Some(id) = id else { return "" }
+    if pdf.arena_get(r.doc.arena, id) is .Name(s) { pdf.span_to_str_lossy(d, r.doc.arena.pool(), r.doc.objstm_pool.view_of(), s) } else { "" }
+}
+
+fn PdfReader.number(mut r: PdfReader, d: [u8], id: pdf.ObjId) -> Option<f64> fails { pdf.Error } {
+    let at = pdf.resolve_obj(d, mut r.doc, id)?
+    match pdf.arena_get(r.doc.arena, at) {
+        .Int(n) => .Some(n.to_f64())
+        .Real(s) => try std.num.parse_f64(pdf.span_to_str_lossy(d, r.doc.arena.pool(), r.doc.objstm_pool.view_of(), s))
+        _ => .None
+    }
+}
+
+/// The content of a stream.
+fn PdfReader.stream(mut r: PdfReader, d: [u8], id: pdf.ObjId) -> Vec<u8> fails { pdf.Error } {
+    let at = pdf.resolve_obj(d, mut r.doc, id)?
+    let .Stream { dict, data_start, data_len, .. } = pdf.arena_get(r.doc.arena, at) else { return [] }
+    let raw = d[data_start..data_start + data_len]
+    // The package does not read this filter, and some programs use it for each page.
+    if r.value(d, dict, "Filter")? is .Some(f) {
+        let filters = r.items(f, true)
+        if !filters.is_empty() && (r.name(d, .Some(filters[0])) == "ASCII85Decode" || r.name(d, .Some(filters[0])) == "A85") {
+            let bytes = from_ascii85(raw)
+            if filters.len() == 1 { return bytes }
+            let next = r.name(d, .Some(filters[1]))
+            if filters.len() > 2 || (next != "FlateDecode" && next != "Fl") || bytes.len() < 2 { fail .Unsupported { what: "the filter ${next}" } }
+            return try { std.compress.deflate.inflate_raw(bytes[2..bytes.len()], PAGE_BYTES)? } catch { _ => fail .BadDecompress { msg: "a page is damaged" } }
+        }
+    }
+    pdf.decode_stream_with_dict(d, r.doc.arena, r.doc.objstm_pool.view_of(), dict, raw, PAGE_BYTES)?
+}
+
+/// Five characters have four bytes.
+priv fn from_ascii85(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let sum: u64 = 0
+    let n: u64 = 0
+    for c in d {
+        if c == '~' { break }
+        if c == 'z' && n == 0 { for _ in 0..4 { out.push(0) }; continue }
+        if c < '!' || c > 'u' { continue }
+        sum = sum * 85 + (c - '!').to_u64()
+        n += 1
+        if n == 5 { for i in 0..4 { out.push(((sum >> (24 - 8 * i)) & 255).to_u8()) }; sum = 0; n = 0 }
+    }
+    if n > 1 {
+        for _ in n..5 { sum = sum * 85 + 84 }
+        for i in 0..n - 1 { out.push(((sum >> (24 - 8 * i)) & 255).to_u8()) }
+    }
+    out
+}
+
+/// One part of the content of a page or of a table of characters.
+enum Part { End, Number(f64), Text(Vec<u8>), Name(str), Word(str), Open, Close }
+
+priv fn empty_byte(c: u8) -> bool { c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == 0 || c == 12 }
+
+priv fn mark(c: u8) -> bool { c == '(' || c == ')' || c == '<' || c == '>' || c == '[' || c == ']' || c == '{' || c == '}' || c == '/' || c == '%' }
+
+priv fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { .Some(c - '0') } else if c >= 'a' && c <= 'f' { .Some(c - 'a' + 10) } else if c >= 'A' && c <= 'F' { .Some(c - 'A' + 10) } else { .None }
+}
+
+priv fn next_part(d: [u8], mut at: u64) -> Part {
+    while at < d.len && (empty_byte(d[at]) || d[at] == '%') {
+        if d[at] == '%' { while at < d.len && d[at] != '\n' && d[at] != '\r' { at += 1 } } else { at += 1 }
+    }
+    if at >= d.len { return .End }
+    let c = d[at]
+    at += 1
+    match c {
+        '[' => return .Open
+        ']' => return .Close
+        '(' => return .Text(quoted_text(d, mut at))
+        '<' => {
+            if at < d.len && d[at] == '<' { at += 1; return .Word("<<") }
+            return .Text(hex_bytes(d, mut at))
+        }
+        '>' => { if at < d.len && d[at] == '>' { at += 1 }; return .Word(">>") }
+        ')' | '{' | '}' => return .Word("")
+        _ => {}
+    }
+    let start = at - 1
+    while at < d.len && !empty_byte(d[at]) && !mark(d[at]) { at += 1 }
+    if c == '/' { return .Name(plain_name(d[start + 1..at])) }
+    let word = std.text.from_utf8_lossy(d[start..at])
+    if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' {
+        if (try std.num.parse_f64(word)) is .Ok(n) { return .Number(n) }
+        return .Number(0.0)
+    }
+    .Word(word)
+}
+
+/// A name can have a character as its number: #20 is a space.
+priv fn plain_name(d: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < d.len {
+        if d[i] == '#' && i + 2 < d.len && hex_digit(d[i + 1]) is .Some(h) && hex_digit(d[i + 2]) is .Some(l) { out.push_byte(h * 16 + l); i += 3 }
+        else { out.push_byte(d[i]); i += 1 }
+    }
+    out.into_str_lossy()
+}
+
+priv fn hex_bytes(d: [u8], mut at: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let half: Option<u8> = .None
+    while at < d.len && d[at] != '>' {
+        if hex_digit(d[at]) is .Some(n) {
+            if half is .Some(h) { out.push(h * 16 + n); half = .None } else { half = .Some(n) }
+        }
+        at += 1
+    }
+    at += 1
+    if half is .Some(h) { out.push(h * 16) }
+    out
+}
+
+priv fn quoted_text(d: [u8], mut at: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let deep: u64 = 1
+    while at < d.len {
+        let c = d[at]
+        at += 1
+        if c == '(' { deep += 1 }
+        if c == ')' { deep -= 1; if deep == 0 { break } }
+        if c != '\\' || at >= d.len { out.push(c); continue }
+        let e = d[at]
+        at += 1
+        match e {
+            'n' => out.push('\n')
+            'r' => out.push('\r')
+            't' => out.push('\t')
+            'b' => out.push(8)
+            'f' => out.push(12)
+            '\n' => {}
+            '\r' => if at < d.len && d[at] == '\n' { at += 1 }
+            _ => {
+                if e < '0' || e > '7' { out.push(e); continue }
+                let n = (e - '0').to_u64()
+                for _ in 0..2 { if at < d.len && d[at] >= '0' && d[at] <= '7' { n = n * 8 + (d[at] - '0').to_u64(); at += 1 } else { break } }
+                out.push((n & 255).to_u8())
+            }
+        }
+    }
+    out
+}
+
+priv fn number_at(args: Vec<Part>, i: u64) -> f64 { if i < args.len() && args[i] is .Number(n) { n } else { 0.0 } }
+
+priv fn shape_of(args: Vec<Part>) -> Shape {
+    Shape { a: number_at(args, 0), b: number_at(args, 1), c: number_at(args, 2), d: number_at(args, 3), e: number_at(args, 4), f: number_at(args, 5) }
+}
+
+/// Do the operators of a page or of a form that change or show text.
+fn PdfReader.run(mut r: PdfReader, d: [u8], content: [u8], resources: Option<pdf.ObjId>, start: Shape, deep: u64) fails { pdf.Error } {
+    let pen = Pen { page: start }
+    let kept: Vec<Pen> = []
+    let args: Vec<Part> = []
+    let line = Shape {}
+    let now = Shape {}
+    let at: u64 = 0
+    loop {
+        let part = next_part(content, mut at)
+        let word = match part {
+            .End => break
+            .Word(w) => w.clone()
+            _ => { args.push(move part); if args.len() > CODES_MAX { fail .LimitExceeded { what: "the size of a page" } }; continue }
+        }
+        match word {
+            "q" => kept.push(pen)
+            "Q" => if (try kept.pop()) is .Ok(p) { pen = p }
+            "cm" => pen.page = shape_of(args).then(pen.page)
+            "BT" => { line = Shape {}; now = line }
+            "Tc" => pen.between = number_at(args, 0)
+            "Tw" => pen.word = number_at(args, 0)
+            "Tz" => pen.scale = number_at(args, 0) / 100.0
+            "TL" => pen.leading = number_at(args, 0)
+            "Ts" => pen.rise = number_at(args, 0)
+            "Tf" => if args.len() > 1 && args[0] is .Name(name) {
+                pen.font = r.font(d, resources, name)?
+                pen.size = number_at(args, 1)
+            }
+            "Td" | "TD" => {
+                if word == "TD" { pen.leading = -number_at(args, 1) }
+                line = Shape { e: number_at(args, 0), f: number_at(args, 1) }.then(line)
+                now = line
+            }
+            "Tm" => { line = shape_of(args); now = line }
+            "T*" => { line = Shape { f: -pen.leading }.then(line); now = line }
+            "Tj" | "TJ" | "'" | "\"" => {
+                if word == "\"" { pen.word = number_at(args, 0); pen.between = number_at(args, 1) }
+                if word == "'" || word == "\"" { line = Shape { f: -pen.leading }.then(line); now = line }
+                for a in args {
+                    match a {
+                        .Text(codes) => r.show(codes, pen, mut now)?
+                        .Number(n) if word == "TJ" => now = Shape { e: -n / 1000.0 * pen.size * pen.scale }.then(now)
+                        _ => {}
+                    }
+                }
+            }
+            "Do" => if !args.is_empty() && args[0] is .Name(name) { r.form(d, resources, name, pen.page, deep)? }
+            // The bytes of a small image are between ID and EI.
+            "ID" => {
+                at += 1
+                while at + 2 < content.len && !(empty_byte(content[at]) && content[at + 1] == 'E' && content[at + 2] == 'I' && (at + 3 == content.len || empty_byte(content[at + 3]))) { at += 1 }
+                at = std.num.min(at + 3, content.len)
+            }
+            _ => {}
+        }
+        args.clear()
+    }
+}
+
+/// A resource of a page, such as the font `F1`.
+fn PdfReader.resource(mut r: PdfReader, d: [u8], resources: Option<pdf.ObjId>, kind: str, name: str) -> Option<pdf.ObjId> fails { pdf.Error } {
+    let .Some(all) = resources else { return .None }
+    let .Some(list) = r.value(d, all, kind)? else { return .None }
+    r.value(d, list, name)?
+}
+
+fn PdfReader.form(mut r: PdfReader, d: [u8], resources: Option<pdf.ObjId>, name: str, page: Shape, deep: u64) fails { pdf.Error } {
+    let .Some(id) = r.resource(d, resources, "XObject", name)? else { return }
+    let kind = r.value(d, id, "Subtype")?
+    if r.name(d, kind) != "Form" || deep >= FORMS_DEEP { return }
+    r.forms += 1
+    if r.forms > FORMS_MAX { fail .LimitExceeded { what: "the number of drawings" } }
+    let shape = Shape {}
+    if r.value(d, id, "Matrix")? is .Some(m) {
+        let n: Vec<Part> = []
+        for i in r.items(m, false) { n.push(.Number(r.number(d, i)? ?? 0.0)) }
+        if n.len() == 6 { shape = shape_of(n) }
+    }
+    let content = r.stream(d, id)?
+    let own = r.value(d, id, "Resources")?
+    r.run(d, content.view_of(), if own is .Some(_) { own } else { resources }, shape.then(page), deep + 1)?
+}
+
+/// Add the text of some codes, and move `now` to their end.
+fn PdfReader.show(mut r: PdfReader, codes: Vec<u8>, pen: Pen, mut now: Shape) fails { pdf.Error } {
+    let .Some(f) = pen.font else { return }
+    let wide = r.fonts[f].wide
+    let step: u64 = if wide { 2 } else { 1 }
+    let i: u64 = 0
+    while i + step <= codes.len() {
+        let code = if wide { codes[i].to_u32() * 256 + codes[i + 1].to_u32() } else { codes[i].to_u32() }
+        i += step
+        let width = r.fonts[f].widths.lookup(code) ?? r.fonts[f].width
+        let from = Shape { f: pen.rise }.then(now).then(pen.page)
+        let move_by = width * pen.size + pen.between + (if code == 32 && !wide { pen.word } else { 0.0 })
+        now = Shape { e: move_by * pen.scale }.then(now)
+        let to = Shape { f: pen.rise }.then(now).then(pen.page)
+        let found = r.fonts[f].texts.lookup(code)
+        if found is .None { r.unread += 1 }
+        let turned = Shape { a: pen.size, d: pen.size }.then(now).then(pen.page)
+        r.place(found ?? NO_TEXT, (from.e, from.f), (to.e, to.f), std.f64.sqrt(turned.c * turned.c + turned.d * turned.d), (turned.a, turned.b))
+        if r.out.len() > TEXT_BYTES { fail .LimitExceeded { what: "the size of the text" } }
+    }
+}
+
+/// Add the text of one glyph. Its place shows if a space or a new line is before it.
+fn PdfReader.place(mut r: PdfReader, text: str, from: (f64, f64), to: (f64, f64), high: f64, way: (f64, f64)) {
+    let long = std.f64.sqrt(way.0 * way.0 + way.1 * way.1)
+    let dir: (f64, f64) = if long > 0.0 { (way.0 / long, way.1 / long) } else { (1.0, 0.0) }
+    if r.high > 0.0 && high > 0.0 {
+        let dx = from.0 - r.x
+        let dy = from.1 - r.y
+        let along = dx * dir.0 + dy * dir.1
+        let across = std.f64.abs(dy * dir.0 - dx * dir.1)
+        let size = std.num.max(high, r.high)
+        // An index is a small distance above or below its line.
+        if across > size * 0.6 || along < -size || dir.0 * r.way.0 + dir.1 * r.way.1 < 0.9 { r.end_line() }
+        else if along > size * 0.15 { r.space() }
+    }
+    if text == " " || text == "\u{A0}" { r.space() } else { r.out.push_str(text) }
+    r.x = to.0
+    r.y = to.1
+    r.high = high
+    r.way = dir
+}
+
+/// Add a space if the line does not end with a space.
+fn PdfReader.space(mut r: PdfReader) {
+    let n = r.out.len()
+    if n > 0 && r.out.view_of()[n - 1] != ' ' && r.out.view_of()[n - 1] != '\n' { r.out.push_byte(' ') }
+}
+
+fn PdfReader.end_line(mut r: PdfReader) {
+    let n = r.out.len()
+    while n > 0 && r.out.view_of()[n - 1] == ' ' { n -= 1 }
+    r.out.truncate(n)
+    if n > 0 && r.out.view_of()[n - 1] != '\n' { r.out.push_byte('\n') }
+}

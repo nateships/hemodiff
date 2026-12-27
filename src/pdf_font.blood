@@ -1,0 +1,236 @@
+/// The fonts of a PDF file: the text and the width of each code.
+namespace hemodiff
+
+/// Read a font one time. The result is its place in `fonts`.
+fn PdfReader.font(mut r: PdfReader, d: [u8], resources: Option<pdf.ObjId>, name: str) -> Option<u64> fails { pdf.Error } {
+    let .Some(id) = r.resource(d, resources, "Font", name)? else { return .None }
+    if r.known.lookup(id) is .Some(at) { return .Some(at) }
+    let f = Font { texts: std.Map.new<u32, str>(), widths: std.Map.new<u32, f64>() }
+    let kind = r.value(d, id, "Subtype")?
+    f.wide = r.name(d, kind) == "Type0"
+    if f.wide { r.wide_font(d, id, mut f)? } else { r.small_font(d, id, mut f)? }
+    if r.value(d, id, "ToUnicode")? is .Some(map) {
+        let bytes = r.stream(d, map)?
+        read_codes(bytes.view_of(), mut f)
+    }
+    r.fonts.push(move f)
+    let _ = r.known.insert(id, r.fonts.len() - 1)
+    .Some(r.fonts.len() - 1)
+}
+
+/// A font with one byte for each code.
+fn PdfReader.small_font(mut r: PdfReader, d: [u8], id: pdf.ObjId, mut f: Font) fails { pdf.Error } {
+    let family = r.value(d, id, "BaseFont")?
+    let family_name = r.name(d, family)
+    let coding = r.value(d, id, "Encoding")?
+    let base = r.name(d, coding)
+    if coding is .Some(c) && base == "" {
+        let named = r.value(d, c, "BaseEncoding")?
+        base = r.name(d, named)
+    }
+    // These two fonts have symbols in the places of the letters.
+    if !family_name.contains("Symbol") && !family_name.contains("Dingbats") { base_codes(base, mut f) }
+    if base == "" { r.own_codes(d, id, mut f)? }
+    if coding is .Some(c) && r.value(d, c, "Differences")? is .Some(list) {
+        let code: u32 = 0
+        for item in r.items(list, false) {
+            if r.number(d, item)? is .Some(n) { code = std.num.clamp(n, 0.0, 255.0).to_u32(); continue }
+            let glyph = r.name(d, .Some(item))
+            if r.glyph_text(glyph) is .Some(text) { let _ = f.texts.insert(code, text) } else { let _ = f.texts.remove(code) }
+            code += 1
+        }
+    }
+    if family_name.contains("Courier") { f.width = 0.6 }
+    let first: u32 = 0
+    if r.value(d, id, "FirstChar")? is .Some(n) { first = std.num.clamp(r.number(d, n)? ?? 0.0, 0.0, 255.0).to_u32() }
+    // The widths of a font of type 3 use its own matrix.
+    let unit: f64 = 0.001
+    if r.value(d, id, "FontMatrix")? is .Some(m) {
+        let n = r.items(m, false)
+        if !n.is_empty() { unit = r.number(d, n[0])? ?? unit }
+    }
+    if r.value(d, id, "Widths")? is .Some(list) {
+        for item in r.items(list, false) {
+            let _ = f.widths.insert(first, (r.number(d, item)? ?? 0.0) * unit)
+            first += 1
+        }
+    }
+}
+
+/// A font of type 1 can have its own codes, in lines such as `dup 12 /fi put`.
+fn PdfReader.own_codes(mut r: PdfReader, d: [u8], id: pdf.ObjId, mut f: Font) fails { pdf.Error } {
+    let .Some(about) = r.value(d, id, "FontDescriptor")? else { return }
+    let .Some(file) = r.value(d, about, "FontFile")? else { return }
+    let bytes = r.stream(d, file)?
+    let args: Vec<Part> = []
+    let at: u64 = 0
+    loop {
+        match next_part(bytes.view_of(), mut at) {
+            // The drawings of the glyphs are after this word.
+            .End | .Word("eexec") => break
+            .Word("put") => {
+                if args.len() == 2 && args[0] is .Number(code) && args[1] is .Name(glyph) && code >= 0.0 && code < 256.0 {
+                    if r.glyph_text(glyph) is .Some(text) { let _ = f.texts.insert(code.to_u32(), text) } else { let _ = f.texts.remove(code.to_u32()) }
+                }
+                args.clear()
+            }
+            .Word(_) => args.clear()
+            part => args.push(move part)
+        }
+    }
+}
+
+/// A font with two bytes for each code.
+fn PdfReader.wide_font(mut r: PdfReader, d: [u8], id: pdf.ObjId, mut f: Font) fails { pdf.Error } {
+    f.width = 1.0
+    let .Some(list) = r.value(d, id, "DescendantFonts")? else { return }
+    let parts = r.items(list, true)
+    if parts.is_empty() { return }
+    if r.value(d, parts[0], "DW")? is .Some(n) { f.width = (r.number(d, n)? ?? 1000.0) / 1000.0 }
+    let .Some(widths) = r.value(d, parts[0], "W")? else { return }
+    // The list has the forms `first [width width]` and `first last width`.
+    let w = r.items(widths, false)
+    let i: u64 = 0
+    while i + 1 < w.len() {
+        let first = std.num.clamp(r.number(d, w[i])? ?? 0.0, 0.0, 65535.0).to_u32()
+        let second = pdf.resolve_obj(d, mut r.doc, w[i + 1])?
+        if pdf.arena_get(r.doc.arena, second) is .Array { .. } {
+            for item in r.items(second, false) {
+                let _ = f.widths.insert(first, (r.number(d, item)? ?? 0.0) / 1000.0)
+                first += 1
+            }
+            i += 2
+            continue
+        }
+        if i + 2 >= w.len() { break }
+        let last = std.num.clamp(r.number(d, second)? ?? 0.0, 0.0, 65535.0).to_u32()
+        let width = (r.number(d, w[i + 2])? ?? 0.0) / 1000.0
+        while first <= last { let _ = f.widths.insert(first, width); first += 1 }
+        i += 3
+    }
+}
+
+/// The text of the codes in one of the encodings that each program knows.
+priv fn base_codes(name: str, mut f: Font) {
+    for c in 32u32..127 { let _ = f.texts.insert(c, one_letter(c)) }
+    let from: u32 = 128
+    let upper = match name {
+        "WinAnsiEncoding" => { for c in 160u32..256 { let _ = f.texts.insert(c, one_letter(c)) }; WIN_ANSI }
+        "MacRomanEncoding" => MAC_ROMAN
+        _ => { from = 160; let _ = f.texts.insert(39, "’"); let _ = f.texts.insert(96, "‘"); STANDARD }
+    }
+    for c in std.text.chars(upper) {
+        let text = one_letter(c)
+        if text != "\u{FFFD}" { let _ = f.texts.insert(from, plain_letters(text)) }
+        from += 1
+    }
+}
+
+priv fn one_letter(c: u32) -> str {
+    let out = ""
+    std.text.push_scalar(mut out, c)
+    out
+}
+
+/// The text of a glyph name, such as `eacute`, `uni00E9`, `f_i` or `one.alt`.
+fn PdfReader.glyph_text(r: PdfReader, name: str) -> Option<str> {
+    let word = std.text.split(name, ".")[0].clone()
+    if word == "space" || word == "nbspace" { return .Some(" ") }
+    if r.glyphs.lookup(word) is .Some(text) { return .Some(text) }
+    if word.len == 1 { return .Some(word) }
+    if word.contains("_") {
+        let out = ""
+        for part in std.text.split(word, "_") {
+            let .Some(text) = r.glyph_text(part) else { return .None }
+            out.push(text)
+        }
+        return .Some(out)
+    }
+    let digits = if word.starts_with("uni") && word.len == 7 { word[3..7].clone() } else if word.starts_with("u") && word.len >= 5 && word.len <= 7 { word[1..word.len].clone() } else { return .None }
+    let code: u32 = 0
+    for i in 0..digits.len {
+        let .Some(n) = hex_digit(digits.byte(i)) else { return .None }
+        code = code * 16 + n.to_u32()
+    }
+    .Some(one_letter(code))
+}
+
+/// One character for two letters is not a different text.
+priv fn plain_letters(text: str) -> str {
+    match text { "ﬀ" => "ff", "ﬁ" => "fi", "ﬂ" => "fl", "ﬃ" => "ffi", "ﬄ" => "ffl", "ﬅ" | "ﬆ" => "st", _ => text.clone() }
+}
+
+/// Text in UTF-16, as in the table of a font.
+priv fn wide_text(d: [u8]) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i + 1 < d.len {
+        let c = d[i].to_u32() * 256 + d[i + 1].to_u32()
+        i += 2
+        if c >= 0xD800 && c < 0xDC00 && i + 1 < d.len {
+            c = 0x10000 + (c - 0xD800) * 1024 + ((d[i].to_u32() * 256 + d[i + 1].to_u32()) & 1023)
+            i += 2
+        }
+        std.text.push_scalar(mut out, c)
+    }
+    if d.len == 1 { std.text.push_scalar(mut out, d[0].to_u32()) }
+    plain_letters(out)
+}
+
+priv fn code_of(d: [u8]) -> u32 {
+    let n: u32 = 0
+    for b in d[0..std.num.min(d.len, 3)] { n = n * 256 + b.to_u32() }
+    n
+}
+
+/// Read the table that gives the text of each code.
+priv fn read_codes(d: [u8], mut f: Font) {
+    let args: Vec<Part> = []
+    let at: u64 = 0
+    let count: u64 = 0
+    loop {
+        let part = next_part(d, mut at)
+        let word = match part {
+            .End => break
+            .Word(w) => w.clone()
+            _ => { if args.len() < CODES_MAX { args.push(move part) }; continue }
+        }
+        if word == "endbfchar" {
+            for i in 0..args.len() / 2 {
+                if args[i * 2] is .Text(code) && args[i * 2 + 1] is .Text(text) { let _ = f.texts.insert(code_of(code.view_of()), wide_text(text.view_of())) }
+            }
+        }
+        if word == "endbfrange" { read_ranges(args, mut f, mut count) }
+        args.clear()
+    }
+}
+
+/// The forms are `first last text`, where the last character of the text goes up by one, and
+/// `first last [text text]`.
+priv fn read_ranges(args: Vec<Part>, mut f: Font, mut count: u64) {
+    let i: u64 = 0
+    while i + 2 < args.len() {
+        let .Text(a) = args[i] else { i += 1; continue }
+        let .Text(b) = args[i + 1] else { i += 1; continue }
+        let code = code_of(a.view_of())
+        let last = code_of(b.view_of())
+        i += 2
+        if args[i] is .Open {
+            i += 1
+            while i < args.len() && args[i] is .Text(text) { let _ = f.texts.insert(code, wide_text(text.view_of())); code += 1; i += 1 }
+            i += 1
+            continue
+        }
+        if args[i] is .Text(text) {
+            let t = text.clone()
+            while code <= last && count < CODES_MAX && !t.is_empty() {
+                let _ = f.texts.insert(code, wide_text(t.view_of()))
+                code += 1
+                count += 1
+                let k = t.len() - 1
+                if t[k] == 255 { t[k] = 0; if k > 0 && t[k - 1] < 255 { t[k - 1] += 1 } } else { t[k] += 1 }
+            }
+        }
+        i += 1
+    }
+}
