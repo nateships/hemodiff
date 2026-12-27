@@ -90,8 +90,8 @@ priv fn slots(s: Start, w: f32, h: f32, mut v: ui.View<Msg>) {
                 let from = slot_ink(s, i - 1).with_alpha(alpha * strength(s, i - 1))
                 let to = slot_ink(s, i).with_alpha(alpha * strength(s, i))
                 let middle = mix(from, to, 0.5)
-                v.stack("out${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, h * 0.24, h * 0.76, h * 0.42, h * 0.58, from, middle, mut v) }
-                v.stack("in${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, h * 0.42, h * 0.58, h * 0.24, h * 0.76, middle, to, mut v) }
+                v.stack("out${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, 0.0, h * 0.24, h * 0.76, h * 0.42, h * 0.58, from, middle, mut v) }
+                v.stack("in${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, 0.0, h * 0.42, h * 0.58, h * 0.24, h * 0.76, middle, to, mut v) }
             }
             slot(s, i, width, h, mut v)
         }

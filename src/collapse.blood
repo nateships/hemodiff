@@ -217,7 +217,7 @@ fn fold_joins(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
         let l = a.line_y(link, a.panes[link].folds[i].from)
         let r = a.line_y(link + 1, a.panes[link + 1].folds[i].from)
         if (l + g.cell_h < 0.0 && r + g.cell_h < 0.0) || (l > g.h && r > g.h) { continue }
-        vessel(g.gutter_w(), l, l + g.cell_h, r, r + g.cell_h, a.fold_ink(i), a.fold_ink(i), mut v)
+        vessel(g.gutter_w(), BUTTONS_W, l, l + g.cell_h, r, r + g.cell_h, a.fold_ink(i), a.fold_ink(i), mut v)
     }
 }
 

@@ -11,7 +11,7 @@ fn draw_pics(d: Desk, g: Geo, mut v: ui.View<Msg>) {
         v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
             for i in 0u64..2 {
                 // The right title starts at the right frame.
-                let width = if i == 0 { (g.w + GUTTER) / 2.0 } else { (g.w - GUTTER) / 2.0 }
+                let width = if i == 0 { (g.w + PIC_GUTTER) / 2.0 } else { (g.w - PIC_GUTTER) / 2.0 }
                 title_of(t, d.pics.sides[i].name, d.pics.sides[i].about(), if i == 0 { t.venous() } else { t.arterial() }, false, i, if i == 0 { LIGHTS } else { 0.0 }, width, mut v)
             }
         }

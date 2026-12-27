@@ -92,7 +92,7 @@ test "the arrow keys close and open folders, and steps go only to files with cha
 test "a copy replaces the file and puts the old file in the Trash" {
     provide { std.sys.MemFs, FakeTrash } {
         let d = folders()?
-        // A click on the left half of the capsule copies from the right.
+        // A click on the button at the right edge copies from the right.
         let (x, y) = { d.files.geo = GEO; d.files.badge_at(Badge { chunk: 3, from: .Right }) }
         tell(mut d, .Down { g: GEO, x: x + GEO.pane_w(), y, clicks: 1, mods: ui.Mods {} })
         assert read("/a/src/one.py")? == "1\n3\n4\n"

@@ -194,10 +194,12 @@ pub fn Files.offers(f: Files, row: u64, from: Side) -> bool {
     f.entries[i].state is .Changed | .LeftOnly | .RightOnly
 }
 
-/// The center of a button, relative to the gutter.
+/// The center of a button, relative to the gutter. An arrow is next to the file that it copies, and a
+/// cross is next to the file that it removes, as in the comparison of two texts.
 pub fn Files.badge_at(f: Files, b: Badge) -> (f32, f32) {
-    let half: f32 = if f.in_git() { 0.0 } else { BUTTON_W / 2.0 }
-    (f.geo.gutter_w() / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), f.row_y(b.chunk) + ROW_H / 2.0)
+    let removes = f.rows[b.chunk].entry is .Some(i) && !f.entries[i].has(b.from)
+    let side = if removes { b.from.other() } else { b.from }
+    (f.geo.button_x(side, removes && f.offers(b.chunk, side)), f.row_y(b.chunk) + ROW_H / 2.0)
 }
 
 /// The button at a point. `chunk` of the badge is the row.

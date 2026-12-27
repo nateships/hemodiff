@@ -3,21 +3,34 @@ namespace hemodiff
 
 /// The height of one line of text in the bars and the lists. The compared texts use `Geo.cell_h`.
 pub const CELL_H: f32 = 20.0
-pub const GUTTER: f32 = 72.0
-/// The merge window has two gutters, and each change has one button there.
-pub const MERGE_GUTTER: f32 = 52.0
+/// The space between two texts. A column for the buttons is at each edge, and the curves are between them.
+pub const GUTTER: f32 = 92.0
+/// The merge window has two gutters, so each one has less space for the curves.
+pub const MERGE_GUTTER: f32 = 80.0
+/// The space between two images. It has no buttons.
+const PIC_GUTTER: f32 = 72.0
 /// The strips on the right show the changes of each full text. Each strip has a gap before it.
 pub const STRIP: f32 = 14.0
 pub const STRIP_GAP: f32 = 4.0
-/// The size of one button of a change. The two buttons of a change are side by side.
+/// The size of one button of a change, and the space around it.
 pub const BUTTON_W: f32 = 23.0
 pub const BUTTON_H: f32 = 20.0
+const BUTTON_PAD: f32 = 2.0
+/// The width of the column for the buttons at each edge of a gutter.
+const BUTTONS_W: f32 = 27.0
 
 /// The size of the text area and of one character. Each input brings the current values.
 @derive(Copy, Eq)
 pub struct Geo { pub w: f32 = 1200.0, pub h: f32 = 700.0, pub cell_w: f32 = 7.8, pub cell_h: f32 = 20.0, pub panes: u64 = 2 }
 
 fn Geo.gutter_w(g: Geo) -> f32 { if g.panes == 3 { MERGE_GUTTER } else { GUTTER } }
+
+/// The center of a button in its gutter. The button is at the edge of the text `side`. A second button
+/// is next to the first one.
+fn Geo.button_x(g: Geo, side: Side, second: bool) -> f32 {
+    let x = BUTTONS_W / 2.0 + (if second { BUTTON_W + BUTTON_PAD } else { 0.0 })
+    match side { .Left => x, .Right => g.gutter_w() - x }
+}
 
 /// The width of all the strips.
 fn Geo.map_w(g: Geo) -> f32 { g.panes.to_f32() * (STRIP + STRIP_GAP) }
@@ -610,25 +623,19 @@ pub fn App.offers(a: App, link: u64, from: Side) -> bool {
     !a.panes[link + from.other().ix()].read_only
 }
 
-/// The number of buttons for each change.
-pub fn App.buttons(a: App, link: u64) -> u64 {
-    (if a.offers(link, .Left) { 1 } else { 0 }) + (if a.offers(link, .Right) { 1 } else { 0 })
-}
-
-/// The center of a button, relative to its gutter. The buttons of a change are in the middle of
-/// the vessel, on one row. If there are two, each button is on the side of the text that it
-/// changes. The buttons stay in the area while a part of the change is in the area.
+/// The center of a button, relative to its gutter. An arrow is next to the first line that it copies,
+/// and a cross is next to the first line that it removes. If a change has the two next to the same
+/// text, the arrow is nearer to the text. The buttons stay in the area while a part of these lines
+/// is in the area.
 pub fn App.badge_at(a: App, b: Badge) -> (f32, f32) {
     let c = a.links[b.link].chunks[b.chunk]
-    // Halfway across the gutter, the edges of the vessel are halfway between its two ends.
-    let y0 = (a.line_y(b.link, c.a0) + a.line_y(b.link + 1, c.b0)) / 2.0
-    let y1 = (a.line_y(b.link, c.a1) + a.line_y(b.link + 1, c.b1)) / 2.0
-    let top = std.num.min<f32>(std.num.max<f32>(y0, 0.0), y1)
-    let bottom = std.num.max<f32>(std.num.min<f32>(y1, a.geo.h), y0)
-    // A change with no height on the first line still shows its full button.
-    let first = (a.line_y(b.link, 0) + a.line_y(b.link + 1, 0)) / 2.0 + BUTTON_H / 2.0 + 2.0
-    let half: f32 = if a.buttons(b.link) == 2 { BUTTON_W / 2.0 } else { 0.0 }
-    (a.geo.gutter_w() / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), std.num.max<f32>((top + bottom) / 2.0, first))
+    let removes = c.len(b.from) == 0
+    let side = if removes { b.from.other() } else { b.from }
+    let p = b.link + side.ix()
+    let half = a.geo.cell_h / 2.0
+    let last = a.line_y(p, c.end(side)) - half
+    let y = std.num.max<f32>(a.line_y(p, c.start(side)) + half, std.num.min<f32>(BUTTON_H / 2.0 + BUTTON_PAD, last))
+    (a.geo.button_x(side, removes && a.offers(b.link, side)), y)
 }
 
 priv fn App.badge_under(a: App, x: f32, y: f32) -> Option<Badge> {

@@ -402,7 +402,7 @@ priv fn gutter(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
             let alpha = a.theme.tint(a.current == .Some(a.links[link].band[i]))
             let from = chunk_ink(a, link, i, if c.len(.Left) == 0 { .Right } else { .Left })
             let to = chunk_ink(a, link, i, if c.len(.Right) == 0 { .Left } else { .Right })
-            vessel(g.gutter_w(), l0, l1, r0, r1, from.with_alpha(alpha), to.with_alpha(alpha), mut v)
+            vessel(g.gutter_w(), BUTTONS_W, l0, l1, r0, r1, from.with_alpha(alpha), to.with_alpha(alpha), mut v)
         }
         v.stack("badges", ui.Box { w: .Fill, h: .Fill }) { mut v => badges(a, g, link, mut v) }
     }
@@ -412,13 +412,14 @@ fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     ui.Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
 }
 
-/// A curved band from the left edge `l0..l1` to the right edge `r0..r1`. The band is upright
-/// slices of one pixel, because triangles show a seam at each shared edge.
-fn vessel(width: f32, l0: f32, l1: f32, r0: f32, r1: f32, from: ui.Color, to: ui.Color, mut v: ui.View<Msg>) {
+/// A curved band from the left edge `l0..l1` to the right edge `r0..r1`. The band is level for the
+/// width `level` at each edge, where the buttons are. The band is upright slices of one pixel,
+/// because triangles show a seam at each shared edge.
+fn vessel(width: f32, level: f32, l0: f32, l1: f32, r0: f32, r1: f32, from: ui.Color, to: ui.Color, mut v: ui.View<Msg>) {
     let slice: f32 = 0.5
     let x: f32 = 0.0
     while x < width {
-        let t = (x + slice / 2.0) / width
+        let t = std.num.clamp((x + slice / 2.0 - level) / (width - level * 2.0), 0.0, 1.0)
         let (y0, y1) = edge(l0, l1, r0, r1, t)
         v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y0, slice, y1 - y0), fill: mix(from, to, t) })
         x += slice
@@ -434,24 +435,19 @@ priv fn edge(l0: f32, l1: f32, r0: f32, r1: f32, t: f32) -> (f32, f32) {
     (y0 - thin, y1 + thin)
 }
 
-/// The buttons of each change, as one capsule in the middle of the vessel.
+/// The buttons of each change.
 priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
-    if a.buttons(link) == 0 { return }
     let n = a.links[link].chunks.len()
-    let width = a.buttons(link).to_f32() * BUTTON_W
     for i in 0..n {
-        let (_, y) = a.badge_at(Badge { link, chunk: i, from: .Left })
-        if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
-        let top = y - BUTTON_H / 2.0
-        let whole = ui.Rect.new((g.gutter_w() - width) / 2.0, top, width, BUTTON_H)
-        v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: a.theme.ground() })
-        if a.hover is .Some(b) && b.link == link && b.chunk == i {
-            let (x, _) = a.badge_at(b)
-            let blood = chunk_ink(a, link, i, if a.links[link].chunks[i].len(b.from) == 0 { b.from.other() } else { b.from })
-            v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: blood })
+        for from in [Side.Left, Side.Right] {
+            if !a.offers(link, from) { continue }
+            let b = Badge { link, chunk: i, from }
+            let (x, y) = a.badge_at(b)
+            if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
+            let blood = chunk_ink(a, link, i, if a.links[link].chunks[i].len(from) == 0 { from.other() } else { from })
+            let line = if a.links[link].open[i] { a.theme.plasma() } else { a.theme.text().with_alpha(if a.current == .Some(a.links[link].band[i]) { 0.55 } else { 0.28 }) }
+            change_button(x, y, if a.hover == .Some(b) { blood } else { a.theme.ground() }, line, mut v)
         }
-        let line = if a.links[link].open[i] { a.theme.plasma() } else { a.theme.text().with_alpha(if a.current == .Some(a.links[link].band[i]) { 0.55 } else { 0.28 }) }
-        v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ui.Color.clear(), border_w: 1.0, border_color: line })
     }
     // One canvas for each side, because one canvas holds a limited number of strokes.
     for from in [Side.Left, Side.Right] {
@@ -466,6 +462,11 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
             }
         })
     }
+}
+
+/// The shape of one button, with its center at `x`, `y`.
+fn change_button(x: f32, y: f32, fill: ui.Color, line: ui.Color, mut v: ui.View<Msg>) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, y - BUTTON_H / 2.0, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill, border_w: 1.0, border_color: line })
 }
 
 /// One strip for each text. A strip has the full text, and its marks are the changes in that text.
@@ -529,7 +530,7 @@ priv fn footer(a: App, g: Geo, hides: bool, mut v: ui.View<Msg>) {
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
     let keys = if a.meaning { "⌥⌘↑↓ change   ⌘F find   ⌥⌘E text   ⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
-        else if a.buttons(0) == 0 { "⌥⌘↑↓ change   ⌘F find   ${if a.has_pages() { "⌥⌘E pages   " } else { "" }}⌘W ${if a.child { "files" } else { "close" }}" }
+        else if !a.offers(0, .Left) && !a.offers(0, .Right) { "⌥⌘↑↓ change   ⌘F find   ${if a.has_pages() { "⌥⌘E pages   " } else { "" }}⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
     let chips: Vec<Chip> = []
