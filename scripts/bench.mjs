@@ -107,25 +107,6 @@ function twoFiles(name, count, share) {
   return [`${name}-old.py`, `${name}-new.py`];
 }
 
-// Two folders with 5,000 files of 200 lines. 5% of the files have changes in 5%
-// of their lines, 1% are deleted and 1% are new.
-function twoFolders() {
-  next = random(1);
-  for (let i = 0; i < 5000; i++) {
-    const folder = `package_${i % 100}`;
-    const lines = source(200);
-    const kind = next();
-    for (const side of ["folders-old", "folders-new"]) {
-      if (i < 100) mkdirSync(join(side, folder), { recursive: true });
-      if (kind < 0.01 && side === "folders-new") continue;
-      if (kind >= 0.01 && kind < 0.02 && side === "folders-old") continue;
-      const changed = kind >= 0.02 && kind < 0.07 && side === "folders-new";
-      write(join(side, folder, `module_${i}.py`), changed ? edit(lines, 0.05) : lines);
-    }
-  }
-  return ["folders-old", "folders-new"];
-}
-
 // The source of two releases of Python, from python.org.
 function pythonReleases() {
   return Object.entries({
@@ -144,11 +125,12 @@ function pythonReleases() {
   });
 }
 
-// The files that a text diff can show: not empty and not binary.
+// The files that a text diff can show: not empty, not binary and not PDF.
+// hemodiff shows the text of a PDF, and that is not a patch.
 function texts(folder) {
   const found = new Map();
   for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
+    if (!entry.isFile() || entry.name.endsWith(".pdf")) continue;
     const path = join(entry.parentPath, entry.name);
     const data = readFileSync(path);
     if (data.length > 0 && !data.subarray(0, 8192).includes(0)) found.set(path.slice(folder.length), data);
@@ -212,7 +194,6 @@ for (const tool of tools) {
 const inputs = [
   { name: "large", paths: twoFiles("large", 100_000, 0.01) },
   { name: "rewrite", paths: twoFiles("rewrite", 20_000, 0.4) },
-  { name: "folders", paths: twoFolders(), folders: true },
   { name: "python", paths: pythonReleases(), folders: true },
 ];
 for (const { name, paths, folders } of inputs) {
