@@ -72,7 +72,7 @@ priv fn table_of(file: str, kind: str, name: str) -> Table fails { BadUsage } {
             t.rows.push(move row)
         }
     } catch {
-        std.Malformed { .. } => fail BadUsage { message: "${name} is not UTF-8 text" }
+        std.Malformed { .. } => fail BadUsage { message: "${name} is not text" }
         csv.Error.UnclosedQuote { line, .. } => fail BadUsage { message: "${name} is not a correct table: the quote on line ${line} has no end" }
         csv.Error.BareQuote { line, .. } | csv.Error.TrailingAfterQuote { line, .. } | csv.Error.FieldTooLarge { line, .. } | csv.Error.TooManyFields { line, .. } =>
             fail BadUsage { message: "${name} is not a correct table: see line ${line}" }

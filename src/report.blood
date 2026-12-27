@@ -164,6 +164,18 @@ priv fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left:
             _ => ?
         }
     } else if o.kind == "pdf" { std.sys.Stdio.eprintln("hemodiff: ${left} and ${right} are not two PDF files") }
+    // A page is UTF-8, so it needs the text of each encoding.
+    if text_pair(a, b, w.html) is .Some((from, to)) {
+        if from.text == to.text {
+            let (from_label, to_label) = (from.encoding.label(), to.encoding.label())
+            w.say(if o.brief { "Files ${left} and ${right} differ" }
+                else if from_label == to_label { "Files ${left} and ${right} have the same text, but they differ" }
+                else { "Files ${left} (${from_label}) and ${right} (${to_label}) have the same text" })?
+            return DIFFERENT
+        }
+        let head = if from.encoding is .Utf16 { .. } || to.encoding is .Utf16 { .. } { "The text of UTF-16 files" } else { "" }
+        return report_text(o, mut w, std.bytes.of_str(from.text), std.bytes.of_str(to.text), left, right, old_path, new_path, named, head)?
+    }
     if binary(a) || binary(b) {
         let line: Option<str> = if o.brief && o.pixels == 0 { .None } else { image_line(a, b, left, right, o.pixels) }
         if line == .Some("") { return SAME }
@@ -172,6 +184,15 @@ priv fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left:
         w.say(match line { .Some(text) => text, .None => "Binary files ${left} and ${right} differ" })?
         return DIFFERENT
     }
+    report_text(o, mut w, old, new, left, right, old_path, new_path, named, "")?
+}
+
+/// Compare two texts, or the data in them. `head` goes before a unified diff of the texts.
+priv fn report_text(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str, named: bool, head: str) -> u8
+    needs { std.sys.Stdio } fails { std.sys.IoError }
+{
+    let a = old.view_of()
+    let b = new.view_of()
     if o.by_meaning || o.rules.any() {
         try {
             let from = utf8_of(old, left)?
@@ -182,22 +203,22 @@ priv fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left:
                 std.sys.Stdio.eprintln("hemodiff: --key, --skip-column and --number-tolerance need two CSV or TSV files")
                 return TROUBLE
             }
-            if kinds.0 == "" || (!o.by_meaning && !table_kind(kinds.0)) { return report_lines(o, mut w, o.compare, a, b, b, left, right, "", [], (language_in(old_path, a), language_in(new_path, b)), .None)? }
+            if kinds.0 == "" || (!o.by_meaning && !table_kind(kinds.0)) { return report_lines(o, mut w, o.compare, a, b, b, left, right, head, [], (language_in(old_path, a), language_in(new_path, b)), .None)? }
             let v = data_values(from, to, kinds, left, right, o.rules)?
             if named && !v.missing.is_empty() {
                 for text in v.missing { std.sys.Stdio.eprintln("hemodiff: ${text}") }
                 return TROUBLE
             }
-            let head = if v.table { "The tables, with their columns in line" } else { "The values, in the order of their keys" }
+            let title = if v.table { "The tables, with their columns in line" } else { "The values, in the order of their keys" }
             let shown = std.bytes.of_str(v.right).view_of()
             let seen = if v.rows.seen == "" { shown } else { std.bytes.of_str(v.rows.seen).view_of() }
-            return report_lines(o, mut w, meant(o.compare, v.table), std.bytes.of_str(v.left).view_of(), shown, seen, left, right, head, [], ("", ""), if v.table { .Some(v.rows.clone()) } else { .None })?
+            return report_lines(o, mut w, meant(o.compare, v.table), std.bytes.of_str(v.left).view_of(), shown, seen, left, right, title, [], ("", ""), if v.table { .Some(v.rows.clone()) } else { .None })?
         } catch {
             BadUsage { message } => std.sys.Stdio.eprintln("hemodiff: ${message}. This is a comparison of the text")
             _ => ?
         }
     }
-    report_lines(o, mut w, o.compare, a, b, b, left, right, "", [], (language_in(old_path, a), language_in(new_path, b)), .None)?
+    report_lines(o, mut w, o.compare, a, b, b, left, right, head, [], (language_in(old_path, a), language_in(new_path, b)), .None)?
 }
 
 /// Compare the text of two PDF files that are not the same.

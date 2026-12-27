@@ -172,7 +172,11 @@ fn Side.ix(s: Side) -> u64 { match s { .Left => 0, .Right => 1 } }
 
 pub fn App.new(move left: Pane, move right: Pane, compare: Compare) -> App {
     let a = App { panes: [move left, move right], compare: compare.clone() }
-    for p in 0..2 { if a.panes[p].kind is .None { a.panes[p].detect() } }
+    for p in 0..2 {
+        if a.panes[p].kind is .None { a.panes[p].detect() }
+        // A new file gets the encoding of the other side.
+        if a.panes[p].disk == "" { a.panes[p].encoding = a.panes[1 - p].encoding }
+    }
     // Start in the text that the user can edit.
     if a.panes[0].read_only && !a.panes[1].read_only { a.active = 1 }
     a.rediff()

@@ -74,15 +74,22 @@ fn report_merge(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
     let left = std.sys.Fs.read(o.left)?
     let base = std.sys.Fs.read(o.base)?
     let right = std.sys.Fs.read(o.right)?
-    for (path, bytes) in [(o.left.clone(), left.view_of()), (o.base.clone(), base.view_of()), (o.right.clone(), right.view_of())] {
-        if binary(bytes) { fail BadUsage { message: "${path} is not a text file" } }
+    let encoding: Encoding = .Utf8
+    if binary(left.view_of()) || binary(base.view_of()) || binary(right.view_of()) {
+        // The result has the encoding of the left file.
+        let mine = text_in(left.view_of(), o.left)?
+        encoding = mine.encoding
+        left = std.bytes.of_str(mine.text)
+        base = std.bytes.of_str(utf8_of(base, o.base)?)
+        right = std.bytes.of_str(utf8_of(right, o.right)?)
     }
     let m = diff.merge_lines_3way(base.view_of(), left.view_of(), right.view_of(), diff.Merge3Options {
         style: if o.diff3 { .Diff3 } else { .Merge }
         ours_label: o.label(0, o.left), base_label: o.label(1, o.base), theirs_label: o.label(2, o.right)
     })
-    if o.output == "" { std.sys.Stdio.write_out(m.bytes.view_of())? }
-    else { std.sys.Fs.write(o.output, m.bytes.into_vec())? }
+    let out = if encoding is .Utf8 { m.bytes.into_vec() } else { encode(m.bytes.into_str_lossy(), encoding, o.left)? }
+    if o.output == "" { std.sys.Stdio.write_out(out.view_of())? }
+    else { std.sys.Fs.write(o.output, out)? }
     if m.conflicts == 0 { return SAME }
     std.sys.Stdio.eprintln("hemodiff: ${if m.conflicts == 1 { "1 conflict" } else { "${m.conflicts} conflicts" }}")
     DIFFERENT

@@ -116,6 +116,10 @@ fn entry_of(path: str, state: FileState, old: Vec<u8>, new: Vec<u8>, compare: Co
     let b = new.view_of()
     let e = Entry { path: path.clone(), state }
     if state is .Changed && a.eq(b) { e.state = .Same; return e }
+    if text_pair(a, b, true) is .Some((from, to)) {
+        if from.text == to.text { e.note = "${from.encoding.label()} and ${to.encoding.label()}"; return e }
+        return entry_of(path, state, std.bytes.of_str(from.text), std.bytes.of_str(to.text), compare)
+    }
     if binary(a) || binary(b) { e.note = binary_note(path); return e }
     let c = compare_texts(a, b, compare, (language_in(path, a), language_in(path, b)), 0)
     if state is .Changed && !c.changed(a, b) { e.state = .Same; return e }
@@ -138,7 +142,7 @@ fn Files.open(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Process }
 priv fn Files.pane(f: Files, e: Entry, s: Side) -> Pane needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     let name = f.trees[s.ix()].at(e.path)
     if !f.trees[s.ix()].packed() { return if e.has(s) { load_pane(name, name)? } else { Pane.new(name, "") } }
-    let p = Pane.new(name, if e.has(s) { utf8_of(f.trees[s.ix()].read(e.path)?, name)? } else { "" })
+    let p = Pane.of(name, if e.has(s) { text_in(f.trees[s.ix()].read(e.path)?.view_of(), name)? } else { Decoded {} })
     // The type and the colors of a text come from its path.
     p.path = name.clone()
     p.read_colors()

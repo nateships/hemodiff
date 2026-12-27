@@ -1,0 +1,149 @@
+/// The encodings of text files. hemodiff works with UTF-8, reads UTF-16 and Windows-1252, and a
+/// save writes the encoding that the file had. Each correct file gives the same bytes again.
+namespace hemodiff
+
+@derive(Copy)
+pub enum Encoding {
+    Utf8
+    /// `big` is true if the high byte is first. `mark` is true if the file starts with a mark.
+    Utf16 { big: bool, mark: bool }
+    /// One byte for each character, as in older files from Windows and Latin-1.
+    Windows1252
+}
+
+pub struct Decoded { pub text: str = "", pub encoding: Encoding = .Utf8 }
+
+/// The characters of the bytes 0x80 to 0x9F in Windows-1252. Each other byte is its own character.
+/// A byte with no character is a control character, so no byte is lost.
+priv const HIGH: [u16; 32] = [
+    0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D, 0x017D, 0x8F
+    0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178
+]
+
+/// The bytes to look at for the type of a file.
+priv const LOOK: u64 = 8192
+
+/// Read the content of a file as text. The result is `.None` if it is not text.
+fn decode(d: [u8]) -> Option<Decoded> {
+    if wide_order(d) is .Some(e) { return decode_wide(d, e) }
+    if binary(d) { return .None }
+    let text = try { std.bytes.to_str(d)? } catch { std.Malformed { .. } => return decode_narrow(d) }
+    .Some(Decoded { text })
+}
+
+/// The UTF-16 encoding that a file seems to have. Without a mark, half of the characters or more
+/// must be ASCII, and no character can be a control character.
+priv fn wide_order(d: [u8]) -> Option<Encoding> {
+    if d.len < 2 || d.len % 2 != 0 { return .None }
+    if d[0] == 0xFF && d[1] == 0xFE { return .Some(.Utf16 { big: false, mark: true }) }
+    if d[0] == 0xFE && d[1] == 0xFF { return .Some(.Utf16 { big: true, mark: true }) }
+    // A file of a few bytes says too little.
+    if d.len < 8 || !binary(d) { return .None }
+    for big in [false, true] {
+        let n: u64 = 0
+        let good = true
+        let end = std.num.min(d.len, LOOK)
+        for i in 0..end / 2 {
+            let u = unit_at(d, i * 2, big)
+            if control(u) { good = false; break }
+            if u < 0x80 { n += 1 }
+        }
+        if good && n * 4 >= end { return .Some(.Utf16 { big, mark: false }) }
+    }
+    .None
+}
+
+priv fn unit_at(d: [u8], at: u64, big: bool) -> u16 {
+    let (high, low) = if big { (d[at], d[at + 1]) } else { (d[at + 1], d[at]) }
+    high.to_u16() << 8 | low.to_u16()
+}
+
+/// True for a control character that a text does not have. A text can have a tab, a line break, a
+/// page break and an escape.
+priv fn control(c: u16) -> bool { c < 0x20 && c != 9 && c != 10 && c != 12 && c != 13 && c != 27 || c == 0x7F }
+
+priv fn decode_wide(d: [u8], encoding: Encoding) -> Option<Decoded> {
+    let .Utf16 { big, mark } = encoding else { return .None }
+    let units: Vec<u16> = Vec.with_capacity(d.len / 2)
+    let at: u64 = if mark { 2 } else { 0 }
+    while at < d.len {
+        let u = unit_at(d, at, big)
+        if u == 0 { return .None }
+        units.push(u)
+        at += 2
+    }
+    let text = try { std.utf16.utf16_to_utf8_strict(units.view_of())? } catch { std.Malformed { .. } => return .None }
+    .Some(Decoded { text, encoding })
+}
+
+priv fn decode_narrow(d: [u8]) -> Option<Decoded> {
+    let units: Vec<u16> = Vec.with_capacity(d.len)
+    for c in d {
+        if control(c.to_u16()) { return .None }
+        units.push(if c >= 0x80 && c < 0xA0 { HIGH[c.to_u64() - 0x80] } else { c.to_u16() })
+    }
+    .Some(Decoded { text: std.utf16.utf16_to_utf8_lossy(units.view_of()), encoding: .Windows1252 })
+}
+
+/// The bytes of a text in the encoding of its file.
+fn encode(text: str, encoding: Encoding, name: str) -> Vec<u8> fails { BadUsage } {
+    match encoding {
+        .Utf8 => std.bytes.of_str(text)
+        .Utf16 { big, mark } => {
+            let units: Vec<u16> = if mark { [0xFEFF] } else { [] }
+            std.utf16.utf8_to_utf16_into(text, mut units)
+            let out: Vec<u8> = Vec.with_capacity(units.len() * 2)
+            for u in units {
+                let (high, low) = ((u >> 8).to_u8(), (u & 0xFF).to_u8())
+                if big { out.push(high); out.push(low) } else { out.push(low); out.push(high) }
+            }
+            out
+        }
+        .Windows1252 => {
+            let units = std.utf16.utf8_to_utf16(text)
+            let out: Vec<u8> = Vec.with_capacity(units.len())
+            let line: u64 = 1
+            for i in 0..units.len() {
+                if units[i] == 10 { line += 1 }
+                let .Some(byte) = one_byte(units[i]) else {
+                    let end = if std.utf16.is_high_surrogate(units[i]) { i + 2 } else { i + 1 }
+                    let c = std.utf16.utf16_to_utf8_lossy(units.view_of()[i..end])
+                    fail BadUsage { message: "${name} did not change. Its encoding, Windows-1252, does not have the character ${c} of line ${line}." }
+                }
+                out.push(byte)
+            }
+            out
+        }
+    }
+}
+
+priv fn one_byte(c: u16) -> Option<u8> {
+    if c < 0x80 || (c >= 0xA0 && c < 0x100) { return .Some(c.to_u8()) }
+    for i in 0..HIGH.len { if HIGH[i] == c { return .Some((i + 0x80).to_u8()) } }
+    .None
+}
+
+fn Encoding.label(e: Encoding) -> str {
+    match e {
+        .Utf8 => "UTF-8"
+        .Utf16 { big, .. } => if big { "UTF-16 BE" } else { "UTF-16 LE" }
+        .Windows1252 => "Windows-1252"
+    }
+}
+
+/// The two texts of a pair of files if one of them is UTF-16, because a comparison of the bytes
+/// cannot show such a file. If `all` is true, each encoding that is not UTF-8 counts.
+fn text_pair(a: [u8], b: [u8], all: bool) -> Option<(Decoded, Decoded)> {
+    if !all && !(wide_order(a) is .Some) && !(wide_order(b) is .Some) { return .None }
+    let .Some(old) = decode(a) else { return .None }
+    let .Some(new) = decode(b) else { return .None }
+    if old.encoding is .Utf8 && new.encoding is .Utf8 { return .None }
+    .Some((move old, move new))
+}
+
+/// Read a file that must be text.
+fn text_in(bytes: [u8], path: str) -> Decoded fails { BadUsage } {
+    match decode(bytes) { .Some(t) => t, .None => fail BadUsage { message: "${path} is not a text file" } }
+}
+
+fn utf8_of(bytes: Vec<u8>, path: str) -> str fails { BadUsage } { text_in(bytes.view_of(), path)?.text }

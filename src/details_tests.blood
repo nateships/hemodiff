@@ -27,8 +27,8 @@ test "the details name the encoding and the line endings" {
     assert Pane.new("a", "a\r\nb\r\n").endings() == "CRLF"
     assert Pane.new("a", "a\r\nb\n").endings() == "LF and CRLF"
     assert Pane.new("a", "a").endings() == ""
-    assert Pane.new("a", "a").encoding() == "UTF-8"
-    assert Pane.new("a", "\u{FEFF}a").encoding() == "UTF-8 with BOM"
+    assert Pane.new("a", "a").encoding_label() == "UTF-8"
+    assert Pane.new("a", "\u{FEFF}a").encoding_label() == "UTF-8 with BOM"
 }
 
 test "a language from the menu changes the texts that had the same language" {

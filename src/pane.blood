@@ -37,6 +37,8 @@ pub struct Pane {
     /// The text on disk, as this program knows it. It is not the same as `saved` if a merge
     /// wrote conflict markers.
     pub disk: str = ""
+    /// The encoding of the file. A save writes it again.
+    pub encoding: Encoding = .Utf8
     /// True for a merge result until its first save.
     pub fresh: bool = false
     pub read_only: bool = false
@@ -62,6 +64,16 @@ pub fn Pane.new(name: str, move text: str) -> Pane {
     p.index()
     p
 }
+
+/// A pane with the text of a file.
+fn Pane.of(name: str, t: Decoded) -> Pane {
+    let p = Pane.new(name, t.text.clone())
+    p.encoding = t.encoding
+    p
+}
+
+/// The bytes of a text in the encoding of the file.
+fn Pane.file_bytes(p: Pane, text: str) -> Vec<u8> fails { BadUsage } { encode(text, p.encoding, p.name)? }
 
 priv fn document(move text: str) -> ui.doc.Document {
     ui.doc.Document.new(move text, ui.doc.HistoryLimit { edits: 100_000, bytes: 67_108_864 })
