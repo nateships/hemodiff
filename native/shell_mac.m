@@ -57,7 +57,7 @@ static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
 @end
 
 static HemoMenu *g_menu;
-static NSMenuItem *g_wrap, *g_space;
+static NSMenuItem *g_wrap, *g_space, *g_collapse;
 
 static NSArray<NSURL *> *dropped(id<NSDraggingInfo> info) {
     return [info.draggingPasteboard readObjectsForClasses:@[ NSURL.class ]
@@ -143,6 +143,7 @@ static void install_view_items(void) {
     add_item(view, @"Actual Size", HEMO_NORMAL, @"0", cmd);
     [view addItem:NSMenuItem.separatorItem];
     g_wrap = add_item(view, @"Wrap Lines", HEMO_WRAP, @"l", cmd | NSEventModifierFlagOption);
+    g_collapse = add_item(view, @"Collapse Unchanged Lines", HEMO_COLLAPSE, @"u", cmd | NSEventModifierFlagOption);
     g_space = add_item(view, @"Ignore White Space", HEMO_SPACE, @"i", cmd | NSEventModifierFlagOption);
     add_item(view, @"Compare by Meaning", HEMO_MEANING, @"e", cmd | NSEventModifierFlagOption);
     [view addItem:NSMenuItem.separatorItem];
@@ -230,9 +231,10 @@ bool hemodiff_shell_dark(void) {
     return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqualToString:@"Dark"];
 }
 
-void hemodiff_shell_state(bool wrap, bool space) {
+void hemodiff_shell_state(bool wrap, bool space, bool collapse) {
     g_wrap.state = wrap ? NSControlStateValueOn : NSControlStateValueOff;
     g_space.state = space ? NSControlStateValueOn : NSControlStateValueOff;
+    g_collapse.state = collapse ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 static void add_font(NSMenu *menu, NSString *title, NSString *family, NSString *used) {

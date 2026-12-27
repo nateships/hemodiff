@@ -231,6 +231,7 @@ priv fn pane(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
     let first = std.num.max<f64>(a.top(p) / g.cell_h.to_f64(), 0.0).to_u64()
     let rows = a.panes[p].rows_in(first, first + (g.h / g.cell_h).to_u64() + 2)
     v.stack("pane${p}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+        fold_backs(a, g, p, mut v)
         if p > 0 { backs(a, g, p - 1, .Right, mut v) }
         if p < a.links.len() { backs(a, g, p, .Left, mut v) }
         v.row("columns", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -240,6 +241,10 @@ priv fn pane(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
                 for r in rows {
                     // Only the first row of a line has the number.
                     if r.from > 0 { continue }
+                    if r.fold is .Some(i) {
+                        v.paint_text("⋯", ui.PaintText { at: ui.Rect.new(0.0, a.row_y(p, r.row), number_w - 12.0, g.cell_h), font: ui.Font.aligned(a.theme.size, ui.FACE_REGULAR, .Right), color: if a.over == .Some(i) { a.theme.text() } else { a.theme.ash() } })
+                        continue
+                    }
                     v.paint_text(if a.hex { place_text(a.panes[p].places[r.line], digits) } else { "${r.line + 1}" }, ui.PaintText {
                         at: ui.Rect.new(0.0, a.row_y(p, r.row), number_w - 12.0, g.cell_h)
                         font: ui.Font.aligned(a.theme.size * 0.85, a.theme.face, .Right)
@@ -295,6 +300,7 @@ priv fn text_of(a: App, g: Geo, p: u64, rows: Vec<RowPart>, mut v: ui.View<Msg>)
     let colors: Vec<syntax.Span> = []
     for i in 0..rows.len() {
         let r = rows[i]
+        if r.fold is .Some(fold) { fold_words(a, g, p, fold, a.row_y(p, r.row), width, mut v); continue }
         if a.theme.colors && (i == 0 || rows[i - 1].line != r.line) { colors = a.panes[p].colors_of(r.line) }
         // The columns before this row are to the left of the pane.
         let x = 0.0 - a.scroll_x - r.col.to_f32() * g.cell_w
@@ -325,6 +331,7 @@ priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, rows: Vec<RowPart>, fil
     let end = rows[rows.len() - 1]
     if r.end < a.panes[p].starts[rows[0].line] || r.start > a.panes[p].starts[end.line] + end.to { return }
     for row in rows {
+        if row.fold is .Some(_) { continue }
         let start = a.panes[p].starts[row.line]
         if r.end < start + row.from || r.start > start + row.to { continue }
         let text = a.panes[p].line_text(row.line)
@@ -377,6 +384,7 @@ priv fn text_part(t: Theme, line: str, r: RowPart, colors: Vec<syntax.Span>, tab
 priv fn gutter(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("gutter${link}", ui.Box { style: clip, w: .Fixed { pt: g.gutter_w() }, h: .Fill }) { mut v =>
+        fold_joins(a, g, link, mut v)
         for i in 0..a.links[link].chunks.len() {
             let c = a.links[link].chunks[i]
             let l0 = a.line_y(link, c.a0)
@@ -474,9 +482,9 @@ priv fn map_strip(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
     }
     if p == a.active {
         let shown_at: f32 = -2.0
-        let scale = g.h.to_f64() / a.rows_in(p)
+        let scale = g.h.to_f64() / a.panes[p].strip_len()
         for m in a.find.spans {
-            let y = (a.panes[p].row_of(a.panes[p].line_of(m.start)).to_f64() * scale).to_f32()
+            let y = (a.panes[p].strip_line(a.panes[p].line_of(m.start)) * scale).to_f32()
             // Matches that are near make one mark.
             if y - shown_at < 2.0 { continue }
             shown_at = y
@@ -519,6 +527,7 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let chips: Vec<Chip> = []
     if a.has_meaning() { chips.push(Chip { label: if a.has_bytes() { "Hex" } else if a.has_table() { "Table" } else { "By meaning" }, width: if a.has_bytes() { 46.0 } else if a.has_table() { 56.0 } else { 88.0 }, on: a.meaning, msg: .Meaning }) }
     if !a.merges() && !a.meaning && !a.hex { chips.push(space_chip(!(a.compare.space is .Exact))) }
+    if a.can_collapse() { chips.push(Chip { label: "Collapse", width: 72.0, on: a.collapse, msg: .Set { what: .Collapse { on: !a.collapse } } }) }
     if !a.table && !a.hex { chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } }) }
     chips.push(Chip { label: "Find", width: 50.0, on: a.find.open, msg: if a.find.open { .Find { what: .Close } } else { .Find { what: .Open } } })
     foot(a.theme, g, Foot { note: text, count: counter(a), keys, step: "change", chips }, mut v)
@@ -547,6 +556,10 @@ fn foot(t: Theme, g: Geo, move f: Foot, mut v: ui.View<Msg>) {
     let note = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let middle = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
+    let chips_w: f32 = 24.0
+    for c in f.chips { chips_w += c.width + 4.0 }
+    // The steps are in the middle if the options leave space for that.
+    let options_w: ui.Sizing = if chips_w > (g.w - 218.0) / 2.0 { .Fixed { pt: chips_w } } else { .Fill }
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
         // A narrow window has no space for the keys.
         if f.note == "" { v.text_box("keys", if g.w < 1100.0 { "" } else { f.keys }, .Fill, .Hug, keys) }
@@ -556,7 +569,7 @@ fn foot(t: Theme, g: Geo, move f: Foot, mut v: ui.View<Msg>) {
             v.text_box("count", f.count, .Fixed { pt: 120.0 }, .Hug, middle)
             step_button(t, "next", "Next ${f.step}", .Next, .Step { n: 1 }, mut v)
         }
-        v.row("options", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 4.0 }) { mut v =>
+        v.row("options", ui.Box { w: options_w, h: .Fill, align: .Center, justify: .End, gap: 4.0 }) { mut v =>
             for c in move f.chips {
                 if g.w < 700.0 { break }
                 let chip = v.style(ui.Style {

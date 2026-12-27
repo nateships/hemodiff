@@ -12,7 +12,11 @@ pub struct Pane {
     /// The number of columns of a row. A longer line continues on the next row. If this is 0, each
     /// line is one row.
     pub wrap: u64 = 0
-    /// The first row of each line, and the number of all rows. It is empty if `wrap` is 0.
+    /// The lines that are not visible, in order. Each fold is one row.
+    pub folds: Vec<Fold> = []
+    /// The bytes that stay out of the folds. They move with the edits.
+    pub opens: Vec<ui.doc.ByteSpan> = []
+    /// The first row of each line, and the number of all rows. It is empty if each line is one row.
     rows: Vec<u64> = []
     /// The state of the syntax lexer at the start of each line. It is empty without a language.
     lexers: Vec<syntax.Lexer> = []
@@ -66,6 +70,8 @@ priv fn document(move text: str) -> ui.doc.Document {
 /// Replace the whole text with a new version from disk. This clears the undo history.
 fn Pane.reload(mut p: Pane, move text: str) {
     let line = p.line_of(p.sel.caret)
+    let open: Vec<(u64, u64)> = []
+    for s in p.opens { open.push(p.lines_of(s)) }
     p.saved = text.clone()
     p.disk = text.clone()
     p.doc = document(move text)
@@ -76,6 +82,8 @@ fn Pane.reload(mut p: Pane, move text: str) {
     p.typing = false
     p.goal = .None
     p.index()
+    p.opens.clear()
+    for (from, to) in open { p.open(from, to) }
     p.detect()
     let at = p.starts[std.num.min(line, p.starts.len() - 1)]
     p.sel = ui.doc.Selection { anchor: at, caret: at }
@@ -91,6 +99,8 @@ fn Pane.index(mut p: Pane) {
         p.starts.push(i + 1)
         if i > 0 && text.byte(i - 1) == '\r' { p.crlf += 1 }
     }
+    // The folds are for the old lines. `App.layout` finds the new folds.
+    p.folds.clear()
     p.fold()
     p.read_colors()
 }
@@ -98,11 +108,15 @@ fn Pane.index(mut p: Pane) {
 /// Count the rows of each line.
 fn Pane.fold(mut p: Pane) {
     p.rows.clear()
-    if p.wrap == 0 { return }
+    if p.wrap == 0 && p.folds.is_empty() { return }
     let row: u64 = 0
+    let fold: u64 = 0
     for line in 0..p.starts.len() {
+        while fold < p.folds.len() && p.folds[fold].to <= line { fold += 1 }
         p.rows.push(row)
-        row += p.breaks(line).len()
+        // The first line of a fold has its row, and the other lines have no row.
+        if fold < p.folds.len() && p.folds[fold].from <= line { row += if p.folds[fold].from == line { 1 } else { 0 } }
+        else { row += p.breaks(line).len() }
     }
     p.rows.push(row)
 }
@@ -154,9 +168,10 @@ fn Pane.spot(p: Pane, row: u64) -> (u64, u64) {
     (lo, last - p.rows[lo])
 }
 
-/// One row on the screen: the bytes `from..to` of a line. `col` is the column of `from`.
+/// One row on the screen: the bytes `from..to` of a line. `col` is the column of `from`. The row of
+/// a fold has no bytes.
 @derive(Copy)
-pub struct RowPart { pub line: u64, pub row: u64, pub from: u64, pub to: u64, pub col: u64 }
+pub struct RowPart { pub line: u64, pub row: u64, pub from: u64, pub to: u64, pub col: u64, pub fold: Option<u64> = .None }
 
 /// The rows `first..last`, or fewer at the end of the text.
 fn Pane.rows_in(p: Pane, first: u64, last: u64) -> Vec<RowPart> {
@@ -164,6 +179,11 @@ fn Pane.rows_in(p: Pane, first: u64, last: u64) -> Vec<RowPart> {
     let end = std.num.min(last, p.row_of(p.starts.len()))
     let line = p.spot(first).0
     while line < p.starts.len() && p.row_of(line) < end {
+        if p.fold_at(line) is .Some(fold) {
+            out.push(RowPart { line, row: p.row_of(line), from: 0, to: 0, col: 0, fold: .Some(fold) })
+            line = p.folds[fold].to
+            continue
+        }
         let text = p.line_text(line)
         let breaks = p.breaks(line)
         for i in 0..breaks.len() {
@@ -188,9 +208,11 @@ fn Pane.caret_spot(p: Pane) -> (u64, u64) {
     (p.row_of(line) + part, column_of(text, at, p.tab) - column_of(text, from, p.tab))
 }
 
-/// The byte nearest to a column of a row.
+/// The byte nearest to a column of a row. The row of a fold gives the end of the line before it, or
+/// the start of the line after it if there is none.
 fn Pane.byte_at(p: Pane, row: u64, col: f64) -> u64 {
     let (line, part) = p.spot(row)
+    if p.fold_at(line) is .Some(i) { return if line > 0 { p.text_end(line - 1) } else { p.line_start(p.folds[i].to) } }
     let text = p.line_text(line)
     let breaks = p.breaks(line)
     let from = breaks[part]
@@ -334,8 +356,13 @@ priv fn Pane.splice(mut p: Pane, start: u64, end: u64, text: str, join: bool) ->
     p.undo_marks.push(p.marks.clone())
     p.redo_marks.clear()
     for i in 0..p.marks.len() { p.marks[i] = moved(p.marks[i], start, end, text.len) }
+    p.move_opens(start, end, text.len)
     p.place(d.at + d.inserted_len, false)
     true
+}
+
+priv fn Pane.move_opens(mut p: Pane, start: u64, end: u64, n: u64) {
+    for i in 0..p.opens.len() { p.opens[i] = moved(p.opens[i], start, end, n) }
 }
 
 /// The new range of a mark after `n` bytes replace the bytes `start..end`. An insertion at the
@@ -428,6 +455,8 @@ priv fn Pane.target(p: Pane, how: Move) -> u64 {
 priv fn Pane.vertical(p: Pane, n: i64) -> u64 {
     let (row, col) = p.caret_spot()
     let to = row.to_i64() + n
+    // Pass over a fold.
+    if to > 0 && p.fold_at(p.spot(to.to_u64()).0) is .Some(_) && to + 1 < p.row_of(p.starts.len()).to_i64() { to += if n > 0 { 1 } else { -1 } }
     if to < 0 { return 0 }
     if to >= p.row_of(p.starts.len()).to_i64() { return p.doc.len() }
     p.byte_at(to.to_u64(), (p.goal ?? col).to_f64())
@@ -457,6 +486,7 @@ fn Pane.undo(mut p: Pane) -> bool {
         p.undo_tags.truncate(p.undo_tags.len() - 1)
         let .Some(d) = p.doc.apply(p.doc.rev(), .Undo) else { break }
         p.redo_tags.push(tag)
+        p.move_opens(d.at, d.at + d.deleted_len, d.inserted_len)
         swap_marks(mut p.marks, mut p.undo_marks, mut p.redo_marks)
         p.place(d.at + d.inserted_len, false)
         changed = true
@@ -473,6 +503,7 @@ fn Pane.redo(mut p: Pane) -> bool {
         p.redo_tags.truncate(p.redo_tags.len() - 1)
         let .Some(d) = p.doc.apply(p.doc.rev(), .Redo) else { break }
         p.undo_tags.push(tag)
+        p.move_opens(d.at, d.at + d.deleted_len, d.inserted_len)
         swap_marks(mut p.marks, mut p.redo_marks, mut p.undo_marks)
         p.place(d.at + d.inserted_len, false)
         changed = true
