@@ -1,0 +1,159 @@
+namespace hemodiff
+
+priv const OLD: str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n"
+// Lines 2 and 6 are conflicts. Only the left version changes line 4.
+priv const MINE: str = "one\nL2\nthree\nL4\nfive\nL6\nseven\n"
+priv const THEIRS: str = "one\nR2\nthree\nfour\nfive\nR6\nseven\n"
+priv const RESULT: str = "one\ntwo\nthree\nL4\nfive\nsix\nseven\n"
+
+priv fn merging(base: str, left: str, right: str) -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    std.sys.Fs.write("/base", std.bytes.of_str(base))?
+    std.sys.Fs.write("/mine", std.bytes.of_str(left))?
+    std.sys.Fs.write("/theirs", std.bytes.of_str(right))?
+    load(Options { left: "/mine", base: "/base", right: "/theirs", output: "/out" })?
+}
+
+priv fn send(mut a: App, move msg: Msg) {
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, move msg, mut cmds)
+}
+
+priv fn keys(mut a: App, key: ui.KeyIn, mods: ui.Mods) { send(mut a, .Key { g: a.geo, key, mods }) }
+
+priv const CHORD: ui.Mods = ui.Mods { cmd: true, opt: true }
+priv const ADD: ui.Mods = ui.Mods { cmd: true, opt: true, shift: true }
+
+test "a merge window starts at the first conflict and steps through the conflicts" {
+    provide { std.sys.MemFs } {
+        assert merging("one\n", "L\n", "R\n")?.current == .Some(0)
+        let a = merging(OLD, MINE, THEIRS)?
+        assert a.panes[1].doc.text() == RESULT
+        assert a.bands.len() == 3
+        assert a.conflicts_left() == 2
+        assert a.current == .Some(0)
+        keys(mut a, .Down, CHORD)
+        assert a.current == .Some(2)
+        keys(mut a, .Up, ADD)
+        assert a.current == .Some(1)
+        assert !a.band_open(1)
+    }
+}
+
+test "the user resolves conflicts with the left text, the right text or both" {
+    provide { std.sys.MemFs } {
+        let a = merging(OLD, MINE, THEIRS)?
+        keys(mut a, .Right, CHORD)
+        assert a.panes[1].doc.text() == "one\nL2\nthree\nL4\nfive\nsix\nseven\n"
+        assert a.conflicts_left() == 1
+        keys(mut a, .Left, ADD)
+        assert a.panes[1].doc.text() == "one\nL2\nR2\nthree\nL4\nfive\nsix\nseven\n"
+        keys(mut a, .Down, CHORD)
+        keys(mut a, .Left, CHORD)
+        assert a.panes[1].doc.text() == "one\nL2\nR2\nthree\nL4\nfive\nR6\nseven\n"
+        assert a.conflicts_left() == 0
+        assert a.panes[0].doc.text() == MINE && a.panes[2].doc.text() == THEIRS
+    }
+}
+
+test "undo opens a conflict again, and redo resolves it" {
+    provide { std.sys.MemFs } {
+        let a = merging(OLD, MINE, THEIRS)?
+        // An edit above the conflicts moves their marks.
+        a.panes[1].place(0, false)
+        send(mut a, .Text { g: a.geo, text: "zero\n" })
+        assert a.conflicts_left() == 2
+        a.step(1)
+        keys(mut a, .Right, CHORD)
+        assert a.conflicts_left() == 1
+        keys(mut a, .Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert a.conflicts_left() == 2
+        assert a.panes[1].doc.text() == "zero\n${RESULT}"
+        keys(mut a, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+        assert a.conflicts_left() == 1
+    }
+}
+
+test "a save writes markers for each open conflict, and the exit status shows them" {
+    provide { std.sys.MemFs } {
+        let a = merging(OLD, MINE, THEIRS)?
+        assert a.status == DIFFERENT
+        keys(mut a, .Right, CHORD)
+        a.save()
+        assert a.status == DIFFERENT
+        assert std.sys.Fs.read_text("/out")? == "one\nL2\nthree\nL4\nfive\n<<<<<<< /mine\nL6\n=======\nR6\n>>>>>>> /theirs\nseven\n"
+        // The user accepts the text that is there. The text does not change, but the file does.
+        a.step(1)
+        keys(mut a, .Enter, CHORD)
+        assert a.conflicts_left() == 0
+        assert a.panes[1].modified()
+        a.save()
+        assert a.note == "Saved."
+        assert a.status == SAME
+        assert std.sys.Fs.read_text("/out")? == "one\nL2\nthree\nL4\nfive\nsix\nseven\n"
+    }
+}
+
+test "a merge with no conflict still needs a save" {
+    provide { std.sys.MemFs } {
+        let a = merging(OLD, MINE, OLD)?
+        assert a.conflicts_left() == 0
+        assert a.status == DIFFERENT
+        assert a.panes[1].modified()
+        a.save()
+        assert a.status == SAME
+        assert std.sys.Fs.read_text("/out")? == MINE
+    }
+}
+
+test "two new files with different text are one conflict" {
+    provide { std.sys.MemFs } {
+        let a = merging("", "L\n", "R\n")?
+        assert a.panes[1].doc.text() == ""
+        assert a.conflicts_left() == 1
+        let (_, y) = a.badge_at(Badge { chunk: 0, from: .Left })
+        assert y > BUTTON_H / 2.0
+        keys(mut a, .Left, CHORD)
+        assert a.panes[1].doc.text() == "R\n"
+        assert a.conflicts_left() == 0
+        keys(mut a, .Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert a.conflicts_left() == 1
+    }
+}
+
+test "each change of a merge has one button, and the button copies into the result" {
+    provide { std.sys.MemFs } {
+        let a = merging(OLD, MINE, THEIRS)?
+        assert a.offers(0, .Left) && a.offers(1, .Right)
+        assert !a.offers(0, .Right) && !a.offers(1, .Left)
+        let (x, y) = a.badge_at(Badge { link: 1, chunk: 0, from: .Right })
+        send(mut a, .Down { g: a.geo, x: a.geo.pane_x(1) + a.geo.pane_w() + x, y, clicks: 1, mods: ui.Mods {} })
+        assert a.panes[1].doc.text().starts_with("one\nR2\n")
+    }
+}
+
+test "the three texts of a merge start together and end together" {
+    provide { std.sys.MemFs } {
+        let long = ""
+        for i in 0..200 { long = "${long}line ${i}\n" }
+        let a = merging(long, "${long}more\nmore\n", "first\n${long}")?
+        a.row = 0.0
+        for p in 0u64..3 { assert a.top(p) == 0.0 }
+        a.scroll_by(1000000.0)
+        for p in 0u64..3 {
+            let end = a.line_y(p, a.panes[p].lines())
+            assert end > a.geo.h - 1.0 && end < a.geo.h + 1.0
+        }
+    }
+}
+
+test "a close with an open conflict needs a second request" {
+    provide { std.sys.MemFs } {
+        let a = merging(OLD, MINE, THEIRS)?
+        a.save()
+        send(mut a, .Close)
+        assert a.asks.is_empty()
+        assert a.note == "2 conflicts are still open. Close again to stop the merge."
+        send(mut a, .Close)
+        assert a.asks.len() == 1
+    }
+}

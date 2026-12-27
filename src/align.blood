@@ -1,7 +1,7 @@
 /// The changed ranges of two texts, and the scroll position that keeps the texts together.
 ///
-/// The two panes share one scroll position in "rows". An equal line is one row. A change is as
-/// many rows as its longer side, so the shorter side moves more slowly through the change.
+/// All the panes share one scroll position in "rows". An equal line is one row. A change is as
+/// many rows as its longest side, so a shorter side moves more slowly through the change.
 namespace hemodiff
 
 @derive(Copy, Eq, Show)
@@ -18,7 +18,6 @@ pub struct Chunk { pub a0: u64, pub a1: u64, pub b0: u64, pub b1: u64 }
 fn Chunk.start(c: Chunk, s: Side) -> u64 { match s { .Left => c.a0, .Right => c.b0 } }
 fn Chunk.end(c: Chunk, s: Side) -> u64 { match s { .Left => c.a1, .Right => c.b1 } }
 fn Chunk.len(c: Chunk, s: Side) -> u64 { c.end(s) - c.start(s) }
-fn Chunk.rows(c: Chunk) -> u64 { std.num.max(c.len(.Left), c.len(.Right)) }
 
 /// True if both sides have lines. A change with one empty side is an insertion.
 fn Chunk.replaces(c: Chunk) -> bool { c.a1 > c.a0 && c.b1 > c.b0 }
@@ -35,46 +34,130 @@ fn chunks_of(a: str, b: str, o: diff.Options) -> Vec<Chunk> {
     out
 }
 
-/// The number of rows for the whole comparison. `lines` is the line count of the left text.
-fn rows_of(chunks: Vec<Chunk>, lines: u64) -> f64 {
-    let n = lines
-    for c in chunks { n += c.rows() - c.len(.Left) }
-    n.to_f64()
+/// A change across all the panes: the lines `from[p]..to[p]` of pane `p`. `row` is its first
+/// scroll row. With two panes, the third range is empty.
+@derive(Copy, Eq, Show)
+pub struct Band { pub from: [u64; 3], pub to: [u64; 3], pub row: u64 }
+
+fn Band.len(b: Band, p: u64) -> u64 { b.to[p] - b.from[p] }
+fn Band.rows(b: Band) -> u64 { std.num.max(std.num.max(b.len(0), b.len(1)), b.len(2)) }
+
+/// The bands of two texts.
+fn bands_of(chunks: Vec<Chunk>) -> Vec<Band> {
+    let out: Vec<Band> = []
+    for c in chunks { add_band(mut out, [c.a0, c.b0, 0], [c.a1, c.b1, 0]) }
+    out
 }
 
-/// The line on one side at a scroll row. The result has a fraction, so scrolling is smooth.
-fn line_at(chunks: Vec<Chunk>, side: Side, row: f64) -> f64 {
+/// The bands of three texts. `left` compares panes 0 and 1, and `right` compares panes 1 and 2.
+/// Changes that touch in the middle pane are one band.
+fn bands_of_three(left: Vec<Chunk>, right: Vec<Chunk>) -> Vec<Band> {
+    let out: Vec<Band> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    // The last line of each pane before the next change.
+    let at: [u64; 3] = [0, 0, 0]
+    while i < left.len() || j < right.len() {
+        let first = std.num.min(if i < left.len() { left[i].b0 } else { std.u64.MAX }, if j < right.len() { right[j].a0 } else { std.u64.MAX })
+        let same = first - at[1]
+        let from: [u64; 3] = [at[0] + same, first, at[2] + same]
+        at = from
+        let grows = true
+        while grows {
+            grows = false
+            if i < left.len() && left[i].b0 <= at[1] {
+                // The lines between the two chunks are equal in panes 0 and 1.
+                at[0] = left[i].a1
+                if left[i].b1 > at[1] { at[2] += left[i].b1 - at[1]; at[1] = left[i].b1 }
+                else { at[0] += at[1] - left[i].b1 }
+                i += 1
+                grows = true
+            }
+            if j < right.len() && right[j].a0 <= at[1] {
+                at[2] = right[j].b1
+                if right[j].a1 > at[1] { at[0] += right[j].a1 - at[1]; at[1] = right[j].a1 }
+                else { at[2] += at[1] - right[j].a1 }
+                j += 1
+                grows = true
+            }
+        }
+        add_band(mut out, from, at)
+    }
+    out
+}
+
+priv fn add_band(mut out: Vec<Band>, from: [u64; 3], to: [u64; 3]) {
+    let row = from[0]
+    if out.len() > 0 {
+        let last = out[out.len() - 1]
+        row = last.row + last.rows() + from[0] - last.to[0]
+    }
+    out.push(Band { from, to, row })
+}
+
+/// The number of rows for the whole window. `lines` is the line count of pane 0.
+fn rows_of(bands: Vec<Band>, lines: u64) -> f64 {
+    if bands.is_empty() { return lines.to_f64() }
+    let last = bands[bands.len() - 1]
+    (last.row + last.rows() + lines - last.to[0]).to_f64()
+}
+
+/// The line of one pane at a scroll row. The result has a fraction, so scrolling is smooth.
+fn line_at(bands: Vec<Band>, p: u64, row: f64) -> f64 {
     let at: f64 = 0.0
     let line: u64 = 0
-    for c in chunks {
-        let same = (c.start(side) - line).to_f64()
-        if row <= at + same { return line.to_f64() + row - at }
-        at += same
-        let rows = c.rows().to_f64()
-        if row <= at + rows {
-            return c.start(side).to_f64() + (row - at) * c.len(side).to_f64() / rows
-        }
-        at += rows
-        line = c.end(side)
+    for b in bands {
+        let start = b.row.to_f64()
+        if row <= start { break }
+        let rows = b.rows().to_f64()
+        if row <= start + rows { return b.from[p].to_f64() + (row - start) * b.len(p).to_f64() / rows }
+        at = start + rows
+        line = b.to[p]
     }
     line.to_f64() + row - at
 }
 
-/// The first scroll row that shows a line of one side.
-fn row_at(chunks: Vec<Chunk>, side: Side, target: f64) -> f64 {
+/// The first scroll row that shows a line of one pane.
+fn row_at(bands: Vec<Band>, p: u64, target: f64) -> f64 {
     let at: f64 = 0.0
     let line: u64 = 0
-    for c in chunks {
-        let same = (c.start(side) - line).to_f64()
-        if target <= line.to_f64() + same { return at + target - line.to_f64() }
-        at += same
-        if target < c.end(side).to_f64() {
-            return at + (target - c.start(side).to_f64()) * c.rows().to_f64() / c.len(side).to_f64()
+    for b in bands {
+        let start = b.row.to_f64()
+        if target <= b.from[p].to_f64() { break }
+        if target < b.to[p].to_f64() {
+            return start + (target - b.from[p].to_f64()) * b.rows().to_f64() / b.len(p).to_f64()
         }
-        at += c.rows().to_f64()
-        line = c.end(side)
+        at = start + b.rows().to_f64()
+        line = b.to[p]
     }
     at + target - line.to_f64()
+}
+
+/// Make one chunk of all the changes in the lines `m0..m1` of one side. The merge window uses
+/// this for a conflict, so that one step copies the full conflict.
+fn join_chunks(mut chunks: Vec<Chunk>, side: Side, m0: u64, m1: u64) {
+    let out: Vec<Chunk> = []
+    let joined: Option<Chunk> = .None
+    for c in chunks {
+        if c.end(side) < m0 || c.start(side) > m1 {
+            if c.start(side) > m1 && joined is .Some(j) { out.push(reach(j, side, m0, m1)); joined = .None }
+            out.push(c)
+            continue
+        }
+        joined = match joined {
+            .Some(j) => .Some(Chunk { a0: j.a0, a1: c.a1, b0: j.b0, b1: c.b1 })
+            .None => .Some(c)
+        }
+    }
+    if joined is .Some(j) { out.push(reach(j, side, m0, m1)) }
+    chunks = move out
+}
+
+/// Add equal lines at the two ends of a chunk until it has the lines `m0..m1` of one side.
+priv fn reach(c: Chunk, side: Side, m0: u64, m1: u64) -> Chunk {
+    let before = c.start(side) - std.num.min(c.start(side), m0)
+    let after = std.num.max(c.end(side), m1) - c.end(side)
+    Chunk { a0: c.a0 - before, a1: c.a1 + after, b0: c.b0 - before, b1: c.b1 + after }
 }
 
 /// The changed words of a replacement, as byte ranges in each text.

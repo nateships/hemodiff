@@ -2,19 +2,39 @@
 namespace hemodiff
 
 priv const WIDTH: f32 = 1280.0
+priv const MERGE_WIDTH: f32 = 1560.0
 priv const HEIGHT: f32 = 820.0
 
-/// Read the two texts. An unreadable file or a file that is not UTF-8 text is an error here,
+priv fn width_of(a: App) -> f32 { if a.merges() { MERGE_WIDTH } else { WIDTH } }
+
+/// Read the texts. An unreadable file or a file that is not UTF-8 text is an error here,
 /// before a window opens.
 fn load(o: Options) -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
-    let left = load_pane(o.left, if o.labels.len() > 0 { o.labels[0] } else { o.left })?
-    let right = load_pane(o.right, if o.labels.len() > 1 { o.labels[1] } else { o.right })?
-    App.new(move left, move right, o.compare)
+    let left = load_pane(o.left, o.label(0, o.left))?
+    let right = load_pane(o.right, o.label(if o.base == "" { 1 } else { 2 }, o.right))?
+    if o.base == "" { return App.new(move left, move right, o.compare) }
+    let base = read(o.base)?
+    let m = try { merge_texts(base, left.saved, right.saved)? } catch {
+        std.Malformed { .. } => fail BadUsage { message: "the merge of ${o.left} and ${o.right} is not UTF-8 text" }
+    }
+    let result = Pane.new(if o.output == "" { "result" } else { o.output }, m.text.clone())
+    result.path = o.output.clone()
+    result.marks = m.spans.clone()
+    result.disk = read_output(o.output)?
+    App.merge(move left, move result, move right, m.conflicts.clone())
+}
+
+/// The text that a save will replace. The file can be new.
+priv fn read_output(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    try { read(path)? } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { "" } else { fail std.sys.IoError { kind, path: path.clone() } }
+        _ => ?
+    }
 }
 
 priv fn load_pane(path: str, name: str) -> Pane needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     let kind = std.sys.Fs.stat(path)?.kind
-    if kind is .Dir { fail BadUsage { message: "--open compares files, and ${path} is a directory" } }
+    if kind is .Dir { fail BadUsage { message: "--open needs files, and ${path} is a directory" } }
     let p = Pane.new(name, read(path)?)
     p.path = path.clone()
     // A pipe or /dev/null has no place to save to.
@@ -33,14 +53,15 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Bad
 /// Show the window until the user closes it.
 fn show(move start: App) -> u8 needs { std.sys.Fs, ui.WindowHost } {
     let a = move start
-    let title = "${a.panes[0].name} ⇄ ${a.panes[1].name}"
+    let title = if a.merges() { "Merge ${a.panes[1].name}" } else { "${a.panes[0].name} ⇄ ${a.panes[1].name}" }
+    let width = width_of(a)
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let ready = false
     while r.next(mut a,
         { _, mut sh =>
             sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec {
-                kind: .Standard { initial_size: ui.app.Size.new(WIDTH, HEIGHT), min: .Some(ui.app.Size.new(720.0, 320.0)), close: .Ask }
+                kind: .Standard { initial_size: ui.app.Size.new(width, HEIGHT), min: .Some(ui.app.Size.new(720.0, 320.0)), close: .Ask }
             })
             sh.on_close(.Close)
             sh.every("poll", std.time.millis(1000), .Tick)
@@ -69,7 +90,26 @@ fn show(move start: App) -> u8 needs { std.sys.Fs, ui.WindowHost } {
             }
         }
     }
-    if ready { SAME } else { TROUBLE }
+    if ready { a.status } else { TROUBLE }
+}
+
+/// The text that a save writes. An open conflict gets conflict markers, so the file never looks
+/// complete before each conflict is resolved.
+fn App.file_text(a: App, p: u64) -> str {
+    let text = a.panes[p].doc.text()
+    let out = ""
+    let at: u64 = 0
+    for i in 0..a.conflicts.len() {
+        if p != 1 || !a.is_open(i) { continue }
+        let m = a.panes[1].marks[i]
+        let c = a.conflicts[i].clone()
+        let block = diff.conflict_block(std.bytes.of_str(c.base), std.bytes.of_str(c.left), std.bytes.of_str(c.right), diff.Merge3Options {
+            style: .Merge, ours_label: a.panes[0].name.clone(), theirs_label: a.panes[2].name.clone()
+        })
+        out = "${out}${text[at..m.start]}${block.bytes.into_str_lossy()}"
+        at = m.end
+    }
+    "${out}${text[at..text.len]}"
 }
 
 /// Save each modified text. A file that changed on disk needs a second save, so this program
@@ -77,18 +117,21 @@ fn show(move start: App) -> u8 needs { std.sys.Fs, ui.WindowHost } {
 fn App.save(mut a: App) needs { std.sys.Fs } {
     let saved: u64 = 0
     a.note = ""
-    for i in 0u64..2 {
+    for i in 0..a.panes.len() {
         if !a.panes[i].modified() { continue }
         let path = a.panes[i].path.clone()
         try {
-            let disk = read(path)?
-            if disk != a.panes[i].saved {
-                a.panes[i].saved = move disk
+            let disk = if a.merges() { read_output(path)? } else { read(path)? }
+            if disk != a.panes[i].disk {
+                a.panes[i].disk = move disk
                 a.note = "${a.panes[i].name} changed on disk. Save again to replace it."
                 return
             }
-            std.sys.Fs.write(path, std.bytes.of_str(a.panes[i].doc.text()))?
+            let text = a.file_text(i)
+            std.sys.Fs.write(path, std.bytes.of_str(text))?
+            a.panes[i].disk = move text
             a.panes[i].saved = a.panes[i].doc.to_str()
+            a.panes[i].fresh = false
             saved += 1
         } catch {
             std.sys.IoError { kind, .. } => { a.note = "${a.panes[i].name}: ${kind.message()}"; return }
@@ -97,18 +140,24 @@ fn App.save(mut a: App) needs { std.sys.Fs } {
     }
     a.leaving = false
     a.note = if saved == 0 { "Nothing to save." } else { "Saved." }
+    if !a.merges() || saved == 0 { return }
+    let left = a.conflicts_left()
+    a.status = if left == 0 { SAME } else { DIFFERENT }
+    if left > 0 { a.note = "Saved. The file has conflict markers, because ${open_conflicts(left)} open." }
 }
 
-/// Load a file again when another program changes it. A text with unsaved edits stays.
+/// Load a file again when another program changes it. A text with unsaved edits stays. A merge
+/// keeps the texts that it started with.
 fn App.poll(mut a: App) -> bool needs { std.sys.Fs } {
+    if a.merges() { return false }
     let changed = false
-    for i in 0u64..2 {
+    for i in 0..a.panes.len() {
         if a.panes[i].read_only || a.panes[i].modified() { continue }
         let text = try { read(a.panes[i].path)? } catch {
             // The file is gone or is not text now. Keep the last text that was good.
             std.sys.IoError { .. } | BadUsage { .. } => continue
         }
-        if text == a.panes[i].saved { continue }
+        if text == a.panes[i].disk { continue }
         a.panes[i].reload(move text)
         a.note = "${a.panes[i].name} changed on disk, and the window shows the new text."
         changed = true
@@ -133,9 +182,9 @@ fn open_and_return(args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoE
 
 /// Draw one frame to a file, without a window on the screen.
 fn screenshot(a: App, path: str) -> bool needs { ui.WindowHost } {
-    let w = ui.Window.open(WIDTH, HEIGHT, "hemodiff", .Dark, .Headless { scale: .Retina2x })
+    let w = ui.Window.open(width_of(a), HEIGHT, "hemodiff", .Dark, .Headless { scale: .Retina2x })
     if !w.is_open() { return false }
-    let scene = ui.Scene.open<Msg>(256, WIDTH, HEIGHT)
+    let scene = ui.Scene.open<Msg>(256, width_of(a), HEIGHT)
     scene.prefer(.Instant)
     let kind = scene.step_host_with(a, mut w, draw)
     if !(kind is .Idle) { let _ = w.present_offscreen(mut scene, kind, false) }

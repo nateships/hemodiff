@@ -2,24 +2,31 @@ namespace hemodiff
 
 pub const VERSION: str = "0.0.0" // x-release-please-version
 
-pub const HELP: str = "Compare two files or two directories.
+pub const HELP: str = "Compare two files or two directories, or merge three files.
 
 Usage: hemodiff [options] LEFT RIGHT
+       hemodiff [options] LEFT BASE RIGHT
 
-hemodiff prints the differences and exits. It opens a window only when you
-use --open, so a script or an agent never waits for a person.
+hemodiff prints the differences and exits. With three files, it merges the
+changes from BASE to LEFT and from BASE to RIGHT, and prints the result.
+It opens a window only when you use --open, so a script or an agent never
+waits for a person.
 
 Output
   -U, --context N        show N lines of context (default 3)
       --stat             show the number of changed lines for each file
   -q, --brief            show only the names of the files that differ
-      --label NAME       use NAME in the header (first LEFT, then RIGHT)
+      --label NAME       use NAME for a file (use one time for each file, in order)
 
 Comparison
   -w, --ignore-all-space       ignore all white space
   -b, --ignore-space-change    ignore changes in the amount of white space
   -B, --ignore-blank-lines     ignore changes that only add or remove blank lines
   -i, --ignore-case            ignore case
+
+Merge
+  -o, --output FILE      write the result to FILE
+      --diff3            show the BASE text in each conflict
 
 Window
       --open             open the comparison in a window and return immediately
@@ -30,6 +37,7 @@ Other
   -V, --version          show the version
 
 Exit status: 0 no differences, 1 differences, 2 an error.
+For a merge: 0 no conflicts, 1 conflicts, 2 an error.
 A directory comparison skips .git, .hg, .svn and .DS_Store.
 "
 
@@ -37,7 +45,11 @@ pub struct BadUsage { pub message: str }
 
 pub struct Options {
     pub left: str = ""
+    /// The common ancestor of `left` and `right`. It is empty for a comparison.
+    pub base: str = ""
     pub right: str = ""
+    pub output: str = ""
+    pub diff3: bool = false
     pub context: u64 = 3
     pub stat: bool = false
     pub brief: bool = false
@@ -55,6 +67,8 @@ pub struct Options {
 pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
     let o = Options {}
     let paths: Vec<str> = []
+    // True if an option applies only to a comparison.
+    let compares = false
     let i: u64 = 0
     while i < args.len() {
         let arg = args[i].clone()
@@ -62,15 +76,17 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
         match arg {
             "-h" | "--help" => { o.help = true; return o }
             "-V" | "--version" => { o.version = true; return o }
-            "--stat" => o.stat = true
-            "-q" | "--brief" => o.brief = true
-            "-w" | "--ignore-all-space" => o.compare.space = .All
-            "-b" | "--ignore-space-change" => o.compare.space = .Change
-            "-B" | "--ignore-blank-lines" => o.compare.ignore_blank = true
-            "-i" | "--ignore-case" => o.compare.ignore_case = true
+            "--stat" => { o.stat = true; compares = true }
+            "-q" | "--brief" => { o.brief = true; compares = true }
+            "-w" | "--ignore-all-space" => { o.compare.space = .All; compares = true }
+            "-b" | "--ignore-space-change" => { o.compare.space = .Change; compares = true }
+            "-B" | "--ignore-blank-lines" => { o.compare.ignore_blank = true; compares = true }
+            "-i" | "--ignore-case" => { o.compare.ignore_case = true; compares = true }
             "--open" => o.open = true
             "--wait" => o.wait = true
-            "-U" | "--context" => o.context = count(arg, value(args, mut i, arg)?)?
+            "-U" | "--context" => { o.context = count(arg, value(args, mut i, arg)?)?; compares = true }
+            "-o" | "--output" => o.output = value(args, mut i, arg)?
+            "--diff3" => o.diff3 = true
             "--label" => o.labels.push(value(args, mut i, arg)?)
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
             "--" => {
@@ -79,6 +95,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             _ => {
                 if arg.starts_with("-U") {
                     o.context = count("-U", arg[2..arg.len].clone())?
+                    compares = true
                 } else if arg.starts_with("-") && arg.len > 1 {
                     fail BadUsage { message: "unknown option '${arg}'" }
                 } else {
@@ -87,14 +104,24 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             }
         }
     }
-    if paths.len() != 2 {
-        fail BadUsage { message: "give two paths to compare, not ${paths.len()}" }
+    if paths.len() != 2 && paths.len() != 3 {
+        fail BadUsage { message: "give two paths to compare or three to merge, not ${paths.len()}" }
     }
-    if o.labels.len() > 2 { fail BadUsage { message: "use --label two times at most" } }
+    let merge = paths.len() == 3
+    if o.labels.len() > paths.len() { fail BadUsage { message: "use --label one time for each path at most" } }
     if o.wait && !o.open { fail BadUsage { message: "--wait needs --open" } }
+    if !merge && (o.output != "" || o.diff3) { fail BadUsage { message: "--output and --diff3 are for a merge of three files" } }
+    if merge && o.open && o.output == "" { fail BadUsage { message: "a merge in a window needs --output FILE" } }
+    if merge && compares { fail BadUsage { message: "a merge has no comparison options" } }
     o.left = paths[0].clone()
-    o.right = paths[1].clone()
+    if merge { o.base = paths[1].clone() }
+    o.right = paths[paths.len() - 1].clone()
     o
+}
+
+/// The name to show for the path at `ix` on the command line.
+fn Options.label(o: Options, ix: u64, path: str) -> str {
+    if ix < o.labels.len() { o.labels[ix].clone() } else { path.clone() }
 }
 
 priv fn value(args: Vec<str>, mut i: u64, name: str) -> str fails { BadUsage } {
