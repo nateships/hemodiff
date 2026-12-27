@@ -17,6 +17,8 @@ cp build/hemodiff "$app/Contents/MacOS/hemodiff"
 cp brand/app/hemodiff.icns "$app/Contents/Resources/hemodiff.icns"
 cp scripts/command.sh "$app/Contents/Resources/hemodiff"
 chmod +x "$app/Contents/Resources/hemodiff"
+# Finder does not show an app in Open With if the app accepts a file only as
+# public.data, so the document types also have the more exact types.
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,7 +42,15 @@ cat > "$app/Contents/Info.plist" <<PLIST
       <key>CFBundleTypeRole</key><string>Editor</string>
       <key>LSHandlerRank</key><string>Alternate</string>
       <key>LSItemContentTypes</key>
-      <array><string>public.data</string><string>public.folder</string></array>
+      <array>
+        <string>public.folder</string>
+        <string>public.data</string>
+        <string>public.content</string>
+        <string>public.text</string>
+        <string>public.image</string>
+        <string>public.archive</string>
+        <string>com.adobe.pdf</string>
+      </array>
     </dict>
   </array>
 </dict>
