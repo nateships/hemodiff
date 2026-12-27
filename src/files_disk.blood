@@ -114,6 +114,8 @@ priv fn Files.pane(f: Files, e: Entry, s: Side) -> Pane needs { std.sys.Fs } fai
     let name = f.trees[s.ix()].at(e.path)
     if !f.trees[s.ix()].packed() { return if e.has(s) { load_pane(name, name)? } else { Pane.new(name, "") } }
     let p = Pane.new(name, if e.has(s) { utf8_of(f.trees[s.ix()].read(e.path)?, name)? } else { "" })
+    // The type and the colors of a text come from its path.
+    p.path = name.clone()
     p.read_colors()
     p.read_only = true
     p

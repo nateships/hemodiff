@@ -254,8 +254,8 @@ priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs, std.sys.Process }
         if !(e.state is .Conflict) && d.show_raws(d.files.raws(e)?, "") { d.app.child = true }
         else { d.app = d.files.open(entry)?; d.texts = .None; d.pics.on = false }
         d.dress()
-        d.prefer()
         d.listing = false
+        d.prefer()
     } catch {
         std.sys.IoError { kind, path } => d.files.note = "${path}: ${kind.message()}"
         BadUsage { message } => d.files.note = move message
