@@ -58,22 +58,22 @@ scripts are [bench.mjs](scripts/bench.mjs) and [window.mjs](scripts/window.mjs),
 ## Compare with other tools
 
 From the documentation and the source code of each tool, December 27, 2026. "–"
-means no, or that we did not find it there. Extensions add more to VS Code. The
-macOS builds of Meld are unofficial.
+means no. "Not listed" means that the documentation does not mention it. Extensions
+add more to VS Code. The macOS builds of Meld are unofficial.
 
 | | hemodiff | [Kaleidoscope](https://kaleidoscope.app/help) | [Beyond Compare](https://www.scootersoftware.com/kb/feature_compare) | [Meld](https://meldmerge.org) | [VS Code](https://code.visualstudio.com/docs/sourcecontrol/overview) | [difftastic](https://difftastic.wilfred.me.uk) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Folders | ✓ | ✓ | ✓ | ✓ | With an extension | ✓ |
 | Three-way merge | ✓ | ✓ | Pro edition | ✓ | ✓ | – |
-| All Git changes | ✓ | ✓ | `git difftool -d` | ✓ | ✓ | In `git diff` |
+| All Git changes | ✓ | ✓ | With `git difftool -d` | ✓ | ✓ | In `git diff` |
 | Images | ✓ | ✓ | ✓ | Side by side | Side by side | – |
 | PDF | Text and pages | Text | Text | – | Pages | – |
-| CSV as a table | ✓ | – | ✓ | – | – | – |
-| SQLite tables | ✓ | – | – | – | – | – |
+| CSV as a table | ✓ | Not listed | ✓ | – | – | – |
+| SQLite tables | ✓ | Not listed | Not listed | – | – | – |
 | Files in zip and tar | ✓ | With macOS Shortcuts | ✓ | – | – | – |
 | Diff in the terminal | ✓ | – | To a file | – | – | ✓ |
-| Code by its syntax | – | – | – | – | – | ✓ |
-| FTP and cloud storage | – | – | FTP, and cloud in Pro | – | – | – |
+| Code by its syntax | – | Not listed | Not listed | – | – | ✓ |
+| FTP and cloud storage | – | Not listed | FTP, and cloud in Pro | Not listed | – | – |
 | Runs on | macOS, Linux (CLI) | macOS | Windows, macOS, Linux | Windows, Linux | Windows, macOS, Linux | Windows, macOS, Linux |
 | Price | Free, open source | From $8 a month | $35, Pro $70 | Free, open source | Free, mostly open source | Free, open source |
 
