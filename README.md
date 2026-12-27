@@ -81,7 +81,9 @@ mise run install   # build, then install the app and the hemodiff command
 ```
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org).
-release-please makes the changelog and the releases from them.
+release-please makes the changelog and the releases from them. Each release
+has a signed and notarized `hemodiff.dmg`. A manual run of the Release workflow
+builds the same image and publishes nothing.
 
 ## Artwork
 
