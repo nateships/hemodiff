@@ -220,10 +220,10 @@ fn recent_words(paths: Vec<str>) -> (str, Vec<str>) {
 
 priv fn start_foot(s: Start, w: f32, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(s.theme.raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 10.0, bottom: 0.0 } })
-    let note = v.style(ui.Style { color: .Some(s.theme.text()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let note = v.style(ui.Style { color: .Some(if s.note == "" { s.theme.ash() } else { s.theme.text() }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(s.theme.ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center, gap: 8.0 }) { mut v =>
-        v.text_box("note", s.note, .Fill, .Hug, note)
+        v.text_box("note", if s.note == "" { "Version ${VERSION}" } else { s.note.clone() }, .Fill, .Hug, note)
         v.text_box("keys", if w < 1000.0 && s.note != "" { "" } else { "⌘O open   ⌘V paste   ↑↓ recent   Esc clear" }, .Fixed { pt: 330.0 }, .Hug, keys)
         settings_button(s.theme, mut v)
     }

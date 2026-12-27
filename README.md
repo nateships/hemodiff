@@ -481,6 +481,15 @@ command, so a script gets the same result on every computer. An option such
 as `-w` together with `--open` applies to that window and does not change your
 settings. A merge always compares the exact text.
 
+### Version and updates
+
+The start screen, the end of the settings and **About hemodiff** in the app menu
+show the version. It is the same as `hemodiff --version`.
+
+**Check for Updates…** in the app menu asks GitHub for the newest release and shows
+how to get it. hemodiff asks only when you select this item. It never installs an
+update, and it uses the network for nothing else.
+
 ### Folders
 
 ![The list of files: two folders side by side, with the changed files in color](docs/folders.png)

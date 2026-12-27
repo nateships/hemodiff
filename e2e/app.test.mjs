@@ -258,3 +258,28 @@ test("git mergetool resolves a conflict in the window", options, async (t) => {
   assert.equal(read("word.txt"), text("theirs"));
   assert.equal(await git(cwd, env, "ls-files", "-u"), "");
 });
+
+test("the app menu shows the version", options, async (t) => {
+  const { cwd, env, read } = setup(t, "menu:0 >about cmd+w");
+  const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
+  assert.equal(r.code, 1, r.err);
+  const { out } = await run(hemodiff, ["--version"], { cwd, env: clean(cwd) });
+  const about = read("about");
+  assert.ok(about.includes(out.trim().split(" ")[1]), about);
+  assert.match(about, /Written in Blood/);
+  assert.match(about, /GPL-3\.0 license/);
+});
+
+for (const [release, words] of [
+  ["0", /cannot reach GitHub/],
+  ["404", /There is no release yet/],
+  ["200 v0.0.0", /hemodiff is up to date/],
+  ["200 v99.1.0", /hemodiff 99\.1\.0 is available/],
+]) {
+  test(`a check for updates with the answer "${release}"`, options, async (t) => {
+    const { cwd, env, read } = setup(t, "menu:1 >notice cmd+w");
+    const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env: { ...env, HEMODIFF_RELEASE: release }, timeout });
+    assert.equal(r.code, 1, r.err);
+    assert.match(read("notice"), words);
+  });
+}

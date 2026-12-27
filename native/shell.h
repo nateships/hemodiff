@@ -40,6 +40,9 @@ enum {
     HEMO_PATCH_ALL = 32, // Compare > Copy All Changes as Patch
     HEMO_EDIT = 33,      // File > Open in Editor
     HEMO_EDITOR = 34,    // the user selected an editor. Its name is in the paths
+    HEMO_ABOUT = 35,     // hemodiff > About hemodiff
+    HEMO_CHECK = 36,     // hemodiff > Check for Updates
+    HEMO_ANSWER = 37,    // the answer to the check. `x` is the HTTP status, and the paths have the newest release
 };
 
 // Get ready for the files that Finder gives to the app. Call this one time,
@@ -81,7 +84,20 @@ bool hemodiff_shell_edit(const uint8_t *name, uint64_t name_len, const uint8_t *
 // that is in use, or nothing for the automatic selection.
 void hemodiff_shell_editors(const uint8_t *name, uint64_t len);
 
+// Show the About panel with this version.
+void hemodiff_shell_about(const uint8_t *version, uint64_t len);
+
+// Ask GitHub for the newest release. The answer is a HEMO_ANSWER event.
+void hemodiff_shell_check(void);
+
+// Show a message above the window. If there is a `value`, `button` opens it as
+// an address or copies it as a command.
+void hemodiff_shell_notice(const uint8_t *title, uint64_t title_len, const uint8_t *text, uint64_t text_len,
+                           const uint8_t *button, uint64_t button_len, const uint8_t *value, uint64_t value_len);
+
 #ifdef __OBJC__
+// Add the answer to the check. `status` is 0 without an answer.
+void hemodiff_shell_answer(uint32_t status, NSData *tag);
 // Add an event with a text in its paths.
 void hemodiff_shell_post(uint32_t kind, NSData *data);
 #endif
