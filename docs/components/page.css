@@ -548,6 +548,10 @@ td {
   margin-block: 1.75rem clamp(2rem, 4vw, 3rem);
 }
 
+.rack table + table {
+  margin-top: 1.25rem;
+}
+
 .rack tbody th {
   width: 6.5rem;
 }

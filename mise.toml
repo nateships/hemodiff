@@ -54,6 +54,11 @@ depends = ["build"]
 tools = { hyperfine = "2.0.0", "conda:diffutils" = "3.12", delta = "0.25.0", difftastic = "0.72.0" }
 run = "node scripts/bench.mjs"
 
+[tasks."bench:window"]
+description = "Time the windows of hemodiff and Meld on the files of the bench task, and write the numbers of the site. Do not use the computer while it runs"
+depends = ["build"]
+run = "node scripts/window.mjs"
+
 [tasks.docs]
 description = "Run the site locally"
 run = ["aube install", "aube run dev"]
