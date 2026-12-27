@@ -1,0 +1,144 @@
+// Run the command the way a person, an agent or Git does. The tests check the
+// output and the exit status, and that the command always exits without help.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { clean, folder, git, hemodiff, mac, run, text } from "./run.mjs";
+
+/** Two files, and a function that runs hemodiff in their folder. */
+function setup(t) {
+  const cwd = folder(t);
+  const env = clean(cwd);
+  const write = (name, body) => writeFileSync(join(cwd, name), body);
+  write("old.txt", text("three"));
+  write("new.txt", text("THREE"));
+  return { cwd, env, write, hemo: (...args) => run(hemodiff, args, { cwd, env }) };
+}
+
+const DIFF = `--- old.txt
++++ new.txt
+@@ -1,5 +1,5 @@
+ one
+ two
+-three
++THREE
+ four
+ five
+`;
+
+test("prints a diff that has no colors in a pipe", async (t) => {
+  const { hemo } = setup(t);
+  assert.deepEqual(await hemo("old.txt", "new.txt"), { code: 1, out: DIFF, err: "" });
+});
+
+test("prints nothing for equal files", async (t) => {
+  const { hemo } = setup(t);
+  assert.deepEqual(await hemo("old.txt", "old.txt"), { code: 0, out: "", err: "" });
+  assert.deepEqual(await hemo("-i", "old.txt", "new.txt"), { code: 0, out: "", err: "" });
+});
+
+test("reports an error with status 2", async (t) => {
+  const { hemo } = setup(t);
+  for (const args of [["old.txt", "missing.txt"], ["old.txt"], ["--unknown"], []]) {
+    const r = await hemo(...args);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.equal(r.out, "");
+    assert.match(r.err, /^hemodiff: /);
+  }
+});
+
+test("compares two folders", async (t) => {
+  const { cwd, hemo } = setup(t);
+  for (const side of ["a", "b"]) {
+    mkdirSync(join(cwd, side));
+    writeFileSync(join(cwd, side, "same.txt"), "same\n");
+    writeFileSync(join(cwd, side, "word.txt"), text(side));
+  }
+  const r = await hemo("a", "b");
+  assert.equal(r.code, 1);
+  assert.match(r.out, /-a\n\+b\n/);
+  assert.doesNotMatch(r.out, /same\.txt/);
+});
+
+test("the settings of the window do not change the output", async (t) => {
+  const { cwd, hemo } = setup(t);
+  const own = join(cwd, "Library/Application Support/hemodiff");
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "settings"), "ignore-case = true\nignore-space = all\n");
+  assert.equal((await hemo("old.txt", "new.txt")).out, DIFF);
+});
+
+test("merges three files", async (t) => {
+  const { cwd, write, hemo } = setup(t);
+  write("base.txt", "1\n2\n3\n4\n5\n");
+  write("mine.txt", "one\n2\n3\n4\n5\n");
+  write("theirs.txt", "1\n2\n3\n4\nfive\n");
+  const merged = "one\n2\n3\n4\nfive\n";
+  assert.deepEqual(await hemo("mine.txt", "base.txt", "theirs.txt"), { code: 0, out: merged, err: "" });
+  assert.equal((await hemo("-o", "out.txt", "mine.txt", "base.txt", "theirs.txt")).code, 0);
+  assert.equal(readFileSync(join(cwd, "out.txt"), "utf8"), merged);
+
+  write("theirs.txt", "uno\n2\n3\n4\n5\n");
+  const r = await hemo("mine.txt", "base.txt", "theirs.txt");
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^<<<<<<< mine\.txt\none\n=======\nuno\n>>>>>>> theirs\.txt\n/);
+});
+
+test("Linux refuses a window at once", { skip: mac }, async (t) => {
+  const { hemo } = setup(t);
+  assert.equal((await hemo("--open", "old.txt", "new.txt")).code, 2);
+});
+
+test("git difftool prints each file", async (t) => {
+  const { cwd, env, write } = setup(t);
+  await git(cwd, env, "init", "-q");
+  await git(cwd, env, "add", "old.txt", "new.txt");
+  await git(cwd, env, "commit", "-qm", "first");
+  write("old.txt", text("changed"));
+  write("new.txt", text("other"));
+  await git(cwd, env, "config", "difftool.hemodiff.cmd", `'${hemodiff}' "$LOCAL" "$REMOTE"`);
+  const out = await git(cwd, env, "difftool", "-y", "--tool=hemodiff");
+  assert.match(out, /-three\n\+changed\n/);
+  assert.match(out, /-THREE\n\+other\n/);
+});
+
+test("git mergetool takes a merge and refuses a conflict", async (t) => {
+  const { cwd, env } = setup(t);
+  // Git leaves the conflict to the tool, because it does not merge binary files.
+  await conflict(cwd, env, "1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n");
+  const tool = `'${hemodiff}' -o "$MERGED" "$LOCAL" "$BASE" "$REMOTE"`;
+  await git(cwd, env, "config", "mergetool.hemodiff.cmd", tool);
+  await git(cwd, env, "config", "mergetool.hemodiff.trustExitCode", "true");
+  const good = await run("git", ["mergetool", "-y", "--tool=hemodiff"], { cwd, env });
+  assert.equal(good.code, 0, good.err);
+  assert.equal(readFileSync(join(cwd, "word.txt"), "utf8"), "one\n2\n3\n4\nfive\n");
+  assert.equal(await git(cwd, env, "ls-files", "-u"), "");
+
+  await git(cwd, env, "merge", "--abort");
+  await conflict(cwd, env, text("base"), text("mine"), text("theirs"));
+  const bad = await run("git", ["mergetool", "-y", "--tool=hemodiff"], { cwd, env });
+  assert.equal(bad.code, 1);
+  assert.match(await git(cwd, env, "ls-files", "-u"), /word\.txt/);
+});
+
+let count = 0;
+
+/** Start a merge of word.txt that Git cannot complete. */
+async function conflict(cwd, env, base, mine, theirs) {
+  const name = `side${(count += 1)}`;
+  const commit = async (body) => {
+    writeFileSync(join(cwd, "word.txt"), body);
+    await git(cwd, env, "add", "word.txt", ".gitattributes");
+    await git(cwd, env, "commit", "-qm", "change");
+  };
+  if (count === 1) await git(cwd, env, "init", "-q");
+  writeFileSync(join(cwd, ".gitattributes"), "word.txt -merge\n");
+  await commit(base);
+  await git(cwd, env, "switch", "-qc", name);
+  await commit(theirs);
+  await git(cwd, env, "switch", "-q", "-");
+  await commit(mine);
+  const r = await run("git", ["merge", name], { cwd, env });
+  assert.equal(r.code, 1, r.err);
+}
