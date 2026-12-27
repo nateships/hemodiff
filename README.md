@@ -5,8 +5,8 @@
   </picture>
 </h1>
 
-Compare and merge text files. hemodiff never makes a script or an agent wait
-for a person. It is written in [Blood](https://github.com/anomalyco/blood).
+Compare text files, images and folders, and merge text files. hemodiff never
+makes a script or an agent wait for a person. It is written in [Blood](https://github.com/anomalyco/blood).
 
 ![The hemodiff window: blue changes on the left join red changes on the right](docs/window.png)
 
@@ -25,6 +25,7 @@ sudo install hemodiff /usr/local/bin/
 ```sh
 hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
+hemodiff old.png new.png          # print how much two images differ
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open a window and return immediately
 hemodiff --open old/ new/         # browse two directories in a window
@@ -35,6 +36,12 @@ hemodiff --open --git main topic  # browse the changes between two revisions
 hemodiff mine.txt base.txt theirs.txt                       # print a three-way merge
 hemodiff -o out.txt mine.txt base.txt theirs.txt            # write the merge to a file
 hemodiff --open -o out.txt mine.txt base.txt theirs.txt     # merge in a window
+```
+
+For two images, the output is one line:
+
+```text
+Images old.png and new.png differ: 960x640, 3.6% of the pixels changed
 ```
 
 The exit status is 0 for no differences, 1 for differences, and 2 for an
@@ -186,6 +193,33 @@ list, and ignored files are not.
   open conflict, hemodiff marks it as resolved with `git add`.
 - hemodiff does not commit or stage any other change.
 
+### Images
+
+![Two images side by side: a frame marks each place that changed, and red and blue bands join them](docs/images.png)
+
+Two images open in the same window, from the command, the start screen, a list
+of files or Git. hemodiff reads PNG, JPEG, GIF, WebP, BMP and QOI. There are
+three views:
+
+- **Side by side** puts a blue frame on the left and a red frame on the right of
+  each place that changed.
+- **Wipe** puts the right image over the left one. Drag the line between them.
+- **Changes** shows each changed pixel in color on a gray image.
+
+| Key | Action |
+| --- | --- |
+| 1 / 2 / 3 | Side by side, wipe or changes |
+| ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous change |
+| ⌘+ / ⌘− | Zoom in or out. Pinch, or ⌘ and scroll, also zoom |
+| ⌘0 | Show one image pixel on one screen pixel |
+| 0 | Fit the images in the window. A double click changes between the two |
+| ← ↑ ↓ → | Move the images, or the line of the wipe with ← and → |
+
+The two images always have the same zoom and position. If their sizes are not the
+same, they share the top left corner, and the pixels that only one image has count
+as changed. If another program saves an image again, the window shows the new
+one.
+
 ### Merge
 
 ![The merge window: two conflicts in amber between the left and right versions](docs/merge.png)
@@ -209,6 +243,12 @@ the usual conflict markers there.
 ## Limits
 
 - The window needs macOS. On Linux, hemodiff prints diffs and merges.
+- Images do not use their color profiles, so two files with the same pixels and
+  different profiles look the same. For an animation, hemodiff compares the first
+  frame. A photo from a camera is upright if it is a JPEG file. SVG files
+  open as text.
+- hemodiff does not merge images. A merge conflict in an image stays in the Git
+  list.
 - The Git list shows links, submodules and deleted files in a conflict, but it does
   not open them.
 

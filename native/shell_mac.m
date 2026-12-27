@@ -39,6 +39,7 @@ static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
     HemoEvent *last = g_events.lastObject;
     // Only the last place of a drag is important.
     if (kind == HEMO_DRAG && last.kind == HEMO_DRAG) { last.x = x; return; }
+    if (kind == HEMO_PINCH && last.kind == HEMO_PINCH) { last.x += x; return; }
     post_data(kind, x, paths);
 }
 
@@ -185,6 +186,11 @@ void hemodiff_shell_install(void) {
     install_settings_item();
     install_view_items();
     install_compare_menu();
+    // The toolkit has no event for two fingers on the trackpad.
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify handler:^NSEvent *(NSEvent *event) {
+        post(HEMO_PINCH, (float)event.magnification, nil);
+        return event;
+    }];
     [NSApp addObserver:g_menu forKeyPath:@"effectiveAppearance" options:0 context:nil];
     for (NSWindow *window in NSApp.windows) {
         if (window.delegate == nil) continue;

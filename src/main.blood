@@ -46,6 +46,7 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         let a = if o.start { load_start(o) } else { load_desk(o)? }
         a.night = ShellSys.dark()
         a.panel = o.settings
+        a.pics.view = o.view
         a.settle(set, options)
         if o.screenshot.len > 0 { return if screenshot(mut a, o.screenshot) { SAME } else { TROUBLE } }
         if o.wait { return provide { ui.desktop.Host.Live } { show(move a) } }

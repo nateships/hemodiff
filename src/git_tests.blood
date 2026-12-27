@@ -8,7 +8,7 @@ test "the output of git diff gives the state, the names and the number of lines"
     assert e.len() == 6
     assert e[0].path == "src/a.txt" && e[0].state is .Changed && e[0].added == 3 && e[0].deleted == 1 && e[0].old == a
     assert e[1].path == "new\tname.txt" && e[1].from == "old name.txt" && e[1].added == 2
-    assert e[2].state is .RightOnly && e[2].note == "binary"
+    assert e[2].state is .RightOnly && e[2].note == "image"
     assert e[3].state is .LeftOnly && e[3].deleted == 9
     assert e[4].state is .Odd && e[4].note == "a link" && e[4].added == 0
     assert e[5].note == "file mode"

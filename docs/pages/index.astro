@@ -80,7 +80,7 @@ const [, venous, , , , signal] = blood;
         </svg>
         <div class="wrap showcase">
           <div class="controls">
-            <Tabs label="The window" tabs={{ files: "Files", folders: "Folders and Git", merge: "Merge", start: "Start" }} />
+            <Tabs label="The window" tabs={{ files: "Files", folders: "Folders and Git", merge: "Merge", images: "Images", start: "Start" }} />
             <fieldset class="tabs look">
               <legend class="status">Look of the window</legend>
               <label><input type="radio" name="look" value="dark" checked />Dark</label>
@@ -107,6 +107,13 @@ const [, venous, , , , signal] = blood;
               <div class="about">
                 <p>Only conflicts need you, and they are amber. Take the left, the right or both, or type your own.</p>
                 <code>hemodiff --open ours base theirs</code>
+              </div>
+            </div>
+            <div role="tabpanel" id="images" aria-labelledby="tab-images" hidden>
+              <Shot name="images" alt="Two versions of a picture of blood cells, side by side. A frame marks each of the four places that changed, blue on the left and red on the right." />
+              <div class="about">
+                <p>See two images side by side, wipe from one to the other, or show only the pixels that changed.</p>
+                <code>hemodiff --open old.png new.png</code>
               </div>
             </div>
             <div role="tabpanel" id="start" aria-labelledby="tab-start" hidden>

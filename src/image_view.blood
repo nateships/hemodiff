@@ -1,0 +1,445 @@
+/// The state of an image comparison in the window, what each input does to it, and its picture.
+/// This file makes all the pixels, so the toolkit shows one image of the area in the correct size.
+namespace hemodiff
+
+@derive(Copy, Eq)
+pub enum PicView {
+    /// The left image next to the right image.
+    Side
+    /// The right image over the left image, with a divider that the user moves.
+    Wipe
+    /// The pixels that changed, on a gray image.
+    Changes
+}
+
+@derive(Copy)
+pub enum PicDo { View { view: PicView }, Fit }
+
+@derive(Copy)
+priv enum PicDrag { None, Wipe, Pan { x: f32, y: f32 } }
+
+/// The space around an image that fits in its frame, in points.
+priv const AIR: f32 = 20.0
+/// The largest zoom that a small image gets without a request.
+priv const FIT_MAX: f32 = 8.0
+/// The zoom of each step, in screen pixels for one image pixel.
+priv const ZOOMS: [f32; 17] = [0.03125, 0.0625, 0.125, 0.25, 0.33, 0.5, 0.67, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 32.0]
+
+/// Everything that the picture of the area depends on. The lines above the picture use the shot of
+/// the picture on the screen, so the two are always at the same place.
+@derive(Copy, Eq)
+pub struct Shot {
+    /// The size of the area, and the width of the gutter, in screen pixels.
+    pub w: u64 = 0
+    pub h: u64 = 0
+    pub gutter: u64 = 0
+    /// The screen pixels in one point.
+    pub dpr: f32 = 2.0
+    pub view: PicView = .Side
+    /// The screen pixels in one image pixel, and the place in the image at the middle of a frame.
+    pub zoom: f32 = 1.0
+    pub cx: f32 = 0.0
+    pub cy: f32 = 0.0
+    /// The place of the divider, from 0 to 1.
+    pub split: f32 = 0.5
+    pub light: bool = false
+    /// A new number for each new pair of images.
+    pub load: u64 = 0
+}
+
+pub struct Pics {
+    /// True if the window compares images.
+    pub on: bool = false
+    pub sides: Vec<Picture> = []
+    pub found: Found = Found {}
+    pub view: PicView = .Side
+    /// The zoom, or 0 for an image that fits in the window.
+    pub zoom: f32 = 0.0
+    pub cx: f32 = 0.0
+    pub cy: f32 = 0.0
+    pub split: f32 = 0.5
+    pub current: Option<u64> = .None
+    pub dpr: f32 = 2.0
+    pub load: u64 = 0
+    /// The picture on the screen, and its number in the toolkit.
+    pub shown: Shot = Shot {}
+    pub image: u64 = 0
+    mouse_x: f32 = 0.0
+    mouse_y: f32 = 0.0
+    drag: PicDrag = .None
+    /// The step that found no more changes, as in `App`.
+    edge: i64 = 0
+    /// The images at a zoom below 1, and the image of the changes. `made` is their zoom, look and load.
+    small: Vec<image.Image> = []
+    changes: image.Image = image.Image { w: 0, h: 0, pixels: [] }
+    made: Option<(f32, bool, u64)> = .None
+}
+
+fn Pics.dragging(p: Pics) -> bool { !(p.drag is .None) }
+
+/// Compare two images. The files must be images, or a side with no file.
+fn Pics.new(move a: Picture, move b: Picture) -> Pics {
+    let p = Pics { on: true, load: 1 }
+    p.found = compare_images(a.img, b.img)
+    p.cx = p.found.w.to_f32() / 2.0
+    p.cy = p.found.h.to_f32() / 2.0
+    p.sides = [move a, move b]
+    p
+}
+
+fn Desk.viewing(d: Desk) -> bool { d.pics.on && !d.starting && !d.listing }
+
+// The places of things.
+
+/// The number of frames: one for each image, or one for the two images.
+fn Shot.frames(s: Shot) -> u64 { if s.view is .Side { 2 } else { 1 } }
+
+/// The left and the right edge of a frame, in screen pixels.
+fn Shot.frame(s: Shot, i: u64) -> (u64, u64) {
+    if s.frames() == 1 { return (0, s.w) }
+    let w = (std.num.max(s.w, s.gutter) - s.gutter) / 2
+    if i == 0 { (0, w) } else { (s.w - w, s.w) }
+}
+
+/// The place of the top left corner of the image in a frame, in screen pixels.
+fn Shot.corner(s: Shot, i: u64) -> (f32, f32) {
+    let (x0, x1) = s.frame(i)
+    (std.f32.round((x0 + x1).to_f32() / 2.0 - s.cx * s.zoom), std.f32.round(s.h.to_f32() / 2.0 - s.cy * s.zoom))
+}
+
+/// The place of a rectangle of the image in a frame, in points.
+fn Shot.rect(s: Shot, i: u64, x0: u64, y0: u64, x1: u64, y1: u64) -> ui.Rect {
+    let (ox, oy) = s.corner(i)
+    let k = s.zoom / s.dpr
+    ui.Rect.new(ox / s.dpr + x0.to_f32() * k, oy / s.dpr + y0.to_f32() * k, (x1 - x0).to_f32() * k, (y1 - y0).to_f32() * k)
+}
+
+/// The picture that the area must show now.
+fn Pics.shot(p: Pics, g: Geo, light: bool) -> Shot {
+    let s = Shot {
+        w: (g.w * p.dpr).to_u64(), h: (g.h * p.dpr).to_u64(), gutter: (GUTTER * p.dpr).to_u64(), dpr: p.dpr
+        view: p.view, split: p.split, light, load: p.load
+    }
+    s.zoom = if p.zoom > 0.0 { p.zoom } else { p.fit_zoom(s) }
+    let (x0, x1) = s.frame(0)
+    s.cx = kept(p.cx, p.found.w.to_f32(), (x1 - x0).to_f32() / s.zoom)
+    s.cy = kept(p.cy, p.found.h.to_f32(), s.h.to_f32() / s.zoom)
+    s
+}
+
+/// The middle of the visible part. An image that is smaller than its frame stays in the middle,
+/// and a larger image has no empty space at its edges.
+priv fn kept(at: f32, size: f32, frame: f32) -> f32 {
+    if size <= frame { return size / 2.0 }
+    std.num.min<f32>(std.num.max<f32>(at, frame / 2.0), size - frame / 2.0)
+}
+
+/// The zoom that shows the whole image. A small image gets larger in whole steps, so each pixel
+/// stays sharp.
+priv fn Pics.fit_zoom(p: Pics, s: Shot) -> f32 {
+    let (x0, x1) = s.frame(0)
+    let air = AIR * 2.0 * s.dpr
+    let w = std.num.max<f32>((x1 - x0).to_f32() - air, 8.0) / std.num.max<f32>(p.found.w.to_f32(), 1.0)
+    let h = std.num.max<f32>(s.h.to_f32() - air, 8.0) / std.num.max<f32>(p.found.h.to_f32(), 1.0)
+    let k = std.num.min<f32>(w, h)
+    if k < 1.0 { k } else { std.num.min<f32>(std.f32.floor(k), FIT_MAX) }
+}
+
+// Input.
+
+fn Desk.view_on(mut d: Desk, move msg: Msg) {
+    match msg {
+        .Down { g, x, y, clicks, .. } => {
+            d.app.geo = g
+            d.pics.point(x, y)
+            if d.pics.view is .Wipe && clicks == 1 { d.pics.drag = .Wipe; d.pics.wipe_to(x / g.w); return }
+            d.pics.drag = .Pan { x, y }
+            // Two clicks change between the whole image and its real pixels.
+            if clicks == 2 { if d.pics.zoom > 0.0 { d.pics.zoom = 0.0 } else { d.pics.zoom_to(g, 1.0, x, y) } }
+        }
+        .Drag { g, x, y } => {
+            d.app.geo = g
+            match d.pics.drag {
+                .Wipe => d.pics.wipe_to(x / g.w)
+                .Pan { x: from_x, y: from_y } => { d.pics.pan(g, from_x - x, from_y - y); d.pics.drag = .Pan { x, y } }
+                .None => {}
+            }
+        }
+        .Up => d.pics.drag = .None
+        .Hover { g, x, y } => { d.app.geo = g; d.pics.point(x, y) }
+        .Wheel { g, dx, dy, x, y, mods } => {
+            d.app.geo = g
+            d.pics.point(x, y)
+            if mods.cmd { d.pics.zoom_by(g, 1.0 - dy * 0.01) } else { d.pics.pan(g, dx, dy) }
+        }
+        .Key { g, key, mods } => { d.app.geo = g; d.app.note = ""; d.view_key(key, mods) }
+        .Text { g, text } => {
+            d.app.geo = g
+            match text {
+                "1" => d.pics.view = .Side
+                "2" => d.pics.view = .Wipe
+                "3" => d.pics.view = .Changes
+                "0" => d.pics.zoom = 0.0
+                "+" | "=" => d.pics.zoom_step(g, 1)
+                "-" => d.pics.zoom_step(g, -1)
+                _ => {}
+            }
+        }
+        .Pic { what } => match what {
+            .View { view } => d.pics.view = view
+            .Fit => if d.pics.zoom > 0.0 { d.pics.zoom = 0.0 } else { let g = d.app.geo; d.pics.zoom_to(g, 1.0, g.w / 4.0, g.h / 2.0) }
+        }
+        .Step { n } => d.view_step(n)
+        .Tick => d.app.asks.push(.Poll)
+        .Close => d.app.asks.push(.Quit)
+        .Back => d.app.asks.push(.Back)
+        .Start | .Leave | .Find { .. } | .Field { .. } | .Set { .. } | .Begin { .. } => {}
+    }
+}
+
+/// Do an item of the View menu: larger, smaller or the real size.
+fn Desk.zoom(mut d: Desk, what: SetDo) {
+    let g = d.app.geo
+    match what {
+        .Size { n } => d.pics.zoom_step(g, n)
+        _ => d.pics.zoom_to(g, 1.0, g.w / 4.0, g.h / 2.0)
+    }
+}
+
+priv fn Desk.view_key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) {
+    if mods.cmd && mods.opt {
+        match key {
+            .Down => d.view_step(1)
+            .Up => d.view_step(-1)
+            .Left | .Right => d.app.note = "hemodiff copies images in the list of files only."
+            _ => {}
+        }
+        return
+    }
+    if key is .Escape { if d.app.child { d.app.asks.push(.Back) }; return }
+    let g = d.app.geo
+    let far: f32 = if mods.shift { 200.0 } else { 40.0 }
+    if d.pics.view is .Wipe && (key is .Left || key is .Right) {
+        let n: f32 = if mods.shift { 0.1 } else { 0.01 }
+        let to = d.pics.split + (if key is .Left { 0.0 - n } else { n })
+        d.pics.wipe_to(to)
+        return
+    }
+    match key {
+        .Left => d.pics.pan(g, 0.0 - far, 0.0)
+        .Right => d.pics.pan(g, far, 0.0)
+        .Up => d.pics.pan(g, 0.0, 0.0 - far)
+        .Down => d.pics.pan(g, 0.0, far)
+        _ => {}
+    }
+}
+
+priv fn Pics.point(mut p: Pics, x: f32, y: f32) { p.mouse_x = x; p.mouse_y = y }
+
+priv fn Pics.wipe_to(mut p: Pics, split: f32) { p.split = std.num.min<f32>(std.num.max<f32>(split, 0.0), 1.0) }
+
+/// Move the visible part, in points.
+priv fn Pics.pan(mut p: Pics, g: Geo, dx: f32, dy: f32) {
+    let s = p.shot(g, false)
+    p.cx = s.cx + dx * p.dpr / s.zoom
+    p.cy = s.cy + dy * p.dpr / s.zoom
+    // Do not keep a distance that the edges of the image take away.
+    let now = p.shot(g, false)
+    p.cx = now.cx
+    p.cy = now.cy
+}
+
+/// Change the zoom. The pixel under the point `x`, `y` stays there.
+fn Pics.zoom_to(mut p: Pics, g: Geo, zoom: f32, x: f32, y: f32) {
+    let s = p.shot(g, false)
+    let (_, first) = s.frame(0)
+    let (x0, x1) = s.frame(if s.frames() == 2 && x * p.dpr > first.to_f32() { 1 } else { 0 })
+    let dx = x * p.dpr - (x0 + x1).to_f32() / 2.0
+    let dy = y * p.dpr - s.h.to_f32() / 2.0
+    p.zoom = std.num.min<f32>(std.num.max<f32>(zoom, ZOOMS[0]), ZOOMS[ZOOMS.len - 1])
+    p.cx = s.cx + dx / s.zoom - dx / p.zoom
+    p.cy = s.cy + dy / s.zoom - dy / p.zoom
+    p.pan(g, 0.0, 0.0)
+}
+
+/// Multiply the zoom, at the pointer.
+fn Pics.zoom_by(mut p: Pics, g: Geo, k: f32) {
+    let to = p.shot(g, false).zoom * std.num.min<f32>(std.num.max<f32>(k, 0.5), 2.0)
+    let x = p.mouse_x
+    let y = p.mouse_y
+    p.zoom_to(g, to, x, y)
+}
+
+/// Go to the next larger (1) or smaller (-1) zoom, at the middle of the image.
+fn Pics.zoom_step(mut p: Pics, g: Geo, n: i64) {
+    let s = p.shot(g, false)
+    let to = s.zoom
+    for z in ZOOMS {
+        if n > 0 && z > s.zoom * 1.01 { to = z; break }
+        if n < 0 && z < s.zoom * 0.99 { to = z }
+    }
+    let (x0, x1) = s.frame(0)
+    p.zoom_to(g, to, (x0 + x1).to_f32() / 2.0 / p.dpr, g.h / 2.0)
+}
+
+/// Go to the next (1) or the previous (-1) place that changed.
+priv fn Desk.view_step(mut d: Desk, n: i64) {
+    let count = d.pics.found.spots.len()
+    let edge = d.pics.edge
+    d.pics.edge = 0
+    d.app.note = ""
+    let to: Option<u64> = match d.pics.current {
+        .None => if count == 0 { .None } else if n > 0 { .Some(0) } else { .Some(count - 1) }
+        .Some(i) => if n > 0 && i + 1 < count { .Some(i + 1) } else if n < 0 && i > 0 { .Some(i - 1) } else { .None }
+    }
+    if to is .Some(i) { let g = d.app.geo; d.pics.go(g, i); return }
+    if d.app.child {
+        if edge == n { d.app.asks.push(.NextFile { n }); return }
+        d.pics.edge = n
+        d.app.note = if n > 0 { "No more changes. Press again for the next file." } else { "No more changes. Press again for the previous file." }
+        return
+    }
+    d.app.note = if count == 0 { "The images have the same pixels." } else if n > 0 { "This is the last change." } else { "This is the first change." }
+}
+
+/// Select a place that changed. If it is not visible, move it to the middle.
+fn Pics.go(mut p: Pics, g: Geo, i: u64) {
+    p.current = .Some(i)
+    let spot = p.found.spots[i]
+    let s = p.shot(g, false)
+    let (x0, x1) = s.frame(0)
+    let r = s.rect(0, spot.x0, spot.y0, spot.x1, spot.y1)
+    if r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= (x1 - x0).to_f32() / s.dpr && r.y + r.h <= g.h { return }
+    p.cx = (spot.x0 + spot.x1).to_f32() / 2.0
+    p.cy = (spot.y0 + spot.y1).to_f32() / 2.0
+    p.pan(g, 0.0, 0.0)
+}
+
+// The pixels.
+
+/// Colors for the pixels, from 0 to 255.
+priv fn rgb_of(c: ui.Color) -> [u8; 3] { [color.to_srgb_u8(c.r), color.to_srgb_u8(c.g), color.to_srgb_u8(c.b)] }
+
+/// Part `k` of 256 of the second color over the first color.
+priv fn over(a: u8, b: u8, k: u32) -> u8 { ((a.to_u32() * (256 - k) + b.to_u32() * k) / 256).to_u8() }
+
+/// Make the images for the zoom of the shot, if they are not ready.
+priv fn Pics.prepare(mut p: Pics, s: Shot) {
+    let zoom = std.num.min<f32>(s.zoom, 1.0)
+    let made = (zoom, s.light, s.load)
+    if p.made != .Some(made) { p.small.clear(); p.changes = image.Image { w: 0, h: 0, pixels: [] }; p.made = .Some(made) }
+    if zoom < 1.0 && p.small.is_empty() {
+        for i in 0u64..2 { let img = smaller(p.sides[i].img, zoom); p.small.push(move img) }
+    }
+    if s.view is .Changes && p.changes.w == 0 {
+        p.changes = if zoom < 1.0 { marked(p.found, p.small[0], p.small[1], zoom, Theme { light: s.light }) }
+            else { marked(p.found, p.sides[0].img, p.sides[1].img, 1.0, Theme { light: s.light }) }
+    }
+}
+
+/// The size of an image or of one part of it at a zoom below 1.
+priv fn scaled(n: u64, zoom: f32) -> u64 { if n == 0 { 0 } else { std.num.max<u64>((n.to_f32() * zoom).to_u64(), 1) } }
+
+priv fn smaller(img: image.Image, zoom: f32) -> image.Image {
+    let none = image.Image { w: 0, h: 0, pixels: [] }
+    if img.w == 0 { return none }
+    try { image.resample(img, scaled(img.w.to_u64(), zoom).to_u32(), scaled(img.h.to_u64(), zoom).to_u32(), .Box)? } catch {
+        // Only a size of zero or a very large size can fail, and an image has none of these.
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => none
+    }
+}
+
+/// The image of the changes: a weak gray image with each changed pixel in color. One changed pixel
+/// stays visible at each zoom. The images `a` and `b` have the zoom already.
+priv fn marked(f: Found, a: image.Image, b: image.Image, zoom: f32, t: Theme) -> image.Image {
+    let w = scaled(f.w, zoom)
+    let h = scaled(f.h, zoom)
+    let marks: Vec<u8> = []
+    if zoom < 1.0 {
+        marks = Vec.filled(w * h, 0)
+        for y in 0..f.h {
+            let row = std.num.min((y.to_f32() * zoom).to_u64(), h - 1) * w
+            for x in 0..f.w {
+                let mark = f.marks[y * f.w + x]
+                if mark == 0 { continue }
+                let i = row + std.num.min((x.to_f32() * zoom).to_u64(), w - 1)
+                if marks[i] < mark { marks[i] = mark }
+            }
+        }
+    }
+    let ground = rgb_of(t.ground())
+    let inks: [[u8; 3]; 3] = [rgb_of(t.venous()), rgb_of(t.arterial()), rgb_of(t.signal())]
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let (aw, ah, bw, bh) = (a.w.to_u64(), a.h.to_u64(), b.w.to_u64(), b.h.to_u64())
+    for y in 0..h {
+        for x in 0..w {
+            let in_a = x < aw && y < ah
+            let in_b = x < bw && y < bh
+            if !in_a && !in_b { continue }
+            let (gray, alpha) = if in_b { gray_at(b.pixels, (y * bw + x) * 4) } else { gray_at(a.pixels, (y * aw + x) * 4) }
+            let mark = if zoom < 1.0 { marks[y * w + x] } else { f.marks[y * f.w + x] }
+            // A side that has pixels of its own has its own color.
+            let (ink, k): (u64, u32) = if in_a && in_b { (2, if mark == 0 { 0 } else { std.num.min<u32>(110 + mark.to_u32() * 2, 256) }) } else { (if in_a { 0 } else { 1 }, 120) }
+            let i = (y * w + x) * 4
+            for c in 0u64..3 { out[i + c] = over(over(ground[c], gray, alpha * 80 / 255), inks[ink][c], k) }
+            out[i + 3] = 255
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move out }
+}
+
+/// The brightness and the alpha of a pixel.
+priv fn gray_at(d: Vec<u8>, i: u64) -> (u8, u32) {
+    (((d[i].to_u32() * 54 + d[i + 1].to_u32() * 183 + d[i + 2].to_u32() * 19) / 256).to_u8(), d[i + 3].to_u32())
+}
+
+/// Make the picture of the area: RGBA, clear where there is no image.
+fn Pics.render(mut p: Pics, s: Shot) -> Vec<u8> {
+    p.prepare(s)
+    let out: Vec<u8> = Vec.filled(s.w * s.h * 4, 0)
+    let split = (s.split * s.w.to_f32()).to_u64()
+    for i in 0u64..2 {
+        if s.view is .Changes { continue }
+        let (x0, x1) = match s.view { .Side => s.frame(i), _ => if i == 0 { (0u64, split) } else { (split, s.w) } }
+        let corner = s.corner(if s.view is .Side { i } else { 0 })
+        if s.zoom < 1.0 { place(p.small[i], s, x0, x1, corner, 1.0, mut out) } else { place(p.sides[i].img, s, x0, x1, corner, s.zoom, mut out) }
+    }
+    if s.view is .Changes { place(p.changes, s, 0, s.w, s.corner(0), std.num.max<f32>(s.zoom, 1.0), mut out) }
+    out
+}
+
+/// Copy an image to the columns `x0..x1` of the picture. `k` is the size of one of its pixels. A
+/// pattern of squares shows behind a transparent pixel.
+priv fn place(img: image.Image, s: Shot, x0: u64, x1: u64, corner: (f32, f32), k: f32, mut out: Vec<u8>) {
+    if img.w == 0 { return }
+    let (ox, oy) = corner
+    let from_x = std.num.max(x0, std.num.max<f32>(ox, 0.0).to_u64())
+    let from_y = std.num.max<f32>(oy, 0.0).to_u64()
+    let to_x = std.num.min(x1, std.num.max<f32>(ox + img.w.to_f32() * k, 0.0).to_u64())
+    let to_y = std.num.min(s.h, std.num.max<f32>(oy + img.h.to_f32() * k, 0.0).to_u64())
+    if from_x >= to_x { return }
+    let columns: Vec<u64> = []
+    for x in from_x..to_x { columns.push(std.num.min(((x.to_f32() - ox + 0.5) / k).to_u64(), img.w.to_u64() - 1) * 4) }
+    let square = std.num.max<u64>((8.0 * s.dpr).to_u64(), 1)
+    let squares: [u8; 2] = if s.light { [255, 228] } else { [38, 56] }
+    for y in from_y..to_y {
+        let row = std.num.min(((y.to_f32() - oy + 0.5) / k).to_u64(), img.h.to_u64() - 1)
+        let start = row * img.w.to_u64() * 4
+        let to = (y * s.w + from_x) * 4
+        for i in 0..columns.len() {
+            let from = start + columns[i]
+            let at = to + i * 4
+            let alpha = img.pixels[from + 3]
+            if alpha == 255 {
+                out[at] = img.pixels[from]
+                out[at + 1] = img.pixels[from + 1]
+                out[at + 2] = img.pixels[from + 2]
+            } else {
+                let under = squares[((from_x + i).to_f32() - ox).to_u64() / square % 2 ^ (y.to_f32() - oy).to_u64() / square % 2]
+                let part = alpha.to_u32() * 256 / 255
+                for c in 0u64..3 { out[at + c] = over(under, img.pixels[from + c], part) }
+            }
+            out[at + 3] = 255
+        }
+    }
+}

@@ -125,7 +125,8 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
     }
     if a.eq(b) { return SAME }
     if binary(a) || binary(b) {
-        std.sys.Stdio.write_out("Binary files ${left} and ${right} differ\n")?
+        let line: Option<str> = if o.brief { .None } else { image_line(a, b, left, right) }
+        std.sys.Stdio.write_out(match line { .Some(text) => "${text}\n", .None => "Binary files ${left} and ${right} differ\n" })?
         return DIFFERENT
     }
     let c = diff.compare(a, b, o.compare, o.context)

@@ -1,10 +1,10 @@
 // Run the command the way a person, an agent or Git does. The tests check the
 // output and the exit status, and that the command always exits without help.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { clean, folder, git, hemodiff, mac, run, text } from "./run.mjs";
+import { clean, folder, git, hemodiff, mac, root, run, text } from "./run.mjs";
 
 /** Two files, and a function that runs hemodiff in their folder. */
 function setup(t) {
@@ -142,3 +142,20 @@ async function conflict(cwd, env, base, mine, theirs) {
   const r = await run("git", ["merge", name], { cwd, env });
   assert.equal(r.code, 1, r.err);
 }
+
+test("describes images in one line and never prints them", async (t) => {
+  const { cwd, hemo } = setup(t);
+  const demo = join(root, "docs/demo/images");
+  for (const name of ["before.png", "after.png"]) copyFileSync(join(demo, name), join(cwd, name));
+  assert.deepEqual(await hemo("before.png", "before.png"), { code: 0, out: "", err: "" });
+  const line = /^Images before\.png and after\.png differ: 960x640, \d+\.\d% of the pixels changed\n$/;
+  for (const args of [[], ["--stat"]]) {
+    const r = await hemo(...args, "before.png", "after.png");
+    assert.equal(r.code, 1);
+    assert.match(r.out, line);
+    assert.equal(r.err, "");
+  }
+  // A text next to an image has nothing that a person can compare.
+  const r = await hemo("old.txt", "after.png");
+  assert.deepEqual(r, { code: 1, out: "Binary files old.txt and after.png differ\n", err: "" });
+});

@@ -14,6 +14,7 @@ fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { s
     if o.base == "" && std.sys.Fs.stat(o.left)?.kind is .Dir && std.sys.Fs.stat(o.right)?.kind is .Dir {
         return Desk.list(load_files(o)?)
     }
+    if o.base == "" && load_pics(o)? is .Some(p) { let d = Desk.one(blank()); d.take_pics(move p); return d }
     Desk.one(load(o)?)
 }
 
@@ -128,11 +129,15 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                         let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.geo(), text }, desk_on)
                     }
                 }
-                .Poll => if d.app.poll() { r.invalidate(ui.app.MAIN) }
+                .Poll => if d.app.poll() || d.pics.poll() { r.invalidate(ui.app.MAIN) }
                 _ => { d.work(ask); r.invalidate(ui.app.MAIN) }
             }
         }
-        if r.window(ui.app.MAIN) is .Some(info) && d.fit(info.w, info.h, cell_of(r.window_handle(ui.app.MAIN), d.theme())) { r.invalidate(ui.app.MAIN) }
+        if r.window(ui.app.MAIN) is .Some(info) {
+            d.pics.dpr = info.scale
+            if d.fit(info.w, info.h, cell_of(r.window_handle(ui.app.MAIN), d.theme())) { r.invalidate(ui.app.MAIN) }
+        }
+        if d.paint(r.window_handle(ui.app.MAIN)) { r.invalidate(ui.app.MAIN) }
     }
     // The list and the start screen have no result to report.
     if ready { if d.files.left == "" && !d.home { d.app.status } else { SAME } } else { TROUBLE }
@@ -161,6 +166,7 @@ fn Desk.fit(mut d: Desk, w: f32, h: f32, cell_w: f32) -> bool {
 fn Desk.title(d: Desk) -> str {
     if d.starting { return "hemodiff" }
     if !d.listing && d.app.merges() { return "Merge ${d.app.panes[1].name}" }
+    if d.viewing() { return "${d.pics.sides[0].name} ⇄ ${d.pics.sides[1].name}" }
     if d.listing { "${d.files.left} ⇄ ${d.files.right}" } else { "${d.app.panes[0].name} ⇄ ${d.app.panes[1].name}" }
 }
 
@@ -202,7 +208,10 @@ priv fn Desk.save(mut d: Desk) needs { std.sys.Fs, std.sys.Process } {
 priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs, std.sys.Process } {
     d.listing = true
     try {
-        d.app = d.files.open(entry)?
+        match d.files.pics(entry)? {
+            .Some(p) => { d.take_pics(move p); d.app.child = true }
+            .None => { d.app = d.files.open(entry)?; d.pics.on = false }
+        }
         d.dress()
         d.listing = false
     } catch {
@@ -307,6 +316,9 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
         .OpenGit => if d.starting { d.start.repo = ""; d.start.asks.push(.PickGit); return }
         .Look { dark } => { d.night = dark; d.dress(); return }
         .Font { name } => { d.set_asks.push(.Font { name: name.clone() }); return }
+        .Pinch { k } => { if d.viewing() { let g = d.app.geo; d.pics.zoom_by(g, k) }; return }
+        // The menu items for the size of the text change the zoom of an image.
+        .Set { what } if d.viewing() && (what is .Size { .. } || what is .NormalSize) => { d.zoom(what); return }
         .Set { what } => { d.set_asks.push(what.clone()); return }
         .Panel => { d.panel = !d.panel; return }
         // The window loop sends this as a key.
@@ -345,6 +357,7 @@ fn screenshot(mut a: Desk, path: str) -> bool needs { ui.WindowHost } {
     if a.set.font != "" { let _ = w.font(ui.FACE_USER, a.set.font, 0) }
     let _ = a.fit(width_of(a.app), HEIGHT, w.measure_text(TEN, a.theme().size, a.theme().face, "") / 10.0)
     if !a.listing && !a.app.merges() { a.app.go(0) }
+    let _ = a.paint(w.host_handle())
     let scene = ui.Scene.open<Msg>(256, width_of(a.app), HEIGHT)
     scene.prefer(.Instant)
     let kind = scene.step_host_with(a, mut w, draw_desk)

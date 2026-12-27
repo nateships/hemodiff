@@ -1,0 +1,108 @@
+namespace hemodiff
+
+priv const HOT: [u8; 4] = [255, 0, 0, 255]
+priv const COLD: [u8; 4] = [0, 0, 255, 255]
+
+/// An image of one color.
+priv fn plain(w: u64, h: u64, color: [u8; 4]) -> image.Image {
+    let img = image.Image { w: w.to_u32(), h: h.to_u32(), pixels: Vec.filled(w * h * 4, 0) }
+    for y in 0..h { for x in 0..w { dot(mut img, x, y, color) } }
+    img
+}
+
+priv fn dot(mut img: image.Image, x: u64, y: u64, color: [u8; 4]) {
+    for c in 0u64..4 { img.pixels[(y * img.w.to_u64() + x) * 4 + c] = color[c] }
+}
+
+priv fn at(img: image.Image, x: u64, y: u64) -> [u8; 4] {
+    let i = (y * img.w.to_u64() + x) * 4
+    [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2], img.pixels[i + 3]]
+}
+
+test "equal images have no changes" {
+    let f = compare_images(plain(20, 10, HOT), plain(20, 10, HOT))
+    assert f.changed == 0
+    assert f.spots.is_empty()
+    assert f.share() == "no pixels"
+}
+
+test "pixels that are near make one spot, and pixels that are far make two" {
+    let b = plain(100, 100, HOT)
+    for (x, y) in [(10u64, 10u64), (12, 11), (80, 90)] { dot(mut b, x, y, COLD) }
+    let f = compare_images(plain(100, 100, HOT), b)
+    assert f.changed == 3
+    assert f.spots.len() == 2
+    assert f.spots[0] == Spot { x0: 10, y0: 10, x1: 13, y1: 12 }
+    assert f.spots[1] == Spot { x0: 80, y0: 90, x1: 81, y1: 91 }
+    assert f.share() == "less than 0.1% of the pixels"
+}
+
+test "the pixels that only one image has are changes" {
+    let f = compare_images(plain(10, 10, HOT), plain(20, 5, HOT))
+    assert f.w == 20
+    assert f.h == 10
+    // 50 pixels only on the left and 50 only on the right. The corner that no image has is equal.
+    assert f.changed == 100
+    assert f.share() == "50.0% of the pixels"
+}
+
+test "the color of an invisible pixel has no importance" {
+    assert compare_images(plain(4, 4, [255, 0, 0, 0]), plain(4, 4, [0, 0, 255, 0])).changed == 0
+    let f = compare_images(plain(4, 4, [255, 0, 0, 0]), plain(4, 4, [255, 0, 0, 40]))
+    assert f.share() == "all pixels"
+    assert f.marks[0] == 40
+}
+
+test "many small changes still make a useful number of spots" {
+    let b = plain(640, 640, HOT)
+    for y in 0u64..32 { for x in 0u64..32 { dot(mut b, x * 20, y * 20, COLD) } }
+    let f = compare_images(plain(640, 640, HOT), b)
+    assert f.changed == 1024
+    assert f.spots.len() >= 1
+    assert f.spots.len() <= 200
+}
+
+test "each EXIF orientation turns the image upright" {
+    // The red pixel is at the top left of the photo when it is upright.
+    let corners: Vec<(u64, u64, u64)> = [(1, 0, 0), (2, 2, 0), (3, 2, 1), (4, 0, 1), (5, 0, 0), (6, 0, 1), (7, 2, 1), (8, 2, 0)]
+    for (turn, x, y) in corners {
+        let img = plain(3, 2, COLD)
+        dot(mut img, x, y, HOT)
+        let up = turned(img, turn)
+        assert up.w == (if turn >= 5 { 2 } else { 3 })
+        assert at(up, 0, 0) == HOT
+    }
+}
+
+/// The start of a JPEG file with an EXIF orientation.
+priv fn exif(big: bool, turn: u8) -> Vec<u8> {
+    let out: Vec<u8> = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xe1, 0, 34, 'E', 'x', 'i', 'f', 0, 0]
+    let tiff: Vec<u8> = if big { ['M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0] }
+        else { ['I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0, 0, 0, 0, 0] }
+    out.push_bytes(tiff.view_of())
+    out
+}
+
+test "the orientation comes from the EXIF data" {
+    assert turn_of(exif(true, 6).view_of()) == 6
+    assert turn_of(exif(false, 8).view_of()) == 8
+    assert turn_of(exif(false, 9).view_of()) == 1
+    // A file that ends too early is upright.
+    let short = exif(true, 6)
+    short.truncate(24)
+    assert turn_of(short.view_of()) == 1
+    assert turn_of(std.bytes.of_str("text").view_of()) == 1
+}
+
+test "the text output describes two images and never prints them" {
+    let a = image.png_encode(plain(20, 10, HOT))?
+    let changed = plain(20, 10, HOT)
+    dot(mut changed, 3, 3, COLD)
+    let b = image.png_encode(changed)?
+    assert image_line(a.view_of(), b.view_of(), "a", "b") == .Some("Images a and b differ: 20x10, 0.5% of the pixels changed")
+    let c = image.png_encode(plain(10, 10, HOT))?
+    assert image_line(a.view_of(), c.view_of(), "a", "c") == .Some("Images a and c differ: 20x10 and 10x10, 50.0% of the pixels changed")
+    // A damaged image and a text are not images.
+    assert image_line(a.view_of(), a.view_of()[0..40], "a", "b") is .None
+    assert image_line(a.view_of(), std.bytes.of_str("text").view_of(), "a", "b") is .None
+}

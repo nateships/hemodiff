@@ -1,0 +1,112 @@
+/// The work of an image comparison that needs the disk or the window.
+namespace hemodiff
+
+/// Compare the content of two files if they are images. The other side of an image can have no
+/// file, and then its content is empty.
+fn pics_of(old: Vec<u8>, new: Vec<u8>, left: Picture, right: Picture) -> Option<Pics> fails { BadUsage } {
+    if !both_images(old.view_of(), new.view_of()) { return .None }
+    .Some(Pics.new(decoded(old, left)?, decoded(new, right)?))
+}
+
+priv fn decoded(bytes: Vec<u8>, p: Picture) -> Picture fails { BadUsage } {
+    try { picture_of(bytes.view_of(), p.name, p.path)? } catch {
+        image.Error.Malformed | image.Error.Unsupported => fail BadUsage { message: "${p.name} is a damaged image, or its format is not usual" }
+        image.Error.PixelLimit { w, h } => fail BadUsage { message: "${p.name} is too large for the window: ${w} x ${h} pixels" }
+    }
+}
+
+/// Compare two files from the command line or the start screen, if they are images. A pipe has its
+/// content only one time, so it stays for the comparison of texts.
+fn load_pics(o: Options) -> Option<Pics> needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    for path in [o.left.clone(), o.right.clone()] {
+        if path != "/dev/null" && !(std.sys.Fs.stat(path)?.kind is .File) { return .None }
+    }
+    pics_of(content(o.left)?, content(o.right)?
+        Picture { name: o.label(0, o.left), path: own_path(o.left) }, Picture { name: o.label(1, o.right), path: own_path(o.right) })?
+}
+
+priv fn content(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path == "/dev/null" { return [] }
+    std.sys.Fs.read(path)?
+}
+
+priv fn own_path(path: str) -> str { if path == "/dev/null" { "" } else { path.clone() } }
+
+/// Compare the images of a file of the list. The result is `.None` if the file is not an image.
+fn Files.pics(f: Files, entry: u64) -> Option<Pics> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let e = f.entries[entry].clone()
+    if e.note != IMAGE { return .None }
+    if f.in_git() { return f.git_pics(e)? }
+    let left = std.path.join(f.left, e.path)
+    let right = std.path.join(f.right, e.path)
+    let old = if e.has(.Left) { std.sys.Fs.read(left)? } else { [] }
+    let new = if e.has(.Right) { std.sys.Fs.read(right)? } else { [] }
+    pics_of(old, new, Picture { name: left.clone(), path: if e.has(.Left) { left } else { "" } }, Picture { name: right.clone(), path: if e.has(.Right) { right } else { "" } })?
+}
+
+/// The note of an image in the lists.
+const IMAGE: str = "image"
+
+/// The note of a file that is not text.
+fn binary_note(path: str) -> str { if image_name(path) { IMAGE } else { "binary" } }
+
+/// Show images in place of the texts. The view and the place of the divider stay the same from one
+/// file to the next.
+fn Desk.take_pics(mut d: Desk, move p: Pics) needs { std.sys.Fs } {
+    p.view = d.pics.view
+    p.split = d.pics.split
+    p.dpr = d.pics.dpr
+    p.image = d.pics.image
+    p.load = d.pics.load + 1
+    let g = d.app.geo
+    d.app = blank()
+    d.app.geo = g
+    // This keeps the time of each file, to find a later change.
+    let _ = p.poll()
+    d.pics = move p
+}
+
+/// Load the images again when another program changes one of them.
+fn Pics.poll(mut p: Pics) -> bool needs { std.sys.Fs } {
+    let changed = false
+    for i in 0..p.sides.len() {
+        let path = p.sides[i].path.clone()
+        if path == "" { continue }
+        let next = try {
+            let stamp = stamp_of(path)?
+            if p.sides[i].stamp is .None { p.sides[i].stamp = .Some(stamp) }
+            if p.sides[i].stamp == .Some(stamp) { continue }
+            let new = decoded(std.sys.Fs.read(path)?, p.sides[i])?
+            new.stamp = .Some(stamp)
+            new
+        } catch {
+            // The file is gone, or a program still writes it. Keep the last image that was good.
+            std.sys.IoError { .. } | BadUsage { .. } => continue
+        }
+        p.sides[i] = move next
+        changed = true
+    }
+    if !changed { return false }
+    p.found = compare_images(p.sides[0].img, p.sides[1].img)
+    p.current = .None
+    p.load += 1
+    true
+}
+
+priv fn stamp_of(path: str) -> (i64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let s = std.sys.Fs.stat(path)?
+    (s.modified.ns, s.len)
+}
+
+/// Give the window the picture that it must show now. Returns false if it has it already.
+fn Desk.paint(mut d: Desk, window: u64) -> bool needs { ui.WindowHost } {
+    if !d.viewing() { return false }
+    let s = d.pics.shot(d.app.geo, d.theme().light)
+    if s.w == 0 || s.h == 0 || (s == d.pics.shown && d.pics.image != 0) { return false }
+    let pixels = d.pics.render(s)
+    let id = ui.WindowHost.image(window, d.pics.image, pixels.view_of(), s.w, s.h)
+    if id == 0 { return false }
+    d.pics.image = id
+    d.pics.shown = s
+    true
+}

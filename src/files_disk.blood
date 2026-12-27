@@ -86,7 +86,7 @@ fn entry_of(path: str, state: FileState, old: Vec<u8>, new: Vec<u8>, compare: di
     let b = new.view_of()
     let e = Entry { path: path.clone(), state }
     if state is .Changed && a.eq(b) { e.state = .Same; return e }
-    if binary(a) || binary(b) { e.note = "binary"; return e }
+    if binary(a) || binary(b) { e.note = binary_note(path); return e }
     let c = diff.compare(a, b, compare, 0)
     if state is .Changed && !c.changed(a, b) { e.state = .Same; return e }
     let s = c.visible_stats(a, b)

@@ -22,6 +22,9 @@ const screens = {
   settings: ["--settings", "old/transfusion.py", "new/transfusion.py"],
   folders: ["old", "new"],
   merge: ["-o", "bank.toml", "merge/ours/bank.toml", "merge/base/bank.toml", "merge/theirs/bank.toml"],
+  images: ["images/before.png", "images/after.png"],
+  wipe: ["--view", "wipe", "images/before.png", "images/after.png"],
+  changes: ["--view", "changes", "images/before.png", "images/after.png"],
   start: ["--start"],
 };
 

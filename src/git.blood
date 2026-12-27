@@ -126,7 +126,7 @@ fn read_changes(text: str) -> Vec<Entry> fails { BadUsage } {
         while next < out.len() && out[next].path != path { next += 1 }
         if next >= out.len() { break }
         if out[next].state is .Odd { continue }
-        if line[0] == "-" { out[next].note = "binary"; continue }
+        if line[0] == "-" { out[next].note = binary_note(path); continue }
         out[next].added = count("git diff", line[0])?
         out[next].deleted = count("git diff", line[1])?
         if out[next].added + out[next].deleted > 0 { out[next].note = "" }
@@ -165,7 +165,11 @@ fn read_conflicts(text: str) -> Vec<Entry> {
 /// The content of a file in Git, as the working tree would have it.
 priv fn blob(g: Git, id: str, path: str, name: str) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
     if id == "" { return "" }
-    utf8_of(git(g.root, ["cat-file", "--filters", "--path=${path}", id.clone()])?, name)?
+    utf8_of(blob_bytes(g, id, path)?, name)?
+}
+
+priv fn blob_bytes(g: Git, id: str, path: str) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    git(g.root, ["cat-file", "--filters", "--path=${path}", id.clone()])?
 }
 
 priv fn blob_pane(g: Git, id: str, path: str, name: str) -> Pane needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
@@ -192,6 +196,20 @@ fn Files.open_git(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Proce
         else if e.has(.Right) { load_pane(full, e.path)? }
         else { let p = Pane.new(e.path, ""); p.path = full.clone(); p }
     App.new(move left, move right, f.compare)
+}
+
+/// Compare the two versions of an image.
+fn Files.git_pics(f: Files, e: Entry) -> Option<Pics> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+    let old = if e.has(.Left) { blob_bytes(f.git, e.old, from)? } else { [] }
+    let left = Picture { name: "${f.left}:${from}" }
+    if f.git.new != "" {
+        let new = if e.has(.Right) { blob_bytes(f.git, e.new, e.path)? } else { [] }
+        return pics_of(old, new, left, Picture { name: "${f.right}:${e.path}" })?
+    }
+    let full = std.path.join(f.git.root, e.path)
+    if !e.has(.Right) { return pics_of(old, [], left, Picture { name: e.path.clone() })? }
+    pics_of(old, std.sys.Fs.read(full)?, left, Picture { name: e.path.clone(), path: full })?
 }
 
 /// Put the left version of a file back in the working tree. The file with the changes goes to

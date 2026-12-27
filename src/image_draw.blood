@@ -1,0 +1,122 @@
+/// The look of an image comparison. The pixels are one picture from src/image_view.blood, and this
+/// file paints the lines on it.
+namespace hemodiff
+
+fn draw_pics(d: Desk, g: Geo, mut v: ui.View<Msg>) {
+    let t = d.theme()
+    let s = d.pics.shown
+    let root = v.style(ui.Style { bg: .Some(t.ground()) })
+    v.col("root", ui.Box { style: root, w: .Fixed { pt: g.w }, h: .Fill }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(t.raised()) })
+        v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
+            for i in 0u64..2 {
+                // The right title starts at the right frame.
+                let width = if i == 0 { (g.w + GUTTER) / 2.0 } else { (g.w - GUTTER) / 2.0 }
+                title_of(t, d.pics.sides[i].name, d.pics.sides[i].about(), if i == 0 { t.venous() } else { t.arterial() }, false, i, if i == 0 { LIGHTS } else { 0.0 }, width, mut v)
+            }
+        }
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
+            if d.pics.image != 0 && s.w > 0 {
+                v.image("picture", ui.Size { w: s.w.to_f32() / s.dpr, h: s.h.to_f32() / s.dpr }, ui.ImageId { raw: d.pics.image.to_u32() })
+                v.describe_image("The images ${d.pics.sides[0].name} and ${d.pics.sides[1].name}. ${pics_counter(d.pics)}")
+                v.stack("lines", ui.Box { w: .Fill, h: .Fill }) { mut v => pic_lines(d.pics, t, g, mut v) }
+            }
+        }
+        area_input(g, d.pics.dragging(), mut v)
+        foot(t, g, Foot { note: d.app.note.clone(), count: pics_counter(d.pics), step: "change", keys: pics_keys(d, g), chips: [
+            view_chip(d.pics, "Side by side", 88.0, .Side), view_chip(d.pics, "Wipe", 50.0, .Wipe), view_chip(d.pics, "Changes", 70.0, .Changes)
+            Chip { label: percent(s.zoom), width: 58.0, on: d.pics.zoom > 0.0, msg: .Pic { what: .Fit } }
+        ] }, mut v)
+    }
+    window_keys(mut v)
+}
+
+priv fn view_chip(p: Pics, label: str, width: f32, view: PicView) -> Chip {
+    Chip { label: label.clone(), width, on: p.view == view, msg: .Pic { what: .View { view } } }
+}
+
+/// The format and the size of an image, for its title.
+priv fn Picture.about(p: Picture) -> str { if p.missing() { "no file" } else { "${p.kind} ${p.img.w} × ${p.img.h}" } }
+
+priv fn percent(zoom: f32) -> str {
+    let n = zoom * 100.0
+    if n < 10.0 { "${std.num.max<u64>((n * 10.0).to_u64(), 1) / 10}.${(n * 10.0).to_u64() % 10}%" } else { "${std.f32.round(n).to_u64()}%" }
+}
+
+fn pics_counter(p: Pics) -> str {
+    let n = p.found.spots.len()
+    if n == 0 { return "Same pixels" }
+    match p.current {
+        .Some(i) => "${i + 1} of ${n}"
+        .None => if n == 1 { "1 change" } else { "${n} changes" }
+    }
+}
+
+priv fn pics_keys(d: Desk, g: Geo) -> str {
+    let part = if d.pics.found.changed == 0 { "" } else { "${d.pics.found.share()} changed   " }
+    if g.w < 1240.0 { return "${part}⌥⌘↑↓ change" }
+    "${part}⌥⌘↑↓ change   ⌘+ ⌘− zoom   ⌘W ${if d.app.child { "files" } else { "close" }}"
+}
+
+/// Paint the edges of the images, the places that changed and the divider.
+priv fn pic_lines(p: Pics, t: Theme, g: Geo, mut v: ui.View<Msg>) {
+    let s = p.shown
+    for i in 0u64..2 {
+        let frame = if s.view is .Side { i } else { 0 }
+        let (x0, x1) = s.frame(frame)
+        let clip = v.style(ui.Style { clip_children: true })
+        let left = x0.to_f32() / s.dpr
+        let width = (x1 - x0).to_f32() / s.dpr
+        // Each frame hides the lines that go out of it.
+        v.row("frame${i}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.stack("before", ui.Box { w: .Fixed { pt: left }, h: .Fill }) { _ => }
+            v.stack("inside", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+                let blood = if i == 0 { t.venous() } else { t.arterial() }
+                if p.sides[i].missing() && s.view is .Side {
+                    let words = if i == 0 { "Only the right side has this image." } else { "Only the left side has this image." }
+                    v.paint_text(words, ui.PaintText { at: ui.Rect.new(0.0, g.h / 2.0 - CELL_H / 2.0, width, CELL_H), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: t.ash() })
+                }
+                if !p.sides[i].missing() {
+                    let r = grown(s.rect(frame, 0, 0, p.sides[i].img.w.to_u64(), p.sides[i].img.h.to_u64()), left, 1.0)
+                    v.paint_rect(ui.PaintRect { at: r, fill: ui.Color.clear(), border_w: 1.0, border_color: t.text().with_alpha(0.16) })
+                }
+                for k in 0..p.found.spots.len() {
+                    let here = p.current == .Some(k)
+                    if !here && !(s.view is .Side) { continue }
+                    // The one selected place has one line in the views with one frame.
+                    if i == 1 && !(s.view is .Side) { continue }
+                    let q = p.found.spots[k]
+                    let r = grown(s.rect(frame, q.x0, q.y0, q.x1, q.y1), left, 4.0)
+                    if r.x > width || r.y > g.h || r.x + r.w < 0.0 || r.y + r.h < 0.0 { continue }
+                    let ink = if s.view is .Side { blood } else { t.text() }
+                    v.paint_rect(ui.PaintRect { at: r, radius: 4.0, fill: ui.Color.clear(), border_w: if here { 2.0 } else { 1.0 }, border_color: ink.with_alpha(if here { 1.0 } else { 0.6 }) })
+                }
+            }
+        }
+    }
+    if s.view is .Wipe {
+        // A box that clips is a layer of its own. Without it, the picture hides the line.
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("divider", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => divider(s, t, g, mut v) }
+    }
+}
+
+/// Move a rectangle to the left, and make it larger on each side.
+priv fn grown(r: ui.Rect, left: f32, by: f32) -> ui.Rect { ui.Rect.new(r.x - left - by, r.y - by, r.w + by * 2.0, r.h + by * 2.0) }
+
+/// The line between the two images, with the color of each side, and a handle.
+priv fn divider(s: Shot, t: Theme, g: Geo, mut v: ui.View<Msg>) {
+    let x = std.f32.round(s.split * g.w)
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, 0.0, 2.0, g.h), fill: t.venous() })
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, 0.0, 2.0, g.h), fill: t.arterial() })
+    let r: f32 = 15.0
+    let y = g.h / 2.0
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0), radius: r, fill: t.ground(), border_w: 1.5, border_color: t.text().with_alpha(0.55) })
+    v.canvas_static("handle", ui.Size { w: g.w, h: g.h }, |mut c| {
+        let pen = ui.canvas.StrokeStyle { width: 1.7, ink: t.text(), caps: ui.CAP_ROUND }
+        for side in [-1.0f32, 1.0] {
+            for end in [-4.0f32, 4.0] { c.line(ui.canvas.Pt.new(x + side * 8.0, y), ui.canvas.Pt.new(x + side * 4.0, y + end), pen) }
+        }
+    })
+}
