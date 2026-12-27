@@ -258,6 +258,7 @@ to go to that change.
 | ⌘G / ⇧⌘G | Go to the next or the previous match |
 | ⌘L | Go to a line, or to a line and a column (`12:8`) |
 | ⌥⌘E | Change between the texts and their [values](#json-yaml-and-toml) or their [tables](#tables) |
+| ⌥⌘U | Hide or show the lines that did not change |
 | ⌘S | Save the texts that have changes |
 | ⌘, | Show or hide the [settings](#settings) |
 | ⌘Z / ⇧⌘Z | Undo or redo |
@@ -273,6 +274,12 @@ Below each text you see the place of the caret, the language, the encoding and
 the line endings. Click the place to go to a line, and click the language to
 use other syntax colors. The encoding and the line endings are amber if the
 texts are not the same there. hemodiff opens only UTF-8.
+
+**Collapse** in the bottom bar, or ⌥⌘U, hides the lines that did not change. Three
+lines stay on each side of a change, and each hidden part is one row with its
+number of lines. Click the row to open it. A search, Go to Line and the caret
+open the part that they go to, and the strips on the right still show the full
+files.
 
 In a comparison, if another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before
@@ -317,6 +324,7 @@ windows follow.
 | Font | Any fixed-width font on your Mac |
 | Size | ⌘+ and ⌘− change it, and ⌘0 goes back to 13 points |
 | Tab width | 2, 4 or 8 |
+| Collapse unchanged lines | Only in the bottom bar, or ⌥⌘U |
 | Wrap long lines | Also in the bottom bar, or ⌥⌘L |
 | Syntax colors | On or off |
 | Ignore white space | Off, only the amount, or all. The button in the bottom bar and ⌥⌘I ignore all |

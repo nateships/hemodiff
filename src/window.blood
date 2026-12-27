@@ -134,7 +134,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
             if what is .Fonts { let name = std.bytes.of_str(d.set.font); ShellSys.fonts(name); continue }
             if d.change(what) { r.invalidate(ui.app.MAIN) }
         }
-        ShellSys.state(d.set.wrap, !(d.set.space is .Exact))
+        ShellSys.state(d.set.wrap, !(d.set.space is .Exact), d.set.collapse)
         if d.set.font != font {
             font = d.set.font.clone()
             if font != "" { r.font(ui.FACE_USER, font) }

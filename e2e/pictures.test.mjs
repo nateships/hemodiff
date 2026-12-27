@@ -29,7 +29,11 @@ const screens = {
   table: ["data/donors-old.csv", "data/donors-new.csv"],
   hex: ["../../e2e/bytes/old.bin", "../../e2e/bytes/new.bin"],
   start: ["--start"],
+  collapse: ["old/transfusion.py", "new/transfusion.py"],
 };
+
+// More settings for a screen.
+const more = { collapse: "collapse = true\n" };
 
 if (mac) {
   rmSync(drawn, { recursive: true, force: true });
@@ -43,7 +47,7 @@ for (const look of ["dark", "light"]) {
       const home = folder(t);
       const own = join(home, "Library/Application Support/hemodiff");
       mkdirSync(own, { recursive: true });
-      writeFileSync(join(own, "settings"), `look = ${look}\n`);
+      writeFileSync(join(own, "settings"), `look = ${look}\n${more[screen] ?? ""}`);
       const large = join(home, "large.png");
       const r = await run(hemodiff, ["--screenshot", large, ...args], { cwd: demo, env: clean(home), timeout: 30_000 });
       assert.equal(r.code, 0, r.err);

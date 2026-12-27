@@ -1,0 +1,226 @@
+/// Collapse the lines that did not change. Each hidden run of lines is one row with its number of
+/// lines, and a click opens it. The texts keep all their lines, so an edit, a copy and a search work
+/// in the same way.
+namespace hemodiff
+
+/// The number of lines that stay before and after each change.
+priv const KEPT_LINES: u64 = 3
+
+/// The lines `from..to` of a text, which show as one row. The two texts have the same number of
+/// folds, and the folds at the same place in the two lists are side by side.
+@derive(Copy, Eq, Show)
+pub struct Fold { pub from: u64, pub to: u64 }
+
+/// A merge shows all its lines. The view of the bytes already leaves out the long equal parts.
+fn App.can_collapse(a: App) -> bool { !a.merges() && !a.hex }
+
+/// Turn the option on or off. The caret stays at its place in the area. If the caret is not in the
+/// area, the first visible line stays.
+fn App.set_collapse(mut a: App, on: bool) {
+    if a.collapse == on { return }
+    let p = a.active
+    let line = a.panes[p].line_of(a.panes[p].sel.caret)
+    let y = a.line_y(p, line)
+    if y < 0.0 || y > a.geo.h {
+        line = a.panes[p].spot(line_at(a.flow, p, a.row).to_u64()).0
+        y = a.line_y(p, line)
+    }
+    a.collapse = on
+    for i in 0..a.panes.len() { a.panes[i].opens.clear() }
+    a.layout()
+    a.hold(p, line, y)
+}
+
+/// Scroll until a line is at the height `y` of the area.
+priv fn App.hold(mut a: App, p: u64, line: u64, y: f32) {
+    a.scroll_to_row(p, a.panes[p].row_of(line))
+    for _ in 0..4 { a.scroll_by((a.line_y(p, line) - y).to_f64()) }
+}
+
+/// Find the folds again. The line of the caret is never in a fold.
+fn App.hide_equal(mut a: App) {
+    a.over = .None
+    a.find_folds()
+    let p = a.active
+    let line = a.panes[p].line_of(a.panes[p].sel.caret)
+    if a.panes[p].fold_at(line) is .None { return }
+    a.panes[p].open(line, line + 1)
+    a.find_folds()
+}
+
+priv fn App.find_folds(mut a: App) {
+    let left: Vec<Fold> = []
+    let right: Vec<Fold> = []
+    let shown = if a.collapse && a.can_collapse() { a.bands.len() + 1 } else { 0 }
+    let at: [u64; 3] = [0, 0, 0]
+    for i in 0..shown {
+        let last = i == a.bands.len()
+        let to: [u64; 3] = if last { [a.panes[0].lines(), a.panes[1].lines(), 0] } else { a.bands[i].from }
+        // The names of the columns are the first two lines of a table.
+        let before = if i > 0 { KEPT_LINES } else if a.head { 2 } else { 0 }
+        let after = if last { 0 } else { KEPT_LINES }
+        for (l, r) in a.hidden(at, to, before, after) { left.push(l); right.push(r) }
+        if !last { at = a.bands[i].to }
+    }
+    if a.panes[0].folds != left { a.panes[0].folds = move left; a.panes[0].fold() }
+    if a.panes[1].folds != right { a.panes[1].folds = move right; a.panes[1].fold() }
+}
+
+/// The folds of the equal lines `at..to`, without the lines that the user opened. `before` and
+/// `after` are the numbers of lines that stay at the two ends.
+priv fn App.hidden(a: App, at: [u64; 3], to: [u64; 3], before: u64, after: u64) -> Vec<(Fold, Fold)> {
+    let out: Vec<(Fold, Fold)> = []
+    let n: [u64; 2] = [to[0] - std.num.min(at[0], to[0]), to[1] - std.num.min(at[1], to[1])]
+    let least = std.num.min(n[0], n[1])
+    // A fold of one line saves no space.
+    if least < before + after + 2 { return out }
+    let parts: Vec<(u64, u64)> = [(before, least - after)]
+    for p in 0u64..2 {
+        for span in a.panes[p].opens {
+            let first = a.panes[p].line_of(span.start)
+            let end = a.panes[p].line_of(std.num.max(span.end, span.start + 1) - 1) + 1 + KEPT_LINES
+            first -= std.num.min(first, KEPT_LINES)
+            if end <= at[p] || first >= to[p] { continue }
+            // Blank lines that do not count can make the two sides different. Then no line has a
+            // partner at the same distance, so the full run opens.
+            if n[0] != n[1] { return out }
+            parts = without(parts, first - std.num.min(first, at[p]), end - at[p])
+        }
+    }
+    for (from, end) in parts {
+        if end < from + 2 { continue }
+        // Without a partner for each line, the lines at the end stay together.
+        out.push((Fold { from: at[0] + from, to: at[0] + end + n[0] - least }, Fold { from: at[1] + from, to: at[1] + end + n[1] - least }))
+    }
+    out
+}
+
+/// Remove the range `from..to` from each part.
+priv fn without(parts: Vec<(u64, u64)>, from: u64, to: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for (start, end) in parts {
+        if to <= start || from >= end { out.push((start, end)); continue }
+        if from > start { out.push((start, from)) }
+        if to < end { out.push((to, end)) }
+    }
+    out
+}
+
+/// Keep the lines `from..to` visible, also after an edit moves them.
+fn Pane.open(mut p: Pane, from: u64, to: u64) {
+    p.opens.push(ui.doc.ByteSpan { start: p.line_start(from), end: p.line_start(to) })
+}
+
+/// The fold that hides a line.
+fn Pane.fold_at(p: Pane, line: u64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = p.folds.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if p.folds[mid].to <= line { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < p.folds.len() && p.folds[lo].from <= line { .Some(lo) } else { .None }
+}
+
+/// The label of a fold. The empty line after the last line break does not count.
+fn Pane.fold_label(p: Pane, fold: u64) -> str {
+    let f = p.folds[fold]
+    let empty = f.to == p.lines() && p.line_start(f.to - 1) == p.doc.len()
+    let n = f.to - f.from - (if empty { 1 } else { 0 })
+    if n == 1 { "1 unchanged line" } else { "${grouped(n)} unchanged lines" }
+}
+
+/// Open the fold that hides a line, if there is one.
+fn App.open_line(mut a: App, p: u64, line: u64) {
+    let .Some(i) = a.panes[p].fold_at(line) else { return }
+    let f = a.panes[p].folds[i]
+    a.panes[p].open(f.from, f.to)
+    a.layout()
+}
+
+/// Open a fold after a click. Its first line takes its place.
+fn App.open_fold(mut a: App, p: u64, fold: u64) {
+    let line = a.panes[p].folds[fold].from
+    let y = a.line_y(p, line)
+    a.open_line(p, line)
+    a.hold(p, line, y)
+}
+
+/// The pane and the fold under a point.
+fn App.fold_under(a: App, x: f32, y: f32) -> Option<(u64, u64)> {
+    for p in 0..a.panes.len() {
+        let left = a.geo.pane_x(p)
+        if a.panes[p].folds.is_empty() || x < left || x >= left + a.geo.pane_w() { continue }
+        let row = std.num.max<f64>((y.to_f64() + a.top(p)) / a.geo.cell_h.to_f64(), 0.0).to_u64()
+        if row >= a.panes[p].row_of(a.panes[p].lines()) { return .None }
+        return match a.panes[p].fold_at(a.panes[p].spot(row).0) { .Some(i) => .Some((p, i)), .None => .None }
+    }
+    .None
+}
+
+// The strips show the whole text, also while a part of it is in a fold. Then their unit is a line
+// and not a row.
+
+/// The place of a line on the strip of its text.
+fn Pane.strip_line(p: Pane, line: u64) -> f64 { (if p.folds.is_empty() { p.row_of(line) } else { line }).to_f64() }
+
+/// The length of a strip.
+fn Pane.strip_len(p: Pane) -> f64 { std.num.max<f64>(p.strip_line(p.lines()), 1.0) }
+
+/// The place of a row on the strip.
+fn Pane.strip_row(p: Pane, row: f64) -> f64 {
+    if p.folds.is_empty() { return row }
+    if row >= p.row_of(p.lines()).to_f64() { return p.strip_len() }
+    let (line, _) = p.spot(row.to_u64())
+    let (first, end) = p.strip_part(line)
+    let from = p.row_of(first)
+    first.to_f64() + (row - from.to_f64()) * (end - first).to_f64() / (p.row_of(end) - from).to_f64()
+}
+
+/// The row at a place on the strip.
+fn Pane.row_of_strip(p: Pane, at: f64) -> f64 {
+    if p.folds.is_empty() { return at }
+    let line = at.to_u64()
+    if line >= p.lines() { return p.row_of(p.lines()).to_f64() }
+    let (first, end) = p.strip_part(line)
+    let from = p.row_of(first)
+    from.to_f64() + (at - first.to_f64()) * (p.row_of(end) - from).to_f64() / (end - first).to_f64()
+}
+
+/// The lines of the fold that hides a line, or only this line.
+priv fn Pane.strip_part(p: Pane, line: u64) -> (u64, u64) {
+    match p.fold_at(line) { .Some(i) => (p.folds[i].from, p.folds[i].to), .None => (line, line + 1) }
+}
+
+// The look of a fold: a quiet band across the two texts and the gutter.
+
+fn App.fold_ink(a: App, fold: u64) -> ui.Color {
+    if a.over == .Some(fold) { a.theme.text().with_alpha(0.055) } else { a.theme.raised() }
+}
+
+/// Paint the color behind the folds of a text.
+fn fold_backs(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
+    for i in 0..a.panes[p].folds.len() {
+        let y = a.line_y(p, a.panes[p].folds[i].from)
+        if y + g.cell_h < 0.0 || y > g.h { continue }
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, g.pane_w(), g.cell_h), fill: a.fold_ink(i) })
+    }
+}
+
+/// Join the two sides of each fold in the gutter.
+fn fold_joins(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
+    for i in 0..a.panes[link].folds.len() {
+        let l = a.line_y(link, a.panes[link].folds[i].from)
+        let r = a.line_y(link + 1, a.panes[link + 1].folds[i].from)
+        if (l + g.cell_h < 0.0 && r + g.cell_h < 0.0) || (l > g.h && r > g.h) { continue }
+        vessel(g.gutter_w(), l, l + g.cell_h, r, r + g.cell_h, a.fold_ink(i), a.fold_ink(i), mut v)
+    }
+}
+
+/// Paint the number of lines in a fold.
+fn fold_words(a: App, g: Geo, p: u64, fold: u64, y: f32, width: f32, mut v: ui.View<Msg>) {
+    let _ = v.paint_text(a.panes[p].fold_label(fold), ui.PaintText {
+        at: ui.Rect.new(0.0, y, width, g.cell_h), font: ui.Font.sized(a.theme.size * 0.9, ui.FACE_MEDIUM)
+        color: if a.over == .Some(fold) { a.theme.text() } else { a.theme.ash() }
+    })
+}

@@ -107,6 +107,7 @@ priv fn App.go_to_byte(mut a: App, p: u64, place: str) {
 priv fn App.show_at(mut a: App, p: u64, line: u64, at: u64) {
     a.active = p
     a.panes[p].place(at, false)
+    a.open_line(p, line)
     let y = a.line_y(p, line)
     if y < 0.0 || y + a.geo.cell_h > a.geo.h { a.scroll_to_row(p, a.panes[p].row_of(line)) }
     a.follow_caret()

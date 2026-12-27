@@ -17,6 +17,8 @@ pub struct Settings {
     pub size: u64 = SIZE_NORMAL
     pub tab: u64 = 4
     pub wrap: bool = false
+    /// Hide the lines that did not change.
+    pub collapse: bool = false
     pub colors: bool = true
     pub space: diff.Space = .Exact
     pub blank: bool = false
@@ -33,6 +35,7 @@ pub enum SetDo {
     NormalSize
     Tab { n: u64 }
     Wrap { on: bool }
+    Collapse { on: bool }
     Colors { on: bool }
     Space { space: diff.Space }
     Blank { on: bool }
@@ -55,6 +58,7 @@ fn Settings.apply(mut s: Settings, what: SetDo) {
         .NormalSize => s.size = SIZE_NORMAL
         .Tab { n } => s.tab = n
         .Wrap { on } => s.wrap = on
+        .Collapse { on } => s.collapse = on
         .Colors { on } => s.colors = on
         .Space { space } => s.space = space
         .Blank { on } => s.blank = on
@@ -83,7 +87,7 @@ fn Settings.add(mut s: Settings, o: diff.Options) {
 fn Settings.text(s: Settings) -> str {
     let look = match s.look { .System => "system", .Dark => "dark", .Light => "light" }
     let space = match s.space { .All => "all", .Change => "change", _ => "exact" }
-    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n"
+    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncollapse = ${s.collapse}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n"
 }
 
 /// Read the text of a settings file. A line that is not correct keeps the normal value.
@@ -102,6 +106,7 @@ fn settings_of(text: str) -> Settings {
             "size" => if n >= SIZE_MIN && n <= SIZE_MAX { s.size = n }
             "tab" => if n >= 1 && n <= 16 { s.tab = n }
             "wrap" => s.wrap = on
+            "collapse" => s.collapse = on
             "colors" => s.colors = value != "false"
             "ignore-space" => s.space = if value == "all" { .All } else if value == "change" { .Change } else { .Exact }
             "ignore-blank-lines" => s.blank = on
@@ -155,6 +160,7 @@ fn Desk.settle(mut d: Desk, set: Settings, o: diff.Options) {
 fn Desk.dress(mut d: Desk) {
     let t = d.theme()
     d.app.dress(t, d.set.wrap, d.set.tab)
+    d.app.set_collapse(d.set.collapse)
     d.files.theme = t
     d.start.theme = t
     d.start.card = d.set.card

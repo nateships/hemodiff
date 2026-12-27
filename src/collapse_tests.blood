@@ -1,0 +1,150 @@
+namespace hemodiff
+
+/// `n` lines. The lines in `other` have a different text.
+priv fn fold_text(n: u64, other: Vec<u64>, word: str) -> str {
+    let out = ""
+    for i in 0..n { if other.contains(i) { out.push("${word} ${i}\n") } else { out.push("line ${i}\n") } }
+    out
+}
+
+/// Two texts with changes in the lines 5000 and 15000, and the option on.
+priv fn fold_app() -> App {
+    let a = App.new(Pane.new("l", fold_text(20000, [5000, 15000], "old")), Pane.new("r", fold_text(20000, [5000, 15000], "new")), diff.Options {})
+    a.fit(Geo {})
+    a.set_collapse(true)
+    a
+}
+
+priv fn fold_rows(a: App, p: u64) -> u64 { a.panes[p].row_of(a.panes[p].lines()) }
+
+priv fn fold_tap(mut a: App, x: f32, y: f32) {
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, .Down { g: a.geo, x, y, clicks: 1, mods: ui.Mods {} }, mut cmds)
+    on(mut a, .Up, mut cmds)
+}
+
+priv fn fold_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, .Key { g: a.geo, key, mods }, mut cmds)
+}
+
+/// The line of the caret of the active text.
+priv fn fold_caret(a: App) -> u64 { a.panes[a.active].line_of(a.panes[a.active].sel.caret) }
+
+test "20,000 lines with two changes are on one screen" {
+    let a = fold_app()
+    for p in 0u64..2 {
+        assert fold_rows(a, p) * 20 <= 700
+        assert a.panes[p].folds.len() == 3
+        // Three lines stay on each side of the change.
+        assert a.panes[p].fold_at(4996) is .Some(_) && a.panes[p].fold_at(5004) is .Some(_)
+        for line in 4997u64..5004 { assert a.panes[p].fold_at(line) is .None }
+    }
+    assert a.panes[0].fold_label(1) == "9,993 unchanged lines"
+    a.set_collapse(false)
+    assert a.panes[0].folds.is_empty() && fold_rows(a, 0) == 20001
+}
+
+test "the next change, a copy and an undo operate with folds" {
+    let a = fold_app()
+    a.go(0)
+    assert fold_caret(a) == 5000
+    a.step(1)
+    assert fold_caret(a) == 15000
+    let before = "${a.panes[1].doc.text()}"
+    a.put(Badge { chunk: 0, from: .Left }, false)
+    assert a.panes[1].line_text(5000) == "old 5000"
+    assert a.links[0].chunks.len() == 1
+    // The copied lines stay visible, and the text stays short.
+    assert a.panes[1].fold_at(5000) is .None && a.panes[0].fold_at(5000) is .None
+    assert fold_rows(a, 1) < 50
+    fold_key(mut a, .Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert a.panes[1].doc.text() == before
+    assert a.links[0].chunks.len() == 2 && fold_rows(a, 1) < 50
+}
+
+test "a click opens a fold and keeps its place" {
+    let a = fold_app()
+    let y = a.line_y(1, a.panes[1].folds[1].from)
+    let line = a.panes[1].folds[1].from
+    fold_tap(mut a, a.geo.pane_x(1) + 200.0, y + 5.0)
+    assert a.panes[0].folds.len() == 2 && a.panes[1].folds.len() == 2
+    assert a.panes[1].fold_at(line) is .None
+    assert (a.line_y(1, line) - y).abs() < 1.0
+}
+
+test "Find and Go to Line open the fold of their line" {
+    let a = fold_app()
+    a.active = 0
+    a.open_find()
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, .Text { g: a.geo, text: "line 9000" }, mut cmds)
+    assert fold_caret(a) == 9000
+    assert a.panes[0].fold_at(9000) is .None && a.panes[0].fold_at(6000) is .None
+    a.go_to(0, "17001")
+    assert a.panes[0].fold_at(17000) is .None && a.panes[1].fold_at(17000) is .None
+}
+
+test "an edit keeps the folds, and a line in a fold is never the line of the caret" {
+    let a = fold_app()
+    a.active = 0
+    a.panes[0].place(a.panes[0].line_start(9000), false)
+    a.show_caret()
+    assert a.panes[0].fold_at(9000) is .None && fold_rows(a, 0) < 50
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, .Text { g: a.geo, text: "x" }, mut cmds)
+    assert a.links[0].chunks.len() == 3
+    assert a.panes[0].folds.len() == 4 && fold_rows(a, 0) < 60
+}
+
+test "the caret passes over a fold" {
+    let a = fold_app()
+    a.active = 0
+    let f = a.panes[0].folds[1]
+    a.panes[0].place(a.panes[0].line_start(f.from - 1), false)
+    fold_key(mut a, .Down, ui.Mods {})
+    assert fold_caret(a) == f.to
+    fold_key(mut a, .Up, ui.Mods {})
+    assert fold_caret(a) == f.from - 1
+    assert a.panes[0].folds.len() == 3
+}
+
+test "the strips show the full text while lines are in folds" {
+    let a = fold_app()
+    let (y, _) = a.mark_of(0, 0)
+    assert (y - a.geo.h * 0.25).abs() < 1.0
+    let (second, _) = a.mark_of(1, 1)
+    assert (second - a.geo.h * 0.75).abs() < 1.0
+    for row in 0..fold_rows(a, 0) {
+        let at = a.panes[0].strip_row(row.to_f64())
+        assert (a.panes[0].row_of_strip(at) - row.to_f64()).abs() < 0.01
+    }
+}
+
+test "folds and wrapped lines operate together" {
+    let a = App.new(Pane.new("l", fold_text(200, [100], "old ".repeat(80))), Pane.new("r", fold_text(200, [100], "new")), diff.Options {})
+    a.fit(Geo {})
+    a.wrap = true
+    a.set_collapse(true)
+    assert a.panes[0].folds.len() == 2 && a.panes[1].folds.len() == 2
+    assert fold_rows(a, 0) > fold_rows(a, 1)
+    assert a.panes[0].rows_in(0, 1)[0].fold == .Some(0)
+}
+
+test "blank lines that do not count can make a fold longer on one side" {
+    let left = fold_text(40, [], "")
+    let a = App.new(Pane.new("l", "a\n${left}end\n"), Pane.new("r", "b\n${left.replace("line 20\n", "line 20\n\n\n")}end\n"), diff.Options { ignore_blank: true })
+    a.set_collapse(true)
+    assert a.panes[0].folds.len() == a.panes[1].folds.len()
+    for i in 0..a.panes[0].folds.len() {
+        assert a.panes[0].line_text(a.panes[0].folds[i].from) == a.panes[1].line_text(a.panes[1].folds[i].from)
+    }
+}
+
+test "equal texts are one fold, without the line of the caret" {
+    let a = App.new(Pane.new("l", fold_text(100, [], "")), Pane.new("r", fold_text(100, [], "")), diff.Options {})
+    a.set_collapse(true)
+    assert a.panes[0].folds.len() == 1
+    assert a.panes[0].fold_at(0) is .None
+    assert a.panes[0].fold_label(0) == "96 unchanged lines"
+}

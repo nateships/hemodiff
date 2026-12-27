@@ -108,6 +108,8 @@ priv fn App.select_match(mut a: App, i: u64) {
     let m = a.find.spans[i]
     a.panes[a.active].place(m.start, false)
     a.panes[a.active].place(m.end, true)
+    let line = a.panes[a.active].line_of(m.end)
+    a.open_line(a.active, line)
     a.follow_caret()
     a.show_caret()
 }

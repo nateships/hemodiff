@@ -33,6 +33,7 @@ enum {
     HEMO_LINE = 25,      // Compare > Go to Line
     HEMO_LANGUAGE = 26,  // the user selected a language. `x` is its place in the list
     HEMO_MEANING = 27,   // View > Compare by Meaning
+    HEMO_COLLAPSE = 28,  // View > Collapse Unchanged Lines. `x` is 1 to turn it on
 };
 
 // Get ready for the files that Finder gives to the app. Call this one time,
@@ -55,7 +56,7 @@ uint64_t hemodiff_shell_paths(uint8_t *out, uint64_t cap);
 bool hemodiff_shell_dark(void);
 
 // Show in the View menu which options are on.
-void hemodiff_shell_state(bool wrap, bool space);
+void hemodiff_shell_state(bool wrap, bool space, bool collapse);
 
 // Show a menu of the fixed-width fonts at the pointer. `name` is the font that
 // is in use, or nothing for the font of the system.

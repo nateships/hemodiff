@@ -111,11 +111,13 @@ pub struct App {
     pub links: Vec<Link> = []
     pub bands: Vec<Band> = []
     /// The bands with the rows of each text in place of its lines. The scroll position uses these.
-    /// `flow_at` has the place of each band.
     pub flow: Vec<Band> = []
-    pub flow_at: Vec<u64> = []
     /// True if a long line continues on the next row.
     pub wrap: bool = false
+    /// True if the lines that did not change are in folds.
+    pub collapse: bool = false
+    /// The fold under the pointer.
+    pub over: Option<u64> = .None
     pub theme: Theme = Theme {}
     /// The conflicts of a merge. Their places are the marks of the result pane.
     pub conflicts: Vec<Conflict> = []
@@ -257,16 +259,15 @@ priv fn App.columns(a: App) -> u64 {
 /// Split the lines into rows, and find the rows of each band.
 fn App.layout(mut a: App) {
     let wrap = a.columns()
+    a.hide_equal()
     for p in 0..a.panes.len() {
         if a.panes[p].wrap != wrap { a.panes[p].wrap = wrap; a.panes[p].fold() }
     }
     a.flow.clear()
-    a.flow_at.clear()
     let at: [u64; 3] = [0, 0, 0]
     for i in 0..a.bands.len() {
         let b = a.bands[i]
         a.join_rows(at, b.from[0] - at[0])
-        a.flow_at.push(a.flow.len())
         add_band(mut a.flow, a.rows_at(b.from), a.rows_at(b.to))
         at = b.to
     }
@@ -342,14 +343,12 @@ pub fn App.row_y(a: App, p: u64, row: u64) -> f32 {
     (row.to_f64() * a.geo.cell_h.to_f64() - a.top(p)).to_f32()
 }
 
-/// The number of rows of one text.
-fn App.rows_in(a: App, p: u64) -> f64 { std.num.max(a.panes[p].row_of(a.panes[p].lines()), 1).to_f64() }
-
 /// The place of a band on the strip of pane `p`. A side without lines has a height of 0.
 fn App.mark_of(a: App, p: u64, band: u64) -> (f32, f32) {
-    let b = a.flow[a.flow_at[band]]
-    let scale = a.geo.h.to_f64() / a.rows_in(p)
-    ((b.from[p].to_f64() * scale).to_f32(), (b.len(p).to_f64() * scale).to_f32())
+    let from = a.panes[p].strip_line(a.bands[band].from[p])
+    let to = a.panes[p].strip_line(a.bands[band].to[p])
+    let scale = a.geo.h.to_f64() / a.panes[p].strip_len()
+    ((from * scale).to_f32(), ((to - from) * scale).to_f32())
 }
 
 /// The nearest change on a strip. A mark can be very small, so a click near it is sufficient.
@@ -366,10 +365,11 @@ priv fn App.mark_under(a: App, p: u64, y: f32) -> Option<u64> {
 
 /// The part of the strip of pane `p` that the area shows: its top and its height.
 fn App.shown_in(a: App, p: u64) -> (f32, f32) {
-    let all = a.rows_in(p) * a.geo.cell_h.to_f64()
-    let from = std.num.max<f64>(a.top(p), 0.0)
-    let to = std.num.min<f64>(a.top(p) + a.geo.h.to_f64(), all)
-    let scale = a.geo.h.to_f64() / all
+    let cell_h = a.geo.cell_h.to_f64()
+    let from = a.panes[p].strip_row(std.num.max<f64>(a.top(p), 0.0) / cell_h)
+    let rows = std.num.max(a.panes[p].row_of(a.panes[p].lines()), 1).to_f64()
+    let to = a.panes[p].strip_row(std.num.min<f64>((a.top(p) + a.geo.h.to_f64()) / cell_h, rows))
+    let scale = a.geo.h.to_f64() / a.panes[p].strip_len()
     ((from * scale).to_f32(), (std.num.max<f64>(to - from, 0.0) * scale).to_f32())
 }
 
@@ -386,6 +386,8 @@ fn App.scroll_to_row(mut a: App, p: u64, row: u64) {
 /// Scroll the shortest distance that shows the caret.
 fn App.show_caret(mut a: App) {
     let p = a.active
+    // The new folds do not hide the caret.
+    if a.panes[p].fold_at(a.panes[p].line_of(a.panes[p].sel.caret)) is .Some(_) { a.layout() }
     let (row, col) = a.panes[p].caret_spot()
     let cell_h = a.geo.cell_h
     for _ in 0..4 {
@@ -510,6 +512,8 @@ fn App.put(mut a: App, b: Badge, after: bool) {
         return
     }
     a.panes[to].place(d0, false)
+    // The copied lines are the same now, but they stay visible.
+    if a.collapse { a.panes[to].opens.push(ui.doc.ByteSpan { start: d0, end: d0 + text.len }) }
     a.active = to
     a.edited()
     a.row = row_at(a.flow, source, row)
@@ -618,8 +622,8 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Down { g, x, y, clicks, mods } => { a.fit(g); a.press(x, y, clicks, mods) }
         .Drag { g, x, y } => { a.fit(g); a.dragged(x, y) }
         .Up => a.drag = .None
-        .Hover { g, x, y } => { a.fit(g); a.hover = a.badge_under(x, y) }
-        .Leave => a.hover = .None
+        .Hover { g, x, y } => { a.fit(g); a.point(x, y) }
+        .Leave => { a.hover = .None; a.over = .None }
         .Wheel { g, dx, dy, .. } => {
             a.fit(g)
             a.scroll_by(dy.to_f64())
@@ -668,6 +672,12 @@ fn App.unsaved(a: App) -> bool {
     false
 }
 
+/// Find the button or the fold under the pointer.
+priv fn App.point(mut a: App, x: f32, y: f32) {
+    a.hover = a.badge_under(x, y)
+    a.over = match a.fold_under(x, y) { .Some((_, fold)) => .Some(fold), .None => .None }
+}
+
 /// The reason that a text does not change.
 priv fn App.locked(a: App, p: u64) -> str {
     if a.meaning { "This view shows the ${if a.hex { "bytes" } else { "values" }} only. Press ⌥⌘E to edit the text." } else { "${a.panes[p].name} is read-only." }
@@ -687,6 +697,7 @@ priv fn App.press(mut a: App, x: f32, y: f32, clicks: u32, mods: ui.Mods) {
     }
     let p = std.num.min(std.num.max<f32>(x / (a.geo.pane_w() + a.geo.gutter_w()), 0.0).to_u64(), a.panes.len() - 1)
     if x >= a.geo.pane_x(p) + a.geo.pane_w() { return }
+    if a.fold_under(x, y) is .Some((pane, fold)) { a.open_fold(pane, fold); return }
     let at = a.byte_under(p, x, y)
     let extend = mods.shift && a.active == p
     a.find.typing = false
@@ -703,7 +714,7 @@ priv fn App.dragged(mut a: App, x: f32, y: f32) {
         .None => {}
         .Map { pane } => {
             let at = std.num.min<f64>(std.num.max<f64>((y / a.geo.h).to_f64(), 0.0), 1.0)
-            a.row = std.num.min<f64>(row_at(a.flow, pane, at * a.rows_in(pane)), a.rows())
+            a.row = std.num.min<f64>(row_at(a.flow, pane, a.panes[pane].row_of_strip(at * a.panes[pane].strip_len())), a.rows())
         }
         .Select { pane } => {
             let at = a.byte_under(pane, x, y)

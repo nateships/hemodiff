@@ -19,9 +19,10 @@ uint64_t hemodiff_shell_paths(uint8_t *out, uint64_t cap) {
 
 bool hemodiff_shell_dark(void) { return true; }
 
-void hemodiff_shell_state(bool wrap, bool space) {
+void hemodiff_shell_state(bool wrap, bool space, bool collapse) {
     (void)wrap;
     (void)space;
+    (void)collapse;
 }
 
 void hemodiff_shell_fonts(const uint8_t *name, uint64_t len) {

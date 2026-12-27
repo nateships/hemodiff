@@ -12,7 +12,7 @@ priv fn window() -> Desk needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.s
 }
 
 test "the settings file keeps each setting" {
-    let s = Settings { look: .System, font: "Menlo", size: 18, tab: 8, wrap: true, colors: false, space: .Change, blank: true, ignore_case: true }
+    let s = Settings { look: .System, font: "Menlo", size: 18, tab: 8, wrap: true, collapse: true, colors: false, space: .Change, blank: true, ignore_case: true }
     assert settings_of(s.text()) == s
     assert settings_of(Settings {}.text()) == Settings {}
 }
