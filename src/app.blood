@@ -42,7 +42,13 @@ pub struct Link {
 priv enum Drag { None, Select { pane: u64 }, Map }
 
 /// Work that needs the disk, the clipboard or the window. The window loop does it.
-pub enum Ask { Save, Copy { text: str }, Paste, Poll, Quit }
+pub enum Ask {
+    Save, Copy { text: str }, Paste, Poll, Quit
+    /// The list of files: open a file, copy a file from one side to the other, or read the folders.
+    Open { entry: u64 }, CopyFile { entry: u64, from: Side }, Refresh
+    /// From a file of the list: go to the list, or to the next (1) or the previous (-1) file.
+    Back, NextFile { n: i64 }
+}
 
 pub enum Msg {
     Start
@@ -60,6 +66,8 @@ pub enum Msg {
     Field { field: u64, column: f32, clicks: u32 }
     Tick
     Close
+    /// ⌘W or Escape. In a file of the list it goes back to the list.
+    Back
 }
 
 pub struct App {
@@ -83,6 +91,11 @@ pub struct App {
     drag: Drag = .None
     /// True after the first close request with unsaved text. The next request closes the window.
     leaving: bool = false
+    /// True if the user opened this comparison from the list of files.
+    pub child: bool = false
+    /// The step that found no more changes in a file of the list. The same step again goes to
+    /// the next file.
+    edge: i64 = 0
     /// The exit status when the window closes.
     pub status: u8 = SAME
 }
@@ -265,6 +278,15 @@ fn App.step_in(mut a: App, n: i64, open: bool) {
         if n < 0 && before { to = .Some(i) }
     }
     let what = if open { "conflict" } else { "change" }
+    let edge = a.edge
+    a.edge = 0
+    if a.child && to is .None {
+        if edge == n && a.unsaved() { a.note = "You have unsaved text. Press ⌘S before you go to another file."; return }
+        if edge == n { a.asks.push(.NextFile { n }); return }
+        a.edge = n
+        a.note = if n > 0 { "No more changes. Press again for the next file." } else { "No more changes. Press again for the previous file." }
+        return
+    }
     match to {
         .Some(i) => a.go(i)
         .None => a.note = if a.bands.is_empty() { "The texts are the same." } else if n > 0 { "This is the last ${what}." } else { "This is the first ${what}." }
@@ -415,16 +437,19 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Find { what } => { a.find_do(what); cmds.focus(area_id()) }
         .Field { field, column, clicks } => { a.press_field(field, column, clicks); cmds.focus(area_id()) }
         .Tick => a.asks.push(.Poll)
-        .Close => {
-            let left = a.conflicts_left()
-            if a.leaving || (!a.unsaved() && left == 0) { a.asks.push(.Quit) }
-            else {
-                a.leaving = true
-                a.note = if a.unsaved() { "You have unsaved text. Close again to discard it, or press ⌘S to save." }
-                    else { "${open_conflicts(left)} still open. Close again to stop the merge." }
-            }
-        }
+        .Close => a.leave(.Quit)
+        .Back => a.leave(if a.child { .Back } else { .Quit })
     }
+}
+
+/// Close the window or go back to the list. Unsaved text or an open conflict needs a second
+/// request.
+priv fn App.leave(mut a: App, move how: Ask) {
+    let left = a.conflicts_left()
+    if a.leaving || (!a.unsaved() && left == 0) { a.asks.push(move how); return }
+    a.leaving = true
+    a.note = if a.unsaved() { "You have unsaved text. Close again to discard it, or press ⌘S to save." }
+        else { "${open_conflicts(left)} still open. Close again to stop the merge." }
 }
 
 priv fn App.unsaved(a: App) -> bool {
@@ -511,7 +536,10 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
         if letter(key, 'f') { a.open_find(); return }
         if letter(key, 'g') { a.step_match(if mods.shift { -1 } else { 1 }); return }
     }
-    if key is .Escape { a.close_find(); return }
+    if key is .Escape {
+        if a.find.open { a.close_find() } else if a.child { a.leave(.Back) }
+        return
+    }
     if a.find.typing { a.find_key(key, mods); return }
     if mods.cmd {
         if letter(key, 'a') { a.panes[p].select_all(); return }

@@ -8,21 +8,21 @@ priv const FONT_PT: f32 = 13.0
 /// The header is the title bar of the window, and this is its height. macOS puts the window
 /// buttons in the first `LIGHTS` points, and uses each click in the header to move the window.
 /// Thus the header has no buttons of its own.
-priv const HEADER_H: f32 = 32.0
-priv const LIGHTS: f32 = 76.0
-priv const FOOTER_H: f32 = 32.0
+pub const HEADER_H: f32 = 32.0
+pub const LIGHTS: f32 = 76.0
+pub const FOOTER_H: f32 = 32.0
 
-priv fn ink() -> ui.Color { ui.Color.from_rgb(0x141318, 1.0) }
-priv fn ivory() -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
+fn ink() -> ui.Color { ui.Color.from_rgb(0x141318, 1.0) }
+fn ivory() -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
 priv fn signal() -> ui.Color { ui.Color.from_rgb(0xff3448, 1.0) }
 /// The bars: ink with a little ivory.
-priv fn raised() -> ui.Color { ui.Color.from_rgb(0x1f1d22, 1.0) }
+fn raised() -> ui.Color { ui.Color.from_rgb(0x1f1d22, 1.0) }
 /// Text with less importance: ivory that goes back into the ink.
-priv fn ash() -> ui.Color { ui.Color.from_rgb(0x9d958f, 1.0) }
-priv fn venous() -> ui.Color { ui.Color.from_rgb(0x5468e0, 1.0) }
-priv fn arterial() -> ui.Color { ui.Color.from_rgb(0xdc1f3a, 1.0) }
+fn ash() -> ui.Color { ui.Color.from_rgb(0x9d958f, 1.0) }
+fn venous() -> ui.Color { ui.Color.from_rgb(0x5468e0, 1.0) }
+fn arterial() -> ui.Color { ui.Color.from_rgb(0xdc1f3a, 1.0) }
 
-priv fn plasma() -> ui.Color { ui.Color.from_rgb(0xe8a33d, 1.0) }
+fn plasma() -> ui.Color { ui.Color.from_rgb(0xe8a33d, 1.0) }
 
 /// The color of a part of the code. Each color is pale, so it is clear on the color of a change.
 priv fn tone_ink(tone: syntax.Tone) -> ui.Color {
@@ -51,13 +51,22 @@ priv fn chunk_ink(a: App, link: u64, chunk: u64, s: Side) -> ui.Color {
 fn area_id() -> ui.Id { ui.key("root").child("area") }
 
 /// The strength of the color behind a change. The current change is stronger.
-priv fn tint(here: bool) -> f32 { if here { 0.22 } else { 0.1 } }
+fn tint(here: bool) -> f32 { if here { 0.22 } else { 0.1 } }
 
-priv fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
+fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
 
-pub fn draw(a: App, mut v: ui.View<Msg>) {
+pub fn draw_desk(d: Desk, mut v: ui.View<Msg>) {
+    if d.listing { draw_files(d.files, geo_of(2, 0.0, mut v), mut v) } else { draw(d.app, mut v) }
+}
+
+/// The area between the bars. `used` is the height of the search bar.
+priv fn geo_of(panes: u64, used: f32, mut v: ui.View<Msg>) -> Geo {
     let cell_w = v.measure_text("MMMMMMMMMM", mono(FONT_PT)) / 10.0
-    let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H - (if a.find.open { FIND_H } else { 0.0 }), CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, panes: a.panes.len() }
+    Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H - used, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, panes }
+}
+
+priv fn draw(a: App, mut v: ui.View<Msg>) {
+    let g = geo_of(a.panes.len(), if a.find.open { FIND_H } else { 0.0 }, mut v)
     let root = v.style(ui.Style { bg: .Some(ink()) })
     v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
         header(a, g, mut v)
@@ -70,28 +79,37 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
             }
             map(a, g, mut v)
         }
-        v.on_input { move e =>
-            match e.kind {
-                .Down { button, clicks } if button is .Left => .Send(.Down { g, x: e.x, y: e.y, clicks, mods: e.mods })
-                .Move => .Send(if dragging(a) { .Drag { g, x: e.x, y: e.y } } else { .Hover { g, x: e.x, y: e.y } })
-                .Up { .. } | .Cancel => .Send(.Up)
-                .Leave => .Send(.Leave)
-                .Wheel { dx, dy, precise } => {
-                    let k: f32 = if precise { 1.0 } else { CELL_H * 3.0 }
-                    .Send(.Wheel { g, dx: dx * k, dy: dy * k })
-                }
-                // The window has its own bindings for these keys.
-                .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
-                .Key { key, .. } => .Send(.Key { g, key, mods: e.mods })
-                .Text { text } => .Send(.Text { g, text: text.clone() })
-                _ => .Pass
-            }
-        }
+        area_input(g, dragging(a), mut v)
         footer(a, g, mut v)
     }
+    window_keys(mut v)
+}
+
+/// Send the input of the last box to the state.
+fn area_input(g: Geo, drags: bool, mut v: ui.View<Msg>) {
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button, clicks } if button is .Left => .Send(.Down { g, x: e.x, y: e.y, clicks, mods: e.mods })
+            .Move => .Send(if drags { .Drag { g, x: e.x, y: e.y } } else { .Hover { g, x: e.x, y: e.y } })
+            .Up { .. } | .Cancel => .Send(.Up)
+            .Leave => .Send(.Leave)
+            .Wheel { dx, dy, precise } => {
+                let k: f32 = if precise { 1.0 } else { CELL_H * 3.0 }
+                .Send(.Wheel { g, dx: dx * k, dy: dy * k })
+            }
+            // The window has its own bindings for these keys.
+            .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
+            .Key { key, .. } => .Send(.Key { g, key, mods: e.mods })
+            .Text { text } => .Send(.Text { g, text: text.clone() })
+            _ => .Pass
+        }
+    }
+}
+
+fn window_keys(mut v: ui.View<Msg>) {
     let close: u8 = 'w'
     let quit: u8 = 'q'
-    v.key(.Char { ch: close.to_u32() }, ui.Mods { cmd: true }, .Close)
+    v.key(.Char { ch: close.to_u32() }, ui.Mods { cmd: true }, .Back)
     v.key(.Char { ch: quit.to_u32() }, ui.Mods { cmd: true }, .Close)
 }
 
@@ -194,17 +212,20 @@ fn counter(a: App) -> str {
     }
 }
 
-/// The name of a text. A path that is too long for its space shows only the file name.
 priv fn title(a: App, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
-    let name = a.panes[p].name.clone()
+    let full = a.panes[p].modified()
+    let state = if a.panes[p].read_only { "read-only" } else if full { "unsaved" } else { "" }
+    title_of(a.panes[p].name, state, blood_of(a, p), full, p, inset, width, mut v)
+}
+
+/// A name and a state after its drop. The drop is hollow when the text is saved, and full when
+/// the text needs a save. A path that is too long for its space shows only the file name.
+fn title_of(name: str, state: str, blood: ui.Color, full: bool, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
     let leaf = try { std.path.file_name_in(.Posix, name)? } catch { std.NotFound => name.clone() }
-    let dir = name[0..name.len - leaf.len].clone()
-    let state = if a.panes[p].read_only { "read-only" } else if a.panes[p].modified() { "unsaved" } else { "" }
+    let at = try { std.text.rfind(name, leaf)? } catch { std.NotFound => 0 }
+    let dir = name[0..at].clone()
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("title${p}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
-        // The drop is hollow when the text is saved, and full when the text needs a save.
-        let blood = blood_of(a, p)
-        let full = a.panes[p].modified()
         v.paint_rect(ui.PaintRect {
             at: ui.Rect.new(inset + 14.0, HEADER_H / 2.0 - 5.0, 10.0, 10.0), radius: 5.0
             fill: if full { blood } else { blood.with_alpha(0.18) }, border_w: 1.5, border_color: blood
@@ -214,7 +235,7 @@ priv fn title(a: App, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
         let strong = ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
         let whole = v.measure_text(dir, line) + v.measure_text(leaf, strong) + v.measure_text(state, line)
         if x + whole + 24.0 > width { dir = "" }
-        for (text, font, color) in [(dir, line, ash()), (leaf, strong, ivory()), (state, line, blood)] {
+        for (text, font, color) in [(dir, line, ash()), (leaf, strong, ivory()), (state.clone(), line, blood)] {
             if text.len == 0 { continue }
             let w = v.measure_text(text, font)
             v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, (HEADER_H - CELL_H) / 2.0, w + 4.0, CELL_H), font, color })
@@ -373,7 +394,7 @@ priv fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
 
 /// A curved band from the left edge `l0..l1` to the right edge `r0..r1`. The band is upright
 /// slices of one pixel, because triangles show a seam at each shared edge.
-priv fn vessel(width: f32, l0: f32, l1: f32, r0: f32, r1: f32, from: ui.Color, to: ui.Color, mut v: ui.View<Msg>) {
+fn vessel(width: f32, l0: f32, l1: f32, r0: f32, r1: f32, from: ui.Color, to: ui.Color, mut v: ui.View<Msg>) {
     let slice: f32 = 0.5
     let x: f32 = 0.0
     while x < width {
@@ -462,19 +483,27 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
 }
 
 priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
+    let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
+    let keys = if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
+        else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
+        else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
+    foot(g, text, counter(a), keys, "change", mut v)
+}
+
+/// The bar below the texts: a message, the steps through the changes, and the keys.
+fn foot(g: Geo, text: str, count: str, hints: str, step: str, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
     let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
-    let count = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
-    let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
+    let middle = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
         v.text_box("note", text, .Fill, .Hug, note)
         v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
-            step_button("previous", "Previous change", .Previous, .Step { n: -1 }, mut v)
-            v.text_box("count", counter(a), .Fixed { pt: 120.0 }, .Hug, count)
-            step_button("next", "Next change", .Next, .Step { n: 1 }, mut v)
+            step_button("previous", "Previous ${step}", .Previous, .Step { n: -1 }, mut v)
+            v.text_box("count", count, .Fixed { pt: 120.0 }, .Hug, middle)
+            step_button("next", "Next ${step}", .Next, .Step { n: 1 }, mut v)
         }
         // A narrow window has no space for the keys.
-        v.text_box("keys", if g.w < 1000.0 { "" } else if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" } else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }, .Fill, .Hug, keys)
+        v.text_box("keys", if g.w < 1000.0 { "" } else { hints }, .Fill, .Hug, keys)
     }
 }

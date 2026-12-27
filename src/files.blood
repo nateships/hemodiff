@@ -1,0 +1,282 @@
+/// The list of files in the window: the state, and what each input does to it.
+namespace hemodiff
+
+pub const ROW_H: f32 = 24.0
+
+@derive(Copy, Eq)
+pub enum FileState {
+    Same
+    Changed
+    LeftOnly
+    RightOnly
+    /// The two sides are not two files that hemodiff can compare. The note tells why.
+    Odd
+}
+
+/// One file of the two folders.
+pub struct Entry {
+    pub path: str
+    pub state: FileState
+    pub added: u64 = 0
+    pub deleted: u64 = 0
+    pub note: str = ""
+}
+
+/// One line of the list: a file, or a folder if `entry` is `.None`.
+pub struct Row {
+    /// The path of the folder or of the file.
+    pub path: str
+    pub name: str
+    pub depth: u64
+    pub entry: Option<u64> = .None
+    /// The number of files in a folder that are not the same.
+    pub changes: u64 = 0
+}
+
+/// The two folders of the list. It is empty when the window shows only one comparison.
+pub struct Files {
+    pub left: str = ""
+    pub right: str = ""
+    pub compare: diff.Options = diff.Options {}
+    /// The files in the order of their paths, so the files of a folder are together.
+    pub entries: Vec<Entry> = []
+    pub rows: Vec<Row> = []
+    /// The folders that the user closed.
+    pub closed: Vec<str> = []
+    /// True if the list also shows the files that are the same.
+    pub all: bool = false
+    /// The selected row.
+    pub at: u64 = 0
+    pub top: f32 = 0.0
+    pub geo: Geo = Geo {}
+    pub hover: Option<Badge> = .None
+    pub note: str = ""
+    pub asks: Vec<Ask> = []
+    on_map: bool = false
+}
+
+pub fn Entry.differs(e: Entry) -> bool { !(e.state is .Same) }
+
+/// True if this side has the file.
+pub fn Entry.has(e: Entry, s: Side) -> bool {
+    match e.state { .LeftOnly => s is .Left, .RightOnly => s is .Right, _ => true }
+}
+
+/// Make the rows again. The selection stays on its path if the path still has a row.
+pub fn Files.arrange(mut f: Files) {
+    let here = if f.at < f.rows.len() { f.rows[f.at].path.clone() } else { "" }
+    let rows: Vec<Row> = []
+    // The row of each folder that contains the current file.
+    let open: Vec<u64> = []
+    let hidden = ""
+    for i in 0..f.entries.len() {
+        let e = f.entries[i].clone()
+        if !f.all && !e.differs() { continue }
+        while !open.is_empty() && !e.path.starts_with("${rows[open[open.len() - 1]].path}/") { open.truncate(open.len() - 1) }
+        if hidden != "" && !e.path.starts_with("${hidden}/") { hidden = "" }
+        for at in open { if e.differs() { rows[at].changes += 1 } }
+        if hidden != "" { continue }
+        let from = if open.is_empty() { 0 } else { rows[open[open.len() - 1]].path.len + 1 }
+        // Add the folders that are new on the way to the file.
+        loop {
+            let slash = std.text.find_byte_in(e.path, from, e.path.len, '/')
+            if slash >= e.path.len { break }
+            let dir = e.path[0..slash].clone()
+            rows.push(Row { name: e.path[from..slash].clone(), path: dir.clone(), depth: open.len(), changes: if e.differs() { 1 } else { 0 } })
+            open.push(rows.len() - 1)
+            from = slash + 1
+            if f.closed.contains(dir) { hidden = move dir; break }
+        }
+        if hidden != "" { continue }
+        rows.push(Row { name: e.path[from..e.path.len].clone(), path: e.path.clone(), depth: open.len(), entry: .Some(i) })
+    }
+    f.rows = move rows
+    if f.at >= f.rows.len() { f.at = std.num.max<u64>(f.rows.len(), 1) - 1 }
+    for i in 0..f.rows.len() { if f.rows[i].path == here { f.at = i } }
+    f.scroll(0.0)
+}
+
+pub fn Files.selected(f: Files) -> Option<u64> { if f.at < f.rows.len() { f.rows[f.at].entry } else { .None } }
+
+/// The number of files that are not the same.
+pub fn Files.differences(f: Files) -> u64 {
+    let n: u64 = 0
+    for e in f.entries { if e.differs() { n += 1 } }
+    n
+}
+
+pub fn Files.row_y(f: Files, row: u64) -> f32 { row.to_f32() * ROW_H - f.top }
+
+pub fn Files.scroll(mut f: Files, points: f32) {
+    let most = std.num.max<f32>(f.rows.len().to_f32() * ROW_H - f.geo.h, 0.0)
+    f.top = std.num.min<f32>(std.num.max<f32>(f.top + points, 0.0), most)
+}
+
+/// Select a row and scroll the shortest distance that shows it.
+fn Files.select(mut f: Files, row: i64) {
+    if f.rows.is_empty() { return }
+    f.at = std.num.min(std.num.max<i64>(row, 0).to_u64(), f.rows.len() - 1)
+    let y = f.row_y(f.at)
+    if y < 0.0 { f.scroll(y) } else if y + ROW_H > f.geo.h { f.scroll(y + ROW_H - f.geo.h) }
+}
+
+/// Select the next (1) or the previous (-1) file that is not the same.
+fn Files.step(mut f: Files, n: i64) {
+    let i = f.at.to_i64() + n
+    while i >= 0 && i < f.rows.len().to_i64() {
+        if f.rows[i.to_u64()].entry is .Some(e) && f.entries[e].differs() { f.select(i); return }
+        i += n
+    }
+    f.note = if n > 0 { "This is the last file." } else { "This is the first file." }
+}
+
+/// True if the row has a button that copies from this side.
+pub fn Files.offers(f: Files, row: u64, from: Side) -> bool {
+    let .Some(i) = f.rows[row].entry else { return false }
+    f.entries[i].state is .Changed | .LeftOnly | .RightOnly
+}
+
+/// The center of a button, relative to the gutter.
+pub fn Files.badge_at(f: Files, b: Badge) -> (f32, f32) {
+    let half = BUTTON_W / 2.0
+    (f.geo.gutter_w() / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), f.row_y(b.chunk) + ROW_H / 2.0)
+}
+
+/// The button at a point. `chunk` of the badge is the row.
+priv fn Files.badge_under(f: Files, x: f32, y: f32) -> Option<Badge> {
+    let row = ((y + f.top) / ROW_H).to_u64()
+    if y < 0.0 || row >= f.rows.len() { return .None }
+    for from in [Side.Left, Side.Right] {
+        let b = Badge { chunk: row, from }
+        let (bx, _) = f.badge_at(b)
+        if f.offers(row, from) && std.f32.abs(x - f.geo.pane_w() - bx) <= BUTTON_W / 2.0 { return .Some(b) }
+    }
+    .None
+}
+
+pub fn Files.describe(f: Files, b: Badge) -> str {
+    let .Some(i) = f.rows[b.chunk].entry else { return "" }
+    let e = f.entries[i].clone()
+    let place = match b.from { .Left => "right", .Right => "left" }
+    if !e.has(b.from) { return "Move ${e.path} on the ${place} to the Trash" }
+    if e.has(b.from.other()) { "Copy ${e.path} to the ${place}. The old file goes to the Trash" } else { "Copy ${e.path} to the ${place}" }
+}
+
+/// Open or close the folder of a row, or open the file.
+priv fn Files.activate(mut f: Files) {
+    if f.at >= f.rows.len() { return }
+    if f.rows[f.at].entry is .Some(i) {
+        let e = f.entries[i].clone()
+        if e.state is .Odd { f.note = "${e.path}: ${e.note}" } else { f.asks.push(.Open { entry: i }) }
+        return
+    }
+    f.fold(!f.closed.contains(f.rows[f.at].path))
+}
+
+priv fn Files.fold(mut f: Files, close: bool) {
+    let path = f.rows[f.at].path.clone()
+    f.closed.retain({ c => c != path })
+    if close { f.closed.push(move path) }
+    f.arrange()
+}
+
+fn Files.on(mut f: Files, move msg: Msg) {
+    match msg {
+        .Down { g, x, y, clicks, mods: _ } => { f.geo = g; f.press(x, y, clicks) }
+        .Drag { g, y, .. } => { f.geo = g; if f.on_map { f.jump(y) } }
+        .Up => f.on_map = false
+        .Hover { g, x, y } => { f.geo = g; f.hover = f.badge_under(x, y) }
+        .Leave => f.hover = .None
+        .Wheel { g, dy, .. } => { f.geo = g; f.hover = .None; f.scroll(dy) }
+        .Key { g, key, mods } => { f.geo = g; f.note = ""; f.press_key(key, mods) }
+        .Text { g, text } => {
+            f.geo = g
+            if text == "=" { f.all = !f.all; f.arrange() }
+        }
+        .Step { n } => { f.note = ""; f.step(n) }
+        .Close | .Back => f.asks.push(.Quit)
+        .Start | .Find { .. } | .Field { .. } | .Tick => {}
+    }
+}
+
+/// Move the middle of the visible part to a place on the strip.
+priv fn Files.jump(mut f: Files, y: f32) {
+    f.top = y / f.geo.h * f.rows.len().to_f32() * ROW_H - f.geo.h / 2.0
+    f.scroll(0.0)
+}
+
+priv fn Files.press(mut f: Files, x: f32, y: f32, clicks: u32) {
+    f.note = ""
+    if x >= f.geo.w - MAP { f.on_map = true; f.jump(y); return }
+    if f.badge_under(x, y) is .Some(b) { f.send(b.chunk, b.from); return }
+    let row = ((y + f.top) / ROW_H).to_u64()
+    if row >= f.rows.len() { return }
+    f.select(row.to_i64())
+    // One click opens or closes a folder, and two clicks open a file.
+    if clicks == 2 || f.rows[row].entry is .None { f.activate() }
+}
+
+priv fn Files.send(mut f: Files, row: u64, from: Side) {
+    if row >= f.rows.len() || !f.offers(row, from) { f.note = "Select a file with a change first."; return }
+    if f.rows[row].entry is .Some(entry) { f.asks.push(.CopyFile { entry, from }) }
+}
+
+priv fn Files.press_key(mut f: Files, key: ui.KeyIn, mods: ui.Mods) {
+    if mods.cmd && mods.opt {
+        match key {
+            .Down => f.step(1)
+            .Up => f.step(-1)
+            .Right => f.send(f.at, .Left)
+            .Left => f.send(f.at, .Right)
+            _ => {}
+        }
+        return
+    }
+    if mods.cmd && letter(key, 'r') { f.asks.push(.Refresh); return }
+    let row = f.at.to_i64()
+    let page = std.num.max<i64>((f.geo.h / ROW_H).to_i64() - 1, 1)
+    let last = f.rows.len().to_i64() - 1
+    let folder = f.at < f.rows.len() && f.rows[f.at].entry is .None
+    match key {
+        .Down => f.select(if mods.cmd { last } else { row + 1 })
+        .Up => f.select(if mods.cmd { 0 } else { row - 1 })
+        .PageDown => f.select(row + page)
+        .PageUp => f.select(row - page)
+        .Home => f.select(0)
+        .End => f.select(last)
+        .Enter | .Space => f.activate()
+        .Right => if folder { f.fold(false) }
+        .Left => if folder && !f.closed.contains(f.rows[f.at].path) { f.fold(true) } else { f.select_parent() }
+        _ => {}
+    }
+}
+
+/// Select the folder that contains the selected row.
+priv fn Files.select_parent(mut f: Files) {
+    if f.at >= f.rows.len() { return }
+    let depth = f.rows[f.at].depth
+    let i = f.at
+    while i > 0 && f.rows[i].depth >= depth { i -= 1 }
+    if f.rows[i].depth < depth { f.select(i.to_i64()) }
+}
+
+// The window has the list, one comparison, or a comparison that the user opened from the list.
+
+pub struct Desk {
+    pub app: App
+    pub files: Files = Files {}
+    /// True while the window shows the list.
+    pub listing: bool = false
+}
+
+fn Desk.one(move app: App) -> Desk { Desk { app } }
+
+fn Desk.list(move files: Files) -> Desk {
+    Desk { app: App.new(Pane.new("", ""), Pane.new("", ""), diff.Options {}), files, listing: true }
+}
+
+pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if !d.listing { on(mut d.app, move msg, mut cmds); return }
+    if msg is .Start | .Step { .. } { cmds.focus(area_id()) }
+    d.files.on(move msg)
+}
