@@ -1,0 +1,49 @@
+namespace hemodiff
+
+/// What the window loop sends to the editor, as "path:line".
+priv fn sent(mut d: Desk) -> str needs { std.sys.Fs } {
+    d.edit()
+    for ask in std.mem.take(mut d.app.asks) { if ask is .Edit { path, line } { return "${path}:${line}" } }
+    ""
+}
+
+test "the editor gets the file and the line of the active side" {
+    provide { std.sys.MemFs, FakeTrash } {
+        std.sys.Fs.write("a.txt", std.bytes.of_str("one\ntwo\nthree\nfour\n"))?
+        std.sys.Fs.write("b.txt", std.bytes.of_str("zero\none\n2\n2b\nthree\nfour\n"))?
+        let d = load_desk(Options { left: "a.txt", right: "b.txt" })?
+        d.app.active = 0
+        d.app.panes[0].place(d.app.panes[0].line_start(3), false)
+        assert sent(mut d) == "a.txt:4"
+        d.app.active = 1
+        d.app.panes[1].place(d.app.panes[1].line_start(4), false)
+        assert sent(mut d) == "b.txt:5" && d.app.note == ""
+        let _ = d.app.panes[1].insert("x")
+        assert sent(mut d) == "b.txt:5" && d.app.note.contains("unsaved")
+    }
+}
+
+test "a side without a file gives the same place on the other side" {
+    provide { std.sys.MemFs, FakeTrash } {
+        std.sys.Fs.write("b.txt", std.bytes.of_str("zero\none\n2\nthree\nfour\n"))?
+        let old = Pane.new("HEAD:b.txt", "one\ntwo\n2b\nthree\nfour\n")
+        old.path = "b.txt"
+        old.read_only = true
+        let d = Desk.one(App.new(old, load_pane("b.txt", "b.txt")?, Compare {}))
+        // Before a change, in it, below the shorter side, and after it.
+        for (line, want) in [(0u64, 2u64), (1, 3), (2, 3), (3, 4), (4, 5)] {
+            d.app.active = 0
+            d.app.panes[0].place(d.app.panes[0].line_start(line), false)
+            assert sent(mut d) == "b.txt:${want}"
+        }
+        std.sys.Fs.remove("b.txt")?
+        assert sent(mut d) == "" && d.app.note.contains("no file")
+    }
+}
+
+test "the settings file keeps the editor" {
+    let s = Settings {}
+    s.apply(.Editor { name: "/usr/local/bin/my editor" })
+    assert settings_of(s.text()).editor == "/usr/local/bin/my editor"
+    assert settings_of("").editor == ""
+}

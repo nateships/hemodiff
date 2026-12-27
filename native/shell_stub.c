@@ -36,3 +36,17 @@ void hemodiff_shell_languages(const uint8_t *names, uint64_t len, uint32_t used)
     (void)len;
     (void)used;
 }
+
+bool hemodiff_shell_edit(const uint8_t *name, uint64_t name_len, const uint8_t *path, uint64_t path_len, uint64_t line) {
+    (void)name;
+    (void)name_len;
+    (void)path;
+    (void)path_len;
+    (void)line;
+    return false;
+}
+
+void hemodiff_shell_editors(const uint8_t *name, uint64_t len) {
+    (void)name;
+    (void)len;
+}

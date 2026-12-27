@@ -1,7 +1,7 @@
 // Use the real window: copy a change, save, and read the file from the disk.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -141,6 +141,21 @@ test("shows the output of two commands", options, async (t) => {
   const { cwd, env } = setup(t, "x alt+cmd+down alt+cmd+right cmd+s cmd+w");
   const r = await run("bash", ["-c", `DYLD_INSERT_LIBRARIES='${driver}' '${hemodiff}' --open --wait <(cat old.txt) <(cat new.txt)`], { cwd, env: { ...env, DYLD_INSERT_LIBRARIES: "" }, timeout });
   assert.deepEqual(r, { code: 0, out: "", err: "" });
+});
+
+test("opens the line of a change in the editor", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+o cmd+w");
+  const own = join(cwd, "Library/Application Support/hemodiff");
+  const editor = join(cwd, "my editor");
+  mkdirSync(own, { recursive: true });
+  writeFileSync(editor, `#!/bin/sh\nprintf '%s\\n' "$@" > "$HOME/sent.part"\nmv "$HOME/sent.part" "$HOME/sent"\n`, { mode: 0o755 });
+  writeFileSync(join(own, "settings"), `editor = ${editor}\n`);
+  const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
+  assert.equal(r.code, 1, r.err);
+  for (let i = 0; i < 50 && !existsSync(join(cwd, "sent")); i += 1) await wait(100);
+  const [path, line] = read("sent").trim().split("\n");
+  assert.equal(realpathSync(path), realpathSync(join(cwd, "old.txt")));
+  assert.equal(line, String(text("three").split("\n").indexOf("three") + 1));
 });
 
 test("shows two images in each view, and closes", options, async (t) => {

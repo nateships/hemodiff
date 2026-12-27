@@ -71,7 +71,12 @@ fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
         hide_list(d, 0, s.patterns, mut v)
         heading(t, "Texts that are the same", mut v)
         hide_list(d, 1, s.same, mut v)
-        heading(t, "Git", mut v)
+        heading(t, "Other apps", mut v)
+        v.row("editor", ui.Box { w: .Fill, h: .Fixed { pt: LINE }, align: .Center }) { mut v =>
+            label(t, "Editor", mut v)
+            word_button(t, "editor_name", "${if s.editor == "" { "Automatic" } else { leaf_of(s.editor) }}  ▾", 170.0, .Set { what: .Editors }, mut v)
+        }
+        v.stack("editor_end", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }) { _ => }
         word_button(t, "git", "Use hemodiff with Git…", INNER, .Setup { what: .Show }, mut v)
         let small = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
         v.stack("space_end", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }) { _ => }

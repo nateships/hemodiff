@@ -1,0 +1,46 @@
+/// Open the file of a comparison in the text editor of the user, at the line of the change.
+namespace hemodiff
+
+fn Desk.edit(mut d: Desk) needs { std.sys.Fs } {
+    if d.starting { return }
+    if d.listing { d.tell("Open a file first, then open it in your editor."); return }
+    if d.viewing() || d.app.hex { d.tell("Only a text can open in your editor."); return }
+    // The view of the values has no lines of the files, so the place comes from the texts.
+    let place = if d.texts is .Some(a) { a.place_to_edit() } else { d.app.place_to_edit() }
+    let .Some((path, line, unsaved)) = place else { d.tell("There is no file on disk to open."); return }
+    d.app.asks.push(.Edit { path, line: line + 1 })
+    if unsaved { d.tell("Your editor has the file without your unsaved changes.") }
+}
+
+/// The file and the line at the caret, and if the file is older than the text. The active side comes
+/// first. If it has no file, such as a version in Git, the result is the same place on another side.
+fn App.place_to_edit(a: App) -> Option<(str, u64, bool)> needs { std.sys.Fs } {
+    let from = a.active
+    let line = a.panes[from].line_of(a.panes[from].sel.caret)
+    for n in 0..a.panes.len() {
+        let p = (from + n) % a.panes.len()
+        if !a.panes[p].on_disk() { continue }
+        let at = if p == from { line } else { a.line_across(from, p, line) }
+        return .Some((a.panes[p].path.clone(), at, a.panes[p].modified()))
+    }
+    .None
+}
+
+priv fn Pane.on_disk(p: Pane) -> bool needs { std.sys.Fs } {
+    if p.read_only || p.path == "" { return false }
+    try { std.sys.Fs.stat(p.path)?.kind is .File } catch { std.sys.IoError { .. } => false }
+}
+
+/// The line of the side `to` that is next to a line of the side `from`.
+priv fn App.line_across(a: App, from: u64, to: u64, line: u64) -> u64 {
+    let last = a.panes[to].lines() - 1
+    let (end, other) = (0u64, 0u64)
+    for b in a.bands {
+        if line < b.from[from] { break }
+        // In a change, the two sides can have a different number of lines.
+        if line < b.to[from] { return std.num.min(b.from[to] + std.num.min(line - b.from[from], std.num.max(b.to[to] - b.from[to], 1) - 1), last) }
+        end = b.to[from]
+        other = b.to[to]
+    }
+    std.num.min(other + line - end, last)
+}

@@ -28,6 +28,8 @@ static void post_data(uint32_t kind, float x, NSData *data) {
     (void)n;
 }
 
+void hemodiff_shell_post(uint32_t kind, NSData *data) { post_data(kind, 0, data); }
+
 static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
     NSMutableData *paths = [NSMutableData data];
     for (NSURL *url in urls) {
@@ -108,6 +110,7 @@ static void install_file_menu(void) {
     add_item(menu, @"Open Git Repository…", HEMO_OPEN_GIT, @"o", cmd | NSEventModifierFlagShift);
     [menu addItem:NSMenuItem.separatorItem];
     add_item(menu, @"Save", HEMO_SAVE, @"s", cmd);
+    add_item(menu, @"Open in Editor", HEMO_EDIT, @"o", cmd | NSEventModifierFlagOption);
     add_menu(menu, 1);
 }
 
