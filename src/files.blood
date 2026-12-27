@@ -52,13 +52,22 @@ pub struct Files {
     /// The tolerance for the pixels of images.
     pub pixels: u8 = 0
     pub git: Git = Git {}
+    /// What the scan leaves out, from the command line, and the number of names it left out.
+    pub exclude: Vec<str> = []
+    pub gitignore: bool = false
+    pub excluded: u64 = 0
     /// The files in the order of their paths, so the files of a folder are together.
     pub entries: Vec<Entry> = []
     pub rows: Vec<Row> = []
     /// The folders that the user closed.
     pub closed: Vec<str> = []
-    /// True if the list also shows the files that are the same.
-    pub all: bool = false
+    pub show: Kinds = .Differences
+    /// The part of a path that the user looks for, and true while the keys go to that field.
+    pub name: Pane = name_field()
+    pub typing: bool = false
+    /// The number of files that the kind and the name hide. The files that are the same are not in
+    /// it, unless the list has to show them.
+    pub filtered: u64 = 0
     /// The selected row.
     pub at: u64 = 0
     pub top: f32 = 0.0
@@ -80,13 +89,14 @@ pub fn Entry.has(e: Entry, s: Side) -> bool {
 /// Make the rows again. The selection stays on its path if the path still has a row.
 pub fn Files.arrange(mut f: Files) {
     let here = if f.at < f.rows.len() { f.rows[f.at].path.clone() } else { "" }
+    f.filtered = 0
     let rows: Vec<Row> = []
     // The row of each folder that contains the current file.
     let open: Vec<u64> = []
     let hidden = ""
     for i in 0..f.entries.len() {
         let e = f.entries[i].clone()
-        if !f.all && !e.differs() { continue }
+        if !f.shows(e) { if e.differs() || f.show is .All { f.filtered += 1 }; continue }
         while !open.is_empty() && !e.path.starts_with("${rows[open[open.len() - 1]].path}/") { open.truncate(open.len() - 1) }
         if hidden != "" && !e.path.starts_with("${hidden}/") { hidden = "" }
         for at in open { if e.differs() { rows[at].changes += 1 } }
@@ -113,10 +123,10 @@ pub fn Files.arrange(mut f: Files) {
 
 pub fn Files.selected(f: Files) -> Option<u64> { if f.at < f.rows.len() { f.rows[f.at].entry } else { .None } }
 
-/// The number of files that are not the same.
+/// The number of files in the list that are not the same.
 pub fn Files.differences(f: Files) -> u64 {
     let n: u64 = 0
-    for e in f.entries { if e.differs() { n += 1 } }
+    for e in f.entries { if e.differs() && f.shows(e) { n += 1 } }
     n
 }
 
@@ -218,12 +228,15 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Key { g, key, mods } => { f.geo = g; f.note = ""; f.press_key(key, mods) }
         .Text { g, text } => {
             f.geo = g
-            if text == "=" && !f.in_git() { f.all = !f.all; f.arrange() }
+            if f.typing { f.name.field_text(text); f.arrange() }
+            else if text == "=" && !f.in_git() { f.choose(if f.show is .All { .Differences } else { .All }) }
         }
         .Step { n } => { f.note = ""; f.step(n) }
         .Close => f.asks.push(.Quit)
         .Back => f.asks.push(.Back)
-        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } => {}
+        .Show { what } => f.choose(what)
+        .Field { column, clicks, .. } => { f.typing = true; f.name.press_column(column, clicks) }
+        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } => {}
     }
 }
 
@@ -235,6 +248,7 @@ priv fn Files.jump(mut f: Files, y: f32) {
 
 priv fn Files.press(mut f: Files, x: f32, y: f32, clicks: u32) {
     f.note = ""
+    f.typing = false
     if f.geo.strip_at(x) is .Some(_) { f.on_map = true; f.jump(y); return }
     if f.badge_under(x, y) is .Some(b) { f.send(b.chunk, b.from); return }
     let row = ((y + f.top) / ROW_H).to_u64()
@@ -253,6 +267,8 @@ fn Files.send(mut f: Files, row: u64, from: Side) {
 }
 
 priv fn Files.press_key(mut f: Files, key: ui.KeyIn, mods: ui.Mods) {
+    if mods.cmd && letter(key, 'f') { f.typing = true; f.name.select_all(); return }
+    if f.typing && f.name_key(key, mods) { return }
     if mods.cmd && mods.opt {
         match key {
             .Down => f.step(1)
@@ -375,7 +391,7 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     if d.viewing() { if msg is .Start | .Step { .. } | .Pic { .. } { cmds.focus(area_id()) }; d.view_on(move msg); return }
     if !d.listing { on(mut d.app, move msg, mut cmds); return }
-    if msg is .Start | .Step { .. } { cmds.focus(area_id()) }
+    if msg is .Start | .Step { .. } | .Show { .. } | .Field { .. } { cmds.focus(area_id()) }
     d.files.on(move msg)
 }
 

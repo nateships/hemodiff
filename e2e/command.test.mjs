@@ -1,7 +1,7 @@
 // Run the command the way a person, an agent or Git does. The tests check the
 // output and the exit status, and that the command always exits without help.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -111,6 +111,33 @@ test("compares two folders", async (t) => {
   assert.equal(r.code, 1);
   assert.match(r.out, /-a\n\+b\n/);
   assert.doesNotMatch(r.out, /same\.txt/);
+});
+
+test("never reads an excluded folder", async (t) => {
+  const { cwd, hemo } = setup(t);
+  const closed = join(cwd, "a/node_modules");
+  mkdirSync(closed, { recursive: true });
+  mkdirSync(join(cwd, "b"));
+  writeFileSync(join(cwd, "a/word.txt"), text("three"));
+  writeFileSync(join(cwd, "b/word.txt"), text("THREE"));
+  writeFileSync(join(cwd, "b/run.log"), "log\n");
+  writeFileSync(join(cwd, "b/.gitignore"), "*.log\n");
+  writeFileSync(join(cwd, "a/.gitignore"), "*.log\n");
+  // hemodiff reports an error if it opens this folder.
+  chmodSync(closed, 0o000);
+  let all, r;
+  try {
+    all = await hemo("--stat", "a", "b");
+    r = await hemo("--stat", "-x", "node_modules", "--gitignore", "a", "b");
+  } finally {
+    chmodSync(closed, 0o755);
+  }
+  // The rights of a folder do not stop root.
+  if (process.getuid() !== 0) assert.equal(all.code, 2);
+  assert.equal(r.code, 1, r.err);
+  assert.equal(r.err, "");
+  assert.match(r.out, /word\.txt/);
+  assert.doesNotMatch(r.out, /node_modules|run\.log/);
 });
 
 test("compares a tar archive with a folder", async (t) => {

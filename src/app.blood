@@ -109,6 +109,8 @@ pub enum Msg {
     Meaning
     /// A change of the rules for tables.
     Rule { what: RuleDo }
+    /// Select which files the list shows.
+    Show { what: Kinds }
     /// A choice for the comparison of images.
     Pic { what: PicDo }
 }
@@ -673,7 +675,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
-        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } => {}
+        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Show { .. } => {}
     }
 }
 

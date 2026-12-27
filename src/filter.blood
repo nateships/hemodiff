@@ -1,0 +1,62 @@
+/// The names that a comparison of folders leaves out. The text output and the list use the same
+/// rules, and archives follow them too.
+namespace hemodiff
+
+pub struct Sieve {
+    /// The patterns of --exclude. They win over the .gitignore files.
+    given: walk.Ignore
+    /// The rules of the .gitignore files on each side. A rule on one side is for the two sides, or
+    /// an ignored file would look like a file that only the other side has.
+    own: Vec<walk.Ignore>
+    gitignore: bool
+    /// The number of names that are left out. A folder is one name, because hemodiff does not read it.
+    pub hidden: u64 = 0
+}
+
+fn Sieve.new(exclude: Vec<str>, gitignore: bool) -> Sieve {
+    let given = walk.Ignore.empty()
+    for pattern in exclude { given.add("", pattern) }
+    Sieve { given, own: [walk.Ignore.empty(), walk.Ignore.empty()], gitignore }
+}
+
+/// The sorted names in a folder of the two sides, without the names that the rules leave out.
+/// `left` and `right` are true if that side has the folder.
+fn Sieve.lists(mut s: Sieve, trees: Vec<Tree>, dir: str, left: bool, right: bool) -> (Vec<std.sys.DirEntry>, Vec<std.sys.DirEntry>)
+    needs { std.sys.Fs } fails { std.sys.IoError, BadUsage }
+{
+    let a: Vec<std.sys.DirEntry> = if left { trees[0].list(dir)? } else { [] }
+    let b: Vec<std.sys.DirEntry> = if right { trees[1].list(dir)? } else { [] }
+    if s.gitignore {
+        s.read_rules(0, trees[0], dir, a)?
+        s.read_rules(1, trees[1], dir, b)?
+    }
+    let gone: Vec<str> = []
+    a.retain({ e => s.keeps(dir, e) || { gone.push(e.name.clone()); false } })
+    // The names are in order, so one walk finds the names that the two sides leave out.
+    let i: u64 = 0
+    let more: u64 = 0
+    b.retain({ e =>
+        if s.keeps(dir, e) { return true }
+        while i < gone.len() && std.text.cmp(gone[i], e.name) is .Less { i += 1 }
+        if i == gone.len() || gone[i] != e.name { more += 1 }
+        false
+    })
+    s.hidden += gone.len() + more
+    (a, b)
+}
+
+/// Read the .gitignore file of a folder. Git does not follow a link with this name.
+priv fn Sieve.read_rules(mut s: Sieve, side: u64, t: Tree, dir: str, names: Vec<std.sys.DirEntry>) needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    for e in names {
+        if e.name != ".gitignore" || !(e.kind is .File) { continue }
+        let bytes = t.read(if dir == "" { ".gitignore" } else { "${dir}/.gitignore" })?
+        s.own[side].add_bytes_tiered(dir, .UnderRoot, bytes.view_of(), .Gitignore)
+    }
+}
+
+priv fn Sieve.keeps(s: Sieve, dir: str, e: std.sys.DirEntry) -> bool {
+    let path = if dir == "" { e.name.clone() } else { "${dir}/${e.name}" }
+    let kind: walk.EntryKind = if e.kind is .Dir { .Dir } else { .File }
+    if s.given.verdict(path, kind) is .Some(out) { return !out }
+    !s.own[0].ignored(path, kind) && !s.own[1].ignored(path, kind)
+}

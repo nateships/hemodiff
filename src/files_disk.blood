@@ -3,7 +3,7 @@ namespace hemodiff
 
 /// Compare two folders, archives or databases and make the list.
 fn load_files(o: Options, move trees: Vec<Tree>) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare.clone(), rules: o.rules.clone(), pixels: o.pixels }
+    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare.clone(), rules: o.rules.clone(), pixels: o.pixels, exclude: o.exclude.clone(), gitignore: o.gitignore }
     f.scan()?
     f.step_first()
     f
@@ -33,15 +33,16 @@ fn Files.scan(mut f: Files) needs { std.sys.Fs, std.sys.Process } fails { std.sy
         f.trees = move trees
     }
     let out: Vec<Entry> = []
-    scan_folder(f, "", true, true, mut out)?
+    let sieve = Sieve.new(f.exclude, f.gitignore)
+    scan_folder(f, mut sieve, "", true, true, mut out)?
     f.entries = move out
+    f.excluded = sieve.hidden
     f.arrange()
 }
 
 /// Add the files of one folder. `left` and `right` are true if that side has the folder.
-priv fn scan_folder(f: Files, dir: str, left: bool, right: bool, mut out: Vec<Entry>) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let a: Vec<std.sys.DirEntry> = if left { f.trees[0].list(dir)? } else { [] }
-    let b: Vec<std.sys.DirEntry> = if right { f.trees[1].list(dir)? } else { [] }
+priv fn scan_folder(f: Files, mut sieve: Sieve, dir: str, left: bool, right: bool, mut out: Vec<Entry>) needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    let (a, b) = sieve.lists(f.trees, dir, left, right)?
     let i: u64 = 0
     let j: u64 = 0
     while i < a.len() || j < b.len() {
@@ -53,7 +54,7 @@ priv fn scan_folder(f: Files, dir: str, left: bool, right: bool, mut out: Vec<En
         let old: Option<std.sys.FileKind> = if order is .Greater { .None } else { .Some(a[i].kind) }
         let new: Option<std.sys.FileKind> = if order is .Less { .None } else { .Some(b[j].kind) }
         // One entry that hemodiff cannot read does not stop the list.
-        try { scan_entry(f, path, old, new, mut out)? } catch {
+        try { scan_entry(f, mut sieve, path, old, new, mut out)? } catch {
             std.sys.IoError { kind, .. } => out.push(Entry { path: path.clone(), state: .Odd, note: kind.message() })
             BadUsage { message } => out.push(Entry { path: path.clone(), state: .Odd, note: move message })
         }
@@ -62,15 +63,15 @@ priv fn scan_folder(f: Files, dir: str, left: bool, right: bool, mut out: Vec<En
     }
 }
 
-priv fn scan_entry(f: Files, path: str, old: Option<std.sys.FileKind>, new: Option<std.sys.FileKind>, mut out: Vec<Entry>)
+priv fn scan_entry(f: Files, mut sieve: Sieve, path: str, old: Option<std.sys.FileKind>, new: Option<std.sys.FileKind>, mut out: Vec<Entry>)
     needs { std.sys.Fs } fails { std.sys.IoError, BadUsage }
 {
     let left = f.trees[0]
     let right = f.trees[1]
     match (old, new) {
-        (.Some(.Dir), .Some(.Dir)) => scan_folder(f, path, true, true, mut out)?
-        (.Some(.Dir), .None) => scan_folder(f, path, true, false, mut out)?
-        (.None, .Some(.Dir)) => scan_folder(f, path, false, true, mut out)?
+        (.Some(.Dir), .Some(.Dir)) => scan_folder(f, mut sieve, path, true, true, mut out)?
+        (.Some(.Dir), .None) => scan_folder(f, mut sieve, path, true, false, mut out)?
+        (.None, .Some(.Dir)) => scan_folder(f, mut sieve, path, false, true, mut out)?
         (.Some(.File), .Some(.File)) => out.push(f.pair_of(path, left.read(path)?, right.read(path)?))
         (.Some(.File), .None) => out.push(entry_of(path, .LeftOnly, left.read(path)?, [], f.compare))
         (.None, .Some(.File)) => out.push(entry_of(path, .RightOnly, [], right.read(path)?, f.compare))
