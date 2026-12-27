@@ -1,0 +1,33 @@
+namespace hemodiff
+
+test "a newer release shows how to get it" {
+    let brew = update_notice("0.9.0", 200, "v0.10.0", true)
+    assert brew.title == "hemodiff 0.10.0 is available"
+    assert brew.value == "brew upgrade --cask hemodiff" && brew.text.ends_with(brew.value)
+    let page = update_notice("0.9.9", 200, "v1.0.0", false)
+    assert page.value == "https://github.com/nateships/hemodiff/releases/latest"
+}
+
+test "the same or an older release is no update" {
+    for tag in ["v0.10.0", "0.10.0", "v0.9.9", "v0.0.11"] {
+        let n = update_notice("0.10.0", 200, tag, true)
+        assert n.title == "hemodiff is up to date" && n.value == ""
+    }
+}
+
+test "a check without a usable answer says why" {
+    assert update_notice("0.1.0", 0, "", true).title == "hemodiff cannot reach GitHub"
+    assert update_notice("0.1.0", 404, "", true).title == "There is no release yet"
+    for (status, tag) in [(200u64, ""), (200, "v1"), (200, "v1.x.0"), (403, ""), (500, "")] {
+        let n = update_notice("0.1.0", status, tag, true)
+        assert n.title == "GitHub did not give the newest version" && n.value == ""
+    }
+}
+
+test "Homebrew installed the app if the cask has a folder" {
+    provide { std.sys.MemFs } {
+        assert !from_brew()
+        std.sys.Fs.make_dir_all("/opt/homebrew/Caskroom/hemodiff")?
+        assert from_brew()
+    }
+}

@@ -82,6 +82,7 @@ fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
         v.stack("space_end", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }) { _ => }
         v.text_box("merge", "A merge always compares the exact text.", .Fill, .Fixed { pt: 16.0 }, small)
         v.text_box("command", "The CLI does not use these settings.", .Fill, .Fixed { pt: 16.0 }, small)
+        v.text_box("version", "hemodiff ${VERSION}", .Fill, .Fixed { pt: 32.0 }, small)
     }
 }
 

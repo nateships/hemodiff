@@ -133,8 +133,16 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
             let _ = r.send(mut d, ui.app.MAIN, .Start, desk_on)
         }
         while next_native() is .Some(event) {
-            if event is .Press { key, mods } { let _ = r.send(mut d, ui.app.MAIN, .Key { g: d.geo(), key, mods }, desk_on) }
-            else { d.native(event) }
+            match event {
+                .Press { key, mods } => { let _ = r.send(mut d, ui.app.MAIN, .Key { g: d.geo(), key, mods }, desk_on) }
+                .About => ShellSys.about(std.bytes.of_str(VERSION))
+                .CheckUpdate => ShellSys.check()
+                .Release { status, tag } => {
+                    let n = update_notice(VERSION, status, tag, from_brew())
+                    ShellSys.notice(std.bytes.of_str(n.title), std.bytes.of_str(n.text), std.bytes.of_str(n.button), std.bytes.of_str(n.value))
+                }
+                _ => d.native(event)
+            }
             r.invalidate(ui.app.MAIN)
         }
         for what in std.mem.take(mut d.set_asks) {
@@ -401,8 +409,8 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
         .Patch { all } => { d.copy_patch(all); return }
         .Edit => { d.edit(); return }
         .Editor { name } => { d.set_asks.push(.Editor { name: name.clone() }); return }
-        // The window loop sends this as a key.
-        .Press { .. } => return
+        // The window loop does these.
+        .Press { .. } | .About | .CheckUpdate | .Release { .. } => return
         .New => {}
     }
     let args: Vec<str> = ["--start", "--"]

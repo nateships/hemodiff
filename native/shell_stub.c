@@ -50,3 +50,22 @@ void hemodiff_shell_editors(const uint8_t *name, uint64_t len) {
     (void)name;
     (void)len;
 }
+
+void hemodiff_shell_about(const uint8_t *version, uint64_t len) {
+    (void)version;
+    (void)len;
+}
+
+void hemodiff_shell_check(void) {}
+
+void hemodiff_shell_notice(const uint8_t *title, uint64_t title_len, const uint8_t *text, uint64_t text_len,
+                           const uint8_t *button, uint64_t button_len, const uint8_t *value, uint64_t value_len) {
+    (void)title;
+    (void)title_len;
+    (void)text;
+    (void)text_len;
+    (void)button;
+    (void)button_len;
+    (void)value;
+    (void)value_len;
+}

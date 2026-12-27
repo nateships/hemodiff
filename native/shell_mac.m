@@ -30,6 +30,8 @@ static void post_data(uint32_t kind, float x, NSData *data) {
 
 void hemodiff_shell_post(uint32_t kind, NSData *data) { post_data(kind, 0, data); }
 
+void hemodiff_shell_answer(uint32_t status, NSData *tag) { post_data(HEMO_ANSWER, status, tag); }
+
 static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
     NSMutableData *paths = [NSMutableData data];
     for (NSURL *url in urls) {
@@ -114,17 +116,21 @@ static void install_file_menu(void) {
     add_menu(menu, 1);
 }
 
-static void install_settings_item(void) {
+static void install_app_items(void) {
     NSMenu *menu = [NSApp.mainMenu itemAtIndex:0].submenu;
     // The toolkit uses the title of the window as the name of the app.
     for (NSMenuItem *old in menu.itemArray) {
         if (old.action == @selector(hide:)) old.title = @"Hide hemodiff";
         if ([old.keyEquivalent isEqualToString:@"q"]) old.title = @"Quit hemodiff";
     }
-    NSMenuItem *item = add_item(menu, @"Settings…", HEMO_SETTINGS, @",", NSEventModifierFlagCommand);
-    [menu removeItem:item];
-    [menu insertItem:item atIndex:0];
-    [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+    NSArray<NSMenuItem *> *others = menu.itemArray;
+    [menu removeAllItems];
+    add_item(menu, @"About hemodiff", HEMO_ABOUT, @"", 0);
+    add_item(menu, @"Check for Updates…", HEMO_CHECK, @"", 0);
+    [menu addItem:NSMenuItem.separatorItem];
+    add_item(menu, @"Settings…", HEMO_SETTINGS, @",", NSEventModifierFlagCommand);
+    [menu addItem:NSMenuItem.separatorItem];
+    for (NSMenuItem *item in others) [menu addItem:item];
 }
 
 // The toolkit has a View menu. These items go before its own items.
@@ -195,7 +201,7 @@ void hemodiff_shell_install(void) {
     if (g_events == nil) return;
     g_menu = [HemoMenu new];
     install_file_menu();
-    install_settings_item();
+    install_app_items();
     install_view_items();
     install_compare_menu();
     // The toolkit has no event for two fingers on the trackpad.

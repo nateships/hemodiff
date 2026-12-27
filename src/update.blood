@@ -1,0 +1,49 @@
+/// The answer to Check for Updates. hemodiff asks GitHub only when the user selects this menu item,
+/// and it never installs a version. native/about_mac.m gets the answer and shows the words.
+namespace hemodiff
+
+priv const CASKROOMS: [str; 2] = ["/opt/homebrew/Caskroom/hemodiff", "/usr/local/Caskroom/hemodiff"]
+priv const BREW: str = "brew upgrade --cask hemodiff"
+priv const DOWNLOADS: str = "https://github.com/nateships/hemodiff/releases/latest"
+
+/// A message with a button. The button copies the command or opens the address in `value`. Without a
+/// value, the message has no such button.
+struct Notice { title: str, text: str, button: str = "", value: str = "" }
+
+/// The three numbers of a version such as `v1.20.3`.
+priv fn numbers_of(version: str) -> Option<[u64; 3]> {
+    let text = if version.starts_with("v") { version[1..version.len].clone() } else { version.clone() }
+    let parts = std.text.split(text, ".")
+    if parts.len() != 3 { return .None }
+    let numbers: [u64; 3] = [0, 0, 0]
+    for i in 0..3 {
+        numbers[i] = try { std.text.parse_u64(parts[i])? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    }
+    .Some(numbers)
+}
+
+priv fn is_newer(a: [u64; 3], b: [u64; 3]) -> bool {
+    for i in 0..3 { if a[i] != b[i] { return a[i] > b[i] } }
+    false
+}
+
+/// `status` is the HTTP status, or 0 without an answer. `tag` is the newest release.
+fn update_notice(current: str, status: u64, tag: str, brew: bool) -> Notice {
+    if status == 0 { return Notice { title: "hemodiff cannot reach GitHub", text: "Check your internet connection, and then try again." } }
+    if status == 404 { return Notice { title: "There is no release yet", text: "You have hemodiff ${current}." } }
+    let (Option.Some(new), Option.Some(old)) = (numbers_of(tag), numbers_of(current)) else {
+        return Notice { title: "GitHub did not give the newest version", text: "Try again later." }
+    }
+    if !is_newer(new, old) { return Notice { title: "hemodiff is up to date", text: "${current} is the newest version." } }
+    let title = "hemodiff ${new[0]}.${new[1]}.${new[2]} is available"
+    if brew { return Notice { title, text: "You have ${current}. To update, run this command in a terminal:\n\n${BREW}", button: "Copy Command", value: BREW } }
+    Notice { title, text: "You have ${current}. Download the new version, and then replace the app.", button: "Open Download Page", value: DOWNLOADS }
+}
+
+/// True if Homebrew installed the app.
+fn from_brew() -> bool needs { std.sys.Fs } {
+    for path in CASKROOMS {
+        if try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false } { return true }
+    }
+    false
+}

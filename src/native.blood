@@ -12,6 +12,9 @@ pub extern service ShellSys {
     fn languages(names: [u8], used: u32) = "hemodiff_shell_languages"
     fn edit(name: [u8], path: [u8], line: u64) -> bool = "hemodiff_shell_edit"
     fn editors(name: [u8]) = "hemodiff_shell_editors"
+    fn about(version: [u8]) = "hemodiff_shell_about"
+    fn check() = "hemodiff_shell_check"
+    fn notice(title: [u8], text: [u8], button: [u8], value: [u8]) = "hemodiff_shell_notice"
 }
 
 /// A request from outside of the picture. `x` is a place in the width of the window, from 0 to 1.
@@ -37,6 +40,9 @@ pub enum Native {
     Edit
     /// An item of the menu of the editors.
     Editor { name: str }
+    About, CheckUpdate
+    /// The newest release, from the check for updates. A status of 0 is no answer.
+    Release { status: u64, tag: str }
     /// Two fingers on the trackpad make the image this many times larger.
     Pinch { k: f32 }
 }
@@ -88,6 +94,9 @@ fn next_native() -> Option<Native> needs { ShellSys } {
         32 => .Some(.Patch { all: true })
         33 => .Some(.Edit)
         34 => .Some(.Editor { name: if paths.is_empty() { "" } else { paths[0].clone() } })
+        35 => .Some(.About)
+        36 => .Some(.CheckUpdate)
+        37 => .Some(.Release { status: x.to_u64(), tag: if paths.is_empty() { "" } else { paths[0].clone() } })
         _ => .None
     }
 }
