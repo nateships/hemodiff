@@ -166,7 +166,7 @@ pub struct Words {
     pub right: Vec<ui.doc.ByteSpan> = []
 }
 
-priv const WORDS_MAX: u64 = 65536
+const WORDS_MAX: u64 = 65536
 
 priv fn word_byte(c: u8) -> bool {
     std.text.is_ascii_alnum(c) || c == '_' || c >= 128

@@ -26,6 +26,7 @@ const screens = {
   wipe: ["--view", "wipe", "images/before.png", "images/after.png"],
   changes: ["--view", "changes", "images/before.png", "images/after.png"],
   meaning: ["--by-meaning", "data/ward.json", "data/ward.yml"],
+  table: ["data/donors-old.csv", "data/donors-new.csv"],
   start: ["--start"],
 };
 

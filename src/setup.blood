@@ -16,6 +16,7 @@ pub struct GitSet {
 @derive(Eq)
 pub struct GitValue { pub key: str, pub value: str }
 
+@derive(Copy)
 pub enum SetupDo {
     Show, Close, Use, Undo, Copy
     /// Remove the card from the start screen.

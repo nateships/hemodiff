@@ -58,3 +58,29 @@ test "a change on disk shows in the values" {
         assert d.app.panes[1].doc.text() == "a: 5\n"
     }
 }
+
+test "two tables open as tables, and the user can select a different type" {
+    let d = Desk.one(App.new(Pane.new("a", "name,n\nAda,1\nBo,2\n"), Pane.new("b.csv", "name,n\nAda,1\nBo,3\n"), diff.Options {}))
+    d.prefer()
+    assert d.app.table && d.app.panes[0].language_label() == "CSV"
+    // The user goes back to the text, and then the next pair opens as a table again.
+    d.turn()
+    assert !d.app.table && !d.by_meaning
+    d.prefer()
+    assert d.app.table
+    let plain = place_of("Plain text")
+    d.speak(plain)
+    assert !d.app.meaning && !d.app.has_meaning() && d.app.panes[1].language_label() == "Plain text"
+    let csv = place_of("CSV")
+    d.speak(csv)
+    assert d.app.table
+    // A table and a text that is not a table open as texts.
+    let mixed = Desk.one(App.new(Pane.new("a.txt", "words\n"), Pane.new("b.csv", "a,b\n"), diff.Options {}))
+    mixed.prefer()
+    assert !mixed.app.meaning
+}
+
+priv fn place_of(label: str) -> u64 {
+    for i in 0..LANGUAGES.len() { if LANGUAGES[i].0 == label { return i } }
+    0
+}

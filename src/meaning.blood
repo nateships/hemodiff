@@ -2,15 +2,41 @@
 /// The real texts wait in `Desk.texts`, with their edits and their undo history.
 namespace hemodiff
 
-/// The data format of each text. It is empty if a text has none.
-priv fn App.kinds(a: App) -> (str, str) { data_kinds(a.panes[0].path, a.panes[1].path) }
+/// Find the data format of a text. The choice of the user is more important than the content.
+fn Pane.detect(mut p: Pane) {
+    let before = p.lexer_name()
+    p.kind = .Some(if p.language != "" { data_kind(".${p.language}") } else { kind_of(p.path, p.doc.text()) })
+    if p.lexer_name() != before { p.read_colors() }
+}
+
+/// The data format of a text, or nothing.
+fn Pane.data(p: Pane) -> str { match p.kind { .Some(kind) => kind.clone(), .None => "" } }
+
+/// The data format of each text. It is empty if the texts have none.
+priv fn App.kinds(a: App) -> (str, str) { both_kinds(a.panes[0].data(), a.panes[1].data()) }
+
+/// True if the two files are tables.
+fn App.has_table(a: App) -> bool { table_kind(a.kinds().0) && table_kind(a.kinds().1) }
+
+/// True if a table is the best first view. A side can be empty, but it cannot be a different type.
+priv fn App.opens_table(a: App) -> bool {
+    if a.meaning || a.merges() || !a.has_table() { return false }
+    for p in 0..2 { if a.panes[p].data() == "" && a.panes[p].doc.len() > 0 { return false } }
+    a.panes[0].doc.len() + a.panes[1].doc.len() < TABLE_MAX
+}
 
 fn App.has_meaning(a: App) -> bool { a.meaning || (!a.merges() && a.kinds().0 != "") }
 
+/// A larger table opens as text, because its view needs more time.
+priv const TABLE_MAX: u64 = 33_554_432
+
 /// Make the view from the texts, with their unsaved edits.
 fn App.meant(a: App) -> App fails { BadUsage } {
-    let (left, right) = a.kinds()
-    let v = App.new(value_pane(a.panes[0], left)?, value_pane(a.panes[1], right)?, meant(a.compare))
+    let values = data_values(a.panes[0].doc.text(), a.panes[1].doc.text(), a.kinds(), a.panes[0].name, a.panes[1].name)?
+    let language = if values.table { "plain" } else { "yaml" }
+    let v = App.new(value_pane(a.panes[0], values.left, language), value_pane(a.panes[1], values.right, language), meant(a.compare))
+    // The rows of a table need a different search for what changed in them.
+    if values.table { v.table = true; v.head = values.head; v.rediff() }
     v.meaning = true
     v.behind = a.unsaved()
     v.child = a.child
@@ -19,11 +45,12 @@ fn App.meant(a: App) -> App fails { BadUsage } {
     v
 }
 
-priv fn value_pane(p: Pane, kind: str) -> Pane fails { BadUsage } {
-    let out = Pane.new(p.name, meaning_of(p.doc.text(), kind, p.name)?)
+priv fn value_pane(p: Pane, text: str, language: str) -> Pane {
+    let out = Pane.new(p.name, text.clone())
     out.path = p.path.clone()
     out.read_only = true
-    out.language = "yaml"
+    out.language = language.clone()
+    out.kind = .Some(p.data())
     out.read_colors()
     out
 }
@@ -42,22 +69,39 @@ fn Desk.turn(mut d: Desk) {
         d.app.rediff()
         return
     }
-    if !d.app.has_meaning() { d.app.note = "Only JSON, YAML and TOML files have a comparison by meaning."; return }
+    if !d.app.has_meaning() { d.app.note = "Only JSON, YAML, TOML, CSV and TSV files have a comparison by meaning."; return }
     try {
         let v = d.app.meant()?
         d.texts = .Some(std.mem.replace(mut d.app, move v))
         d.by_meaning = true
         d.dress()
         d.app.go(0)
-        if d.app.bands.is_empty() { d.app.note = "The two files have the same meaning." }
+        if d.app.bands.is_empty() { d.app.note = if d.app.table { "The two tables have the same cells." } else { "The two files have the same meaning." } }
     } catch {
         BadUsage { message } => d.app.note = "${message}."
     }
 }
 
-/// Show the meaning of a new comparison, if the user prefers it.
+/// Show the best view of a new comparison: the table of two tables, or the meaning of other data if
+/// the user prefers it.
 fn Desk.prefer(mut d: Desk) {
-    if d.by_meaning && d.texts is .None && !d.listing && !d.starting && !d.viewing() && d.app.has_meaning() { d.turn(); d.by_meaning = true }
+    if !(d.texts is .None) || d.listing || d.starting || d.viewing() { return }
+    if d.app.opens_table() || (d.by_meaning && d.app.has_meaning()) {
+        let prefers = d.by_meaning
+        d.turn()
+        d.by_meaning = prefers
+    }
+}
+
+/// Use a type from the menu for a text, and show the view of that type.
+fn Desk.speak(mut d: Desk, choice: u64) {
+    let menu = d.app.menu
+    let prefers = d.app.meaning
+    if prefers { d.turn() }
+    d.app.menu = menu
+    d.app.speak(choice)
+    d.by_meaning = prefers
+    d.prefer()
 }
 
 /// Load the texts again when another program changes them.

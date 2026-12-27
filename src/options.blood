@@ -28,7 +28,10 @@ Comparison
   -i, --ignore-case            ignore case
       --by-meaning             compare the values in JSON, YAML and TOML files. The
                                order of the keys, the format and the comments do
-                               not count
+                               not count. CSV and TSV files are tables
+      --as TYPE                do not find the type of the files, but use TYPE: text,
+                               json, yaml, toml, csv or tsv. Each type except text
+                               also selects --by-meaning
 
 Merge
   -o, --output FILE      write the result to FILE
@@ -71,6 +74,8 @@ pub struct Options {
     pub compare: diff.Options = diff.Options {}
     /// Compare the values of data files and not their text.
     pub by_meaning: bool = false
+    /// The type of the files, if the user gives it: "text" or a data format.
+    pub kind: str = ""
     pub open: bool = false
     pub wait: bool = false
     /// `left` and `right` are revisions. An empty `right` is the working tree.
@@ -112,6 +117,15 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "-B" | "--ignore-blank-lines" => { o.compare.ignore_blank = true; compares = true }
             "-i" | "--ignore-case" => { o.compare.ignore_case = true; compares = true }
             "--by-meaning" => { o.by_meaning = true; compares = true }
+            "--as" => {
+                o.kind = value(args, mut i, arg)?
+                match o.kind {
+                    "text" => {}
+                    "json" | "yaml" | "toml" | "csv" | "tsv" => o.by_meaning = true
+                    _ => fail BadUsage { message: "--as needs text, json, yaml, toml, csv or tsv, not '${o.kind}'" }
+                }
+                compares = true
+            }
             "--open" => o.open = true
             "--wait" => o.wait = true
             "--git" => o.git = true

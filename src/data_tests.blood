@@ -43,3 +43,13 @@ test "a small file that grows without a limit is an error, and so is a file that
     }
     assert data_kind("/x/Package.JSON") == "json" && data_kind("a.yml") == "yaml" && data_kind("Cargo.lock") == "toml" && data_kind("json") == ""
 }
+
+test "the content gives the type of a file without a known name" {
+    for (path, text, want) in [
+        ("x", "{\"a\": 1}", "json"), ("/tmp/abc.tmp", " [1, 2]\n", "json"), ("x", "---\na: 1\n", "yaml"), ("x", "[a]\nb = 1\n", "toml")
+        ("x.txt", "name,n\nAda,1\nBo,2\n", "csv"), ("x", "a\tb\n1\t2\n3\t4\n", "csv")
+        // These are not data.
+        ("x", "[draft] some words\n", ""), ("x", "---\ntitle: a\n---\n# Words\n\nMore words.\n", ""), ("x", "Dear all,\nthe answer is no,\nas before.\n", "")
+        ("x", "", ""), ("x", "KEY=value\n", ""), ("x", "one\ntwo\nthree\n", ""), ("x.py", "{\"a\": 1}", ""), ("x.csv", "one\n", "csv")
+    ] { assert kind_of(path, text) == want }
+}

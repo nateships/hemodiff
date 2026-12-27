@@ -23,7 +23,7 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
     let right_name = o.label(1, right)
     let old = std.sys.Fs.read(left)?
     let new = std.sys.Fs.read(right)?
-    report_bytes(o, old, new, left_name, right_name, data_kinds(left, right))?
+    report_bytes(o, old, new, left_name, right_name, left, right)?
 }
 
 fn namesake(dir: str, file: str) -> str {
@@ -88,13 +88,13 @@ priv fn report_entry(o: Options, left: str, old: Option<std.sys.FileKind>, right
     match (old, new) {
         (.Some(.Dir), .Some(.Dir)) => return report_dirs(o, left, true, right, true)?
         (.Some(.File), .Some(.File)) => {
-            return report_bytes(o, std.sys.Fs.read(left)?, std.sys.Fs.read(right)?, left, right, data_kinds(left, right))?
+            return report_bytes(o, std.sys.Fs.read(left)?, std.sys.Fs.read(right)?, left, right, left, right)?
         }
         // Show the content of a file or a directory on one side, because an agent needs it.
         (.Some(.Dir), .None) if !o.brief => return report_dirs(o, left, true, right, false)?
         (.None, .Some(.Dir)) if !o.brief => return report_dirs(o, left, false, right, true)?
-        (.Some(.File), .None) if !o.brief => return report_bytes(o, std.sys.Fs.read(left)?, [], left, "/dev/null", data_kinds(left, ""))?
-        (.None, .Some(.File)) if !o.brief => return report_bytes(o, [], std.sys.Fs.read(right)?, "/dev/null", right, data_kinds("", right))?
+        (.Some(.File), .None) if !o.brief => return report_bytes(o, std.sys.Fs.read(left)?, [], left, "/dev/null", left, "")?
+        (.None, .Some(.File)) if !o.brief => return report_bytes(o, [], std.sys.Fs.read(right)?, "/dev/null", right, "", right)?
         (.Some(_), .None) => std.sys.Stdio.write_out("Only in left: ${left}\n")?
         (.None, .Some(_)) => std.sys.Stdio.write_out("Only in right: ${right}\n")?
         (.Some(.Symlink), .Some(.Symlink)) => {
@@ -113,8 +113,8 @@ fn binary(d: [u8]) -> bool {
     std.bytes.count_byte(d[0..std.num.min(d.len, 8192)], 0) > 0
 }
 
-/// `kinds` has the data formats of the two sides.
-priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: str, kinds: (str, str)) -> u8
+/// `left` and `right` are the names to show, and `old_path` and `new_path` are the files.
+priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
     let a = old.view_of()
@@ -130,11 +130,16 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
         std.sys.Stdio.write_out(match line { .Some(text) => "${text}\n", .None => "Binary files ${left} and ${right} differ\n" })?
         return DIFFERENT
     }
-    if o.by_meaning && kinds.0 != "" {
+    if o.by_meaning {
         try {
-            let from = meaning_of(utf8_of(old, left)?, kinds.0, left)?
-            let to = meaning_of(utf8_of(new, right)?, kinds.1, right)?
-            return report_lines(o, meant(o.compare), std.bytes.of_str(from).view_of(), std.bytes.of_str(to).view_of(), left, right, "The values, in the order of their keys. This is not a patch.\n")?
+            let from = utf8_of(old, left)?
+            let to = utf8_of(new, right)?
+            let kinds = if o.kind != "" { (o.kind.clone(), o.kind.clone()) } else { both_kinds(kind_of(old_path, from), kind_of(new_path, to)) }
+            // Text that is not data has only one comparison.
+            if kinds.0 == "" { return report_lines(o, o.compare, a, b, left, right, "")? }
+            let v = data_values(from, to, kinds, left, right)?
+            let head = if v.table { "The tables, with their columns in line. This is not a patch.\n" } else { "The values, in the order of their keys. This is not a patch.\n" }
+            return report_lines(o, meant(o.compare), std.bytes.of_str(v.left).view_of(), std.bytes.of_str(v.right).view_of(), left, right, head)?
         } catch {
             BadUsage { message } => std.sys.Stdio.eprintln("hemodiff: ${message}. This is a comparison of the text")
             _ => ?

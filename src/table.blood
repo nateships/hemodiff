@@ -1,0 +1,290 @@
+/// CSV and TSV files as tables. The two tables have the same columns in the same places, so a line
+/// comparison finds the rows that changed, and `mark_cells` finds their cells.
+namespace hemodiff
+
+/// Two texts that show the values of two data files.
+pub struct Values {
+    pub left: str
+    pub right: str
+    /// True for tables.
+    pub table: bool = false
+    /// True if the first line of the tables has the names of the columns.
+    pub head: bool = false
+}
+
+/// A cell with more columns than this makes its own row longer, but not each row of the table.
+priv const CELL_MAX: u64 = 60
+priv const BETWEEN: str = " │ "
+
+priv struct Table {
+    pub rows: Vec<Vec<str>> = []
+    pub head: bool = false
+    /// The number of cells of the longest row.
+    pub width: u64 = 0
+}
+
+/// The place of one column in each table. A table without the column has nothing there.
+@derive(Copy)
+priv struct Column { pub left: Option<u64>, pub right: Option<u64>, pub width: u64 = 0, pub number: bool = true }
+
+fn table_kind(kind: str) -> bool { kind == "csv" || kind == "tsv" }
+
+/// The values of two data files. `kinds` has their formats.
+fn data_values(left: str, right: str, kinds: (str, str), left_name: str, right_name: str) -> Values fails { BadUsage } {
+    if !table_kind(kinds.0) && !table_kind(kinds.1) {
+        return Values { left: meaning_of(left, kinds.0, left_name)?, right: meaning_of(right, kinds.1, right_name)? }
+    }
+    if !table_kind(kinds.0) || !table_kind(kinds.1) { fail BadUsage { message: "only one of ${left_name} and ${right_name} is a table" } }
+    tables(table_of(left, kinds.0, left_name)?, table_of(right, kinds.1, right_name)?)
+}
+
+priv fn table_of(file: str, kind: str, name: str) -> Table fails { BadUsage } {
+    let text = without_mark(file)
+    let bytes = std.bytes.of_str(text)
+    let options = if kind == "tsv" { csv.Options.tsv() } else { csv.Options { delimiter: delimiter_of(text) } }
+    let t = Table {}
+    let at = csv.Cursor.new(0, 1)
+    let record = csv.OwnedRecord.new()
+    try {
+        while at.next_record(bytes.view_of(), options, mut record)? is .Some(_) {
+            // A line with no text is not a row.
+            if record.len() == 0 || (record.len() == 1 && record.field(0).len == 0) { continue }
+            let row: Vec<str> = []
+            for i in 0..record.len() { row.push(cell_text(std.bytes.to_str(record.field(i))?)) }
+            t.width = std.num.max(t.width, row.len())
+            t.rows.push(move row)
+        }
+    } catch {
+        std.Malformed { .. } => fail BadUsage { message: "${name} is not UTF-8 text" }
+        csv.Error.UnclosedQuote { line, .. } => fail BadUsage { message: "${name} is not a correct table: the quote on line ${line} has no end" }
+        csv.Error.BareQuote { line, .. } | csv.Error.TrailingAfterQuote { line, .. } | csv.Error.FieldTooLarge { line, .. } | csv.Error.TooManyFields { line, .. } =>
+            fail BadUsage { message: "${name} is not a correct table: see line ${line}" }
+    }
+    t.head = !t.rows.is_empty() && names_columns(t.rows[0])
+    t
+}
+
+/// True if a text without a name is a table: names in the first line, and two or more rows that all
+/// have the same number of cells.
+fn looks_like_table(text: str) -> bool {
+    let t = try { table_of(text, "csv", "")? } catch { BadUsage { .. } => return false }
+    if !t.head || t.width < 2 || t.rows.len() < 3 { return false }
+    for r in t.rows { if r.len() != t.width { return false } }
+    true
+}
+
+/// The separator is the usual one that the first line has most. A quoted cell does not count.
+priv fn delimiter_of(text: str) -> u8 {
+    let best: u8 = ','
+    let most: u64 = 0
+    let usual: [u8; 4] = [',', ';', '\t', '|']
+    for c in usual {
+        let n: u64 = 0
+        let quoted = false
+        for i in 0..text.len {
+            let b = text.byte(i)
+            if b == '"' { quoted = !quoted }
+            if quoted { continue }
+            if b == '\n' { break }
+            if b == c { n += 1 }
+        }
+        if n > most { most = n; best = c }
+    }
+    best
+}
+
+/// A cell in quotes has something that the eye cannot see: a line break, or a space at an end.
+priv fn cell_text(raw: str) -> str {
+    let plain = raw == "" || (raw.byte(0) != ' ' && raw.byte(0) != '"' && raw.byte(raw.len - 1) != ' ' && !raw.contains("│"))
+    for i in 0..raw.len { if raw.byte(i) < 32 { plain = false } }
+    if plain { return raw.clone() }
+    let out = std.text.replace(std.text.replace(raw, "\\", "\\\\"), "\"", "\\\"")
+    out = std.text.replace(std.text.replace(std.text.replace(out, "\n", "\\n"), "\r", "\\r"), "\t", "\\t")
+    "\"${std.text.replace(out, "│", "\\u2502")}\""
+}
+
+/// True if a first row has names and not values: each cell has a different text that is not a number.
+priv fn names_columns(row: Vec<str>) -> bool {
+    for i in 0..row.len() {
+        if row[i] == "" || numeric(row[i]) { return false }
+        for k in 0..i { if row[k] == row[i] { return false } }
+    }
+    true
+}
+
+priv fn numeric(cell: str) -> bool {
+    let digits = false
+    for i in 0..cell.len {
+        let c = cell.byte(i)
+        if c >= '0' && c <= '9' { digits = true }
+        else if c != '.' && c != ',' && c != '%' && !((c == '-' || c == '+') && i == 0) { return false }
+    }
+    digits
+}
+
+/// Write the two tables with the same columns. If the tables have names for their columns, a
+/// column has the same place in both, even if the files have it at different places.
+priv fn tables(a: Table, b: Table) -> Values {
+    let head = (a.head || a.rows.is_empty()) && (b.head || b.rows.is_empty()) && (a.head || b.head)
+    let columns: Vec<Column> = if head && a.head && b.head { by_name(a, b) } else {
+        let all: Vec<Column> = []
+        for i in 0..std.num.max(a.width, b.width) { all.push(Column { left: .Some(i), right: .Some(i) }) }
+        all
+    }
+    for i in 0..columns.len() {
+        let c = columns[i]
+        measure(a, c.left, head, mut c)
+        measure(b, c.right, head, mut c)
+        c.width = std.num.min(c.width, CELL_MAX)
+        columns[i] = c
+    }
+    let left = write_table(a, columns, true, head)
+    Values { left: move left, right: write_table(b, columns, false, head), table: true, head }
+}
+
+priv fn by_name(a: Table, b: Table) -> Vec<Column> {
+    let out: Vec<Column> = []
+    let names = a.rows[0].len()
+    for i in 0..names {
+        let there: Option<u64> = .None
+        for k in 0..b.rows[0].len() { if b.rows[0][k] == a.rows[0][i] { there = .Some(k) } }
+        out.push(Column { left: .Some(i), right: there })
+    }
+    // A column that only the right table has goes after the column that it follows there.
+    for k in 0..b.rows[0].len() {
+        let found = false
+        let after: u64 = 0
+        for i in 0..out.len() {
+            if out[i].right == .Some(k) { found = true }
+            if k > 0 && out[i].right == .Some(k - 1) { after = i + 1 }
+        }
+        if found { continue }
+        out.push(Column { left: .None, right: .Some(k) })
+        let last = out.len() - 1
+        while last > after {
+            let c = out[last]
+            out[last] = out[last - 1]
+            last -= 1
+            out[last] = c
+        }
+    }
+    // A row can have more cells than the first row.
+    for i in 0..std.num.max(a.width - names, b.width - b.rows[0].len()) {
+        out.push(Column { left: .Some(names + i), right: .Some(b.rows[0].len() + i) })
+    }
+    out
+}
+
+priv fn measure(t: Table, from: Option<u64>, head: bool, mut c: Column) {
+    let .Some(i) = from else { return }
+    for r in 0..t.rows.len() {
+        if i >= t.rows[r].len() { continue }
+        c.width = std.num.max(c.width, column_of(t.rows[r][i], t.rows[r][i].len, 1))
+        if !(head && r == 0) && t.rows[r][i] != "" && !numeric(t.rows[r][i]) { c.number = false }
+    }
+}
+
+priv fn write_table(t: Table, columns: Vec<Column>, left: bool, head: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    for r in 0..t.rows.len() {
+        for i in 0..columns.len() {
+            let c = columns[i]
+            if i > 0 { out.push_str(BETWEEN) }
+            let from = if left { c.left } else { c.right }
+            let cell = if from is .Some(k) && k < t.rows[r].len() { t.rows[r][k].clone() } else { "" }
+            let used = column_of(cell, cell.len, 1)
+            let space = std.text.repeat(" ", if used < c.width { c.width - used } else { 0 })
+            if c.number { out.push_str(space); out.push_str(cell) }
+            else { out.push_str(cell); if i + 1 < columns.len() { out.push_str(space) } }
+        }
+        out.push_str("\n")
+        if r > 0 || !head { continue }
+        for i in 0..columns.len() {
+            if i > 0 { out.push_str("─┼─") }
+            out.push_str(std.text.repeat("─", columns[i].width))
+        }
+        out.push_str("\n")
+    }
+    out.into_str_lossy()
+}
+
+/// Add to `out` the cells that differ between two replaced groups of rows. `a_at` and `b_at` are
+/// the positions of the groups in their documents.
+fn mark_cells(a: str, a_at: u64, b: str, b_at: u64, mut out: Words) {
+    if a.len + b.len > WORDS_MAX { return }
+    let left = lines_in(a)
+    let right = lines_in(b)
+    let next: u64 = 0
+    for i in 0..left.len() {
+        // The first cell is usually the name of the row. If neither row has a partner with its
+        // name, use the row at the same place.
+        let pair = row_named(b, right, next, first_cell(a, left[i]))
+        if pair is .None && left.len() == right.len() && i >= next && row_named(a, left, i, first_cell(b, right[i])) is .None { pair = .Some(i) }
+        let .Some(k) = pair else { continue }
+        next = k + 1
+        mark_row(a, left[i], a_at, b, right[k], b_at, mut out)
+    }
+}
+
+priv fn first_cell(text: str, line: (u64, u64)) -> str {
+    let s = cell_at(text, line.0)
+    text[s.start..s.end].clone()
+}
+
+/// The first line from `from` that has this first cell.
+priv fn row_named(text: str, lines: Vec<(u64, u64)>, from: u64, name: str) -> Option<u64> {
+    for k in from..lines.len() { if first_cell(text, lines[k]) == name { return .Some(k) } }
+    .None
+}
+
+/// The start and the end of each line, without its line break.
+priv fn lines_in(text: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    while from < text.len {
+        let end = std.text.find_byte_in(text, from, text.len, '\n')
+        out.push((from, end))
+        from = end + 1
+    }
+    out
+}
+
+/// The cell that starts at a byte, with its spaces.
+priv fn cell_at(text: str, from: u64) -> ui.doc.ByteSpan {
+    let end = std.text.find_byte_in(text, from, text.len, '\n')
+    let to = try { from + std.text.find(text[from..end], BETWEEN)? } catch { std.NotFound => end }
+    ui.doc.ByteSpan { start: from, end: to }
+}
+
+priv fn mark_row(a: str, left: (u64, u64), a_at: u64, b: str, right: (u64, u64), b_at: u64, mut out: Words) {
+    let i = left.0
+    let k = right.0
+    let from: Vec<ui.doc.ByteSpan> = []
+    let to: Vec<ui.doc.ByteSpan> = []
+    let same = false
+    while i <= left.1 && k <= right.1 {
+        let x = cell_at(a, i)
+        let y = cell_at(b, k)
+        if std.text.trim(a[x.start..x.end]) != std.text.trim(b[y.start..y.end]) {
+            from.push(inner(a, x, a_at))
+            to.push(inner(b, y, b_at))
+        } else if x.end > x.start && std.text.trim(a[x.start..x.end]) != "" { same = true }
+        i = x.end + BETWEEN.len
+        k = y.end + BETWEEN.len
+    }
+    // If each cell is different, the marks only make the row hard to read.
+    if !same { return }
+    for s in from { out.left.push(s) }
+    for s in to { out.right.push(s) }
+}
+
+/// The cell without its spaces. An empty cell keeps them, so its mark is visible.
+priv fn inner(text: str, s: ui.doc.ByteSpan, at: u64) -> ui.doc.ByteSpan {
+    let from = s.start
+    let to = s.end
+    if std.text.trim(text[from..to]) != "" {
+        while text.byte(from) == ' ' { from += 1 }
+        while text.byte(to - 1) == ' ' { to -= 1 }
+    }
+    ui.doc.ByteSpan { start: at + from, end: at + to }
+}

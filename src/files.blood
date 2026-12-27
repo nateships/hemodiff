@@ -331,7 +331,7 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if !d.starting { cmds.focus(area_id()) }
         return
     }
-    if msg is .Setup { what } { d.setup.asks.push(what.clone()); return }
+    if msg is .Setup { what } { d.setup.asks.push(what); return }
     if msg is .Tick { d.set_asks.push(.Read) }
     if d.setup.open {
         match msg {

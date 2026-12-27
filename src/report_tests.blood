@@ -138,3 +138,16 @@ test "--by-meaning compares values and not text" {
     let (merge, _, _) = ran(files, ["--by-meaning", "a.json", "a.json", "b.yml"])?
     assert merge == 2
 }
+
+test "--as gives the type, and the content gives it for --by-meaning" {
+    let files: Vec<(str, str)> = [("a", "{\"b\": 1, \"a\": 2}"), ("b", "{\"a\": 2,\n \"b\": 1}"), ("c", "k v: 1"), ("d", "k v:   1\n"), ("o.csv", "n,v\nx,1\n"), ("p.csv", "v,n\n1,x\n")]
+    for args in ["--by-meaning a b", "--as json a b", "--as yaml c d", "--by-meaning o.csv p.csv"] {
+        let (code, _, err) = ran(files, std.text.split(args, " "))?
+        assert code == 0 && err == ""
+    }
+    // Without an option, the output is always a diff of the text.
+    let (code, out, _) = ran(files, ["o.csv", "p.csv"])?
+    assert code == 1 && out.starts_with("--- o.csv\n+++ p.csv\n")
+    let (bad, _, err) = ran(files, ["--as", "word", "a", "b"])?
+    assert bad == 2 && err.contains("'word'")
+}

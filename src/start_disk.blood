@@ -151,5 +151,6 @@ priv fn Desk.enter(mut d: Desk, paths: Vec<str>) needs { std.sys.Fs, std.sys.Pro
     next.panel = d.panel
     next.night = d.night
     next.dress()
+    next.prefer()
     d = move next
 }

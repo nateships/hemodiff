@@ -52,6 +52,17 @@ The exit status is 0 for no differences, 1 for differences, and 2 for an
 error, the same as `diff`. For a merge, 0 is a complete merge and 1 is a merge
 with conflicts. `hemodiff --help` lists every option.
 
+### File types
+
+hemodiff finds the type of each file by itself: an image, JSON, YAML, TOML, a
+CSV or TSV table, or the language of a text. A file with an unusual name or no
+extension, such as a temporary file, gets its type from its content. The type is
+below each text in the GUI. Click it to select a different one. In the CLI,
+`--as TYPE` does the same.
+
+The CLI always prints a normal diff for text, whatever its type is, so scripts
+and patches keep working. Use `--by-meaning` to compare the data.
+
 ### JSON, YAML and TOML
 
 `--by-meaning` compares the values in data files. The order of the keys, the
@@ -78,6 +89,25 @@ order of a list always counts, and so does the difference between `1`, `1.0` and
 
 In the GUI, click "By meaning" in the bottom bar or press ⌥⌘E to change between
 the texts and their values. The values are read-only.
+
+### Tables
+
+Two CSV or TSV files open as tables in the GUI. Each cell that changed has a
+mark, and the names of the columns stay at the top. Columns with the same name
+are at the same place, so a new column or a different order of the columns does
+not change every row. The separator can be a comma, a semicolon, a tab or `|`.
+
+Click "Table" in the bottom bar or press ⌥⌘E to edit the text. In the CLI,
+`--by-meaning` prints the tables:
+
+```text
+@@ -1,9 +1,9 @@
+-donor │ name         │ visits │          │ city
++donor │ name         │ visits │ phone    │ city
+ ──────┼──────────────┼────────┼──────────┼───────
+- 1042 │ Ada Moreno   │     12 │          │ Lisbon
++ 1042 │ Ada Moreno   │     13 │ 555-0101 │ Lisbon
+```
 
 ### Agents and scripts
 
@@ -129,7 +159,7 @@ to go to that change.
 | ⌘F | Find and replace in the active text |
 | ⌘G / ⇧⌘G | Go to the next or the previous match |
 | ⌘L | Go to a line, or to a line and a column (`12:8`) |
-| ⌥⌘E | Compare JSON, YAML and TOML [by meaning](#json-yaml-and-toml), or go back to the texts |
+| ⌥⌘E | Change between the texts and their [values](#json-yaml-and-toml) or their [tables](#tables) |
 | ⌘S | Save the texts that have changes |
 | ⌘, | Show or hide the [settings](#settings) |
 | ⌘Z / ⇧⌘Z | Undo or redo |
