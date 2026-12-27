@@ -1,8 +1,10 @@
 ---
 import data from "blume:data";
 import Command from "../components/Command.astro";
+import Crossmatch from "../components/Crossmatch.astro";
+import Session from "../components/Session.astro";
+import Speed from "../components/Speed.astro";
 import Vessel from "../components/Vessel.astro";
-import bench from "../components/bench.json";
 import "../components/page.css";
 
 const github = "https://github.com/nateships/hemodiff";
@@ -10,20 +12,6 @@ const title = "hemodiff: compare in the terminal, merge side by side";
 const description =
   "A diff and merge tool for macOS. It prints the diff and exits, so scripts and agents never wait for a window.";
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
-
-const inputs = [
-  { key: "large", name: "100,000 lines", change: "1% changed" },
-  { key: "rewrite", name: "20,000 lines", change: "40% changed" },
-] as const;
-// delta and difftastic do a different job, so they get numbers but no bars.
-const others = ["delta", "difftastic"];
-const lineTools = bench.tools.filter((tool) => !others.includes(tool.name));
-const longest = (key: "large" | "rewrite") => Math.max(...lineTools.map((tool) => tool.ms[key]));
-const ms = (value: number) => `${value.toLocaleString("en-US", value < 100 ? { minimumFractionDigits: 1 } : { maximumFractionDigits: 0 })} ms`;
-const versions = bench.tools
-  .filter((tool) => tool.name !== "Apple diff")
-  .map((tool) => `${tool.name} ${tool.version}`)
-  .join(", ");
 
 const install = "brew install --cask nateships/tap/hemodiff";
 const git = `git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'`;
@@ -35,7 +23,10 @@ const mergetoolUse = "git mergetool --tool=hemodiff";
 const agents =
   "To compare files or directories, run `hemodiff OLD NEW`. It prints a unified diff and exits. The exit status is 0 for no differences, 1 for differences and 2 for an error. To merge three files, run `hemodiff OURS BASE THEIRS`: 0 is a complete merge and 1 is a merge with conflicts. Do not use `--wait`: it waits for a person.";
 
-const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
+// Blood is dark in a vein and bright in an artery. The page goes from the first
+// color to the last.
+const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"];
+const [, venous, , , , signal] = blood;
 ---
 
 <!doctype html>
@@ -79,9 +70,9 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
       </main>
 
       <div class="stage">
-        <svg class="ribbon" viewBox="0 0 900 560" aria-hidden="true">
-          {ribbon.map((y) => (
-            <path pathLength="1" d={`M2400 ${8 + y}H800C520 ${8 + y} 500 ${400 + y} 220 ${400 + y}H0`} />
+        <svg class="stream" viewBox="0 0 1440 900" aria-hidden="true">
+          {blood.map((color, i) => (
+            <path stroke={color} style={`--i: ${i}`} d={`M3000 ${40 + i * 52}H1330C1010 ${40 + i * 52} 1010 ${560 + i * 52} 560 ${560 + i * 52}H-1560`} />
           ))}
         </svg>
         <figure class="wrap window">
@@ -95,42 +86,70 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
         </figure>
       </div>
 
-      <section class="wrap facts" aria-label="The window">
-        <div>
-          <h2>Follow a change across</h2>
-          <p>The left file is blue and the right file is red. A vessel joins the two sides of each change, and stronger color marks the words that changed.</p>
-        </div>
-        <div>
-          <h2>Edit either file</h2>
-          <p>Type in both texts and the comparison follows each edit. Copy a change to the other side with one button, or with <kbd>⌥⌘→</kbd> and <kbd>⌥⌘←</kbd>.</p>
-        </div>
-        <div>
-          <h2>Keep your work</h2>
-          <p>If another program changes a file while you have unsaved text in it, hemodiff keeps your text and warns you before it replaces the file.</p>
-        </div>
-      </section>
-
-      <section class="merge">
-        <div class="wrap">
-          <h2>Merge with the result in the middle</h2>
-          <p>hemodiff merges every change that only one version has. Amber marks a conflict. Take the left version, the right version or both, or type the result yourself.</p>
-        </div>
-        <figure class="wrap window wide">
-          <div>
-            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-            <img
-              src="/merge.webp"
-              width="3120"
-              height="1640"
-              loading="lazy"
-              alt="The merge window with three versions of bank.toml. The result is between our version and their version, and two conflicts are amber."
-            />
-          </div>
-        </figure>
-      </section>
     </div>
 
-    <Vessel fill="#FFF4E9" line="#FF3448" />
+    <Vessel layers={["#2a0a12", venous]} />
+    <Speed script={`${github}/blob/main/scripts/bench.mjs`} />
+    <div class="onto-ink"><Vessel layers={["#2a0a12", "#141318"]} flip /></div>
+
+    <section class="wrap facts" aria-label="The window">
+      <div>
+        <h2>Follow a change across</h2>
+        <p>The left file is blue and the right file is red. A vessel joins the two sides of each change, and stronger color marks the words that changed. Code keeps its syntax colors.</p>
+      </div>
+      <div>
+        <h2>Edit either file</h2>
+        <p>Type in both texts and the comparison follows each edit. Copy a change to the other side with one button, or with <kbd>⌥⌘→</kbd> and <kbd>⌥⌘←</kbd>.</p>
+      </div>
+      <div>
+        <h2>Find and replace</h2>
+        <p>Press <kbd>⌘F</kbd> to search the text that you are in. Replace one match with <kbd>⏎</kbd>, or all of them with <kbd>⌘⏎</kbd>.</p>
+      </div>
+      <div>
+        <h2>Keep your work</h2>
+        <p>If another program changes a file while you have unsaved text in it, hemodiff keeps your text and warns you before it replaces the file.</p>
+      </div>
+    </section>
+
+    <section class="feature">
+      <div class="wrap">
+        <h2>See every file that changed</h2>
+        <p>Compare two folders, or every change in a Git repository. Open a file to edit it, copy it to the other side, or restore it from Git. A file that hemodiff replaces goes to the Trash.</p>
+      </div>
+      <figure class="wrap window cut">
+        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+        <img
+          src="/folders.webp"
+          width="2560"
+          height="1640"
+          loading="lazy"
+          alt="The list of files in the hemodiff window. Changed files are blue on the left and red on the right, and a file that only one side has becomes a thin line on the other side."
+        />
+      </figure>
+    </section>
+
+    <section class="feature">
+      <div class="wrap">
+        <h2>Merge with the result in the middle</h2>
+        <p>hemodiff merges every change that only one version has. Amber marks a conflict. Take the left version, the right version or both, or type the result yourself.</p>
+      </div>
+      <figure class="wrap window wide">
+        <div>
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <img
+            src="/merge.webp"
+            width="3120"
+            height="1640"
+            loading="lazy"
+            alt="The merge window with three versions of bank.toml. The result is between our version and their version, and two conflicts are amber."
+          />
+        </div>
+      </figure>
+    </section>
+
+    <Crossmatch />
+
+    <Vessel layers={[...blood.slice(1), "#fff4e9"]} />
 
     <section class="exits">
       <div class="wrap">
@@ -138,19 +157,10 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
           <h2>It never waits for a person</h2>
           <p>Many diff tools open a window and hold the terminal until someone closes it. An agent that starts one is stuck.</p>
           <p>hemodiff writes a unified diff and returns. The part that prints text has no permission to open a window, and the Blood compiler checks that on every build.</p>
+          <p>Exit status 0 means no differences, 1 means differences and 2 means an error, the same as <code>diff</code>.</p>
         </div>
 
-        <figure class="terminal">
-          <pre tabindex="0"><code><b>$ hemodiff old.toml new.toml</b>
-<b>{"--- old.toml\n+++ new.toml"}</b>
-<span class="hunk">@@ -1,3 +1,4 @@</span>
-{" unit = \"O-\"\n volume = 450\n"}<del>-expires = 2026-12-26</del>
-<ins>+expires = 2027-01-30</ins>
-<ins>+crossmatched = true</ins>
-<b>$ echo $?</b>
-1</code></pre>
-          <figcaption>Exit status 0 means no differences, 1 means differences and 2 means an error, the same as <code>diff</code>.</figcaption>
-        </figure>
+        <Session />
 
         <table>
           <caption>Choose what you get</caption>
@@ -169,44 +179,7 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
       </div>
     </section>
 
-    <section class="speed">
-      <div class="wrap">
-        <div class="lead">
-          <h2>100,000 lines in {ms(bench.tools[0].ms.large)}</h2>
-          <p>On large files, hemodiff prints the diff before the other tools do.</p>
-        </div>
-
-        <table>
-          <caption class="status">Time to compare two large files</caption>
-          <thead>
-            <tr>
-              <td></td>
-              {inputs.map(({ name, change }) => <th scope="col">{name} <small>{change}</small></th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {bench.tools.map((tool) => (
-              <tr class:list={{ us: tool.name === "hemodiff" }}>
-                <th scope="row">{tool.name}</th>
-                {inputs.map(({ key }) => (
-                  <td>
-                    {ms(tool.ms[key])}
-                    {!others.includes(tool.name) && <i style={`width: ${(100 * tool.ms[key]) / longest(key)}%`} />}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <div class="method">
-          <p>The first four are line diffs and print the same format. The bars compare them, and each column has its own scale. delta adds color to the output of git diff. difftastic compares syntax, which is more work, and changes to a line diff for these two inputs because they are above its limits.</p>
-          <p>Median times for large files on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. To repeat them, run <code>mise run bench</code>. <a href={`${github}/blob/main/scripts/bench.mjs`}>Read the script</a></p>
-        </div>
-      </div>
-    </section>
-
-    <div class="onto-signal"><Vessel fill="#FF3448" line="#141318" flip /></div>
+    <div class="onto-signal"><Vessel layers={[...blood.slice(1, -1), signal]} flip /></div>
 
     <section class="setup" id="setup">
       <div class="wrap">

@@ -1,0 +1,57 @@
+---
+// An example of an agent that uses hemodiff. The lines come one at a time when
+// the figure is on the screen. Without a script, all of them show.
+---
+
+<figure class="terminal">
+  <pre tabindex="0"><code><span class="say">I will see what changed in the order.</span>
+<b>$ hemodiff old.toml new.toml; echo "exit $?"</b>
+<span>--- old.toml</span>
+<span>+++ new.toml</span>
+<span class="hunk">@@ -1,3 +1,4 @@</span>
+<span> unit = "O-"</span>
+<span> volume = 450</span>
+<del>-expires = 2026-12-26</del>
+<ins>+expires = 2027-01-30</ins>
+<ins>+crossmatched = true</ins>
+<span class="now">exit 1</span>
+<span class="say">The unit is newer and is crossmatched. Next, the label.</span>
+<b>$ ./print-label new.toml</b>
+<span>printed O- 450 ml, use before 2027-01-30</span></code></pre>
+  <figcaption>
+    <span>An example. hemodiff prints the diff and exits, and the agent goes on.</span>
+    <button type="button" hidden>Play again</button>
+  </figcaption>
+</figure>
+
+<script>
+  const figure = document.querySelector<HTMLElement>(".terminal")!;
+  const button = figure.querySelector("button")!;
+  const lines = [...figure.querySelectorAll<HTMLElement>("code > *")];
+
+  // The agent reads and thinks. hemodiff prints all its lines together.
+  const pause = (line: HTMLElement) => (line.matches(".say, b") ? 900 : line.matches(".say + b") ? 600 : 25);
+  let timers: number[] = [];
+  const play = () => {
+    timers.forEach(clearTimeout);
+    let at = 0;
+    timers = lines.map((line) => {
+      line.style.visibility = "hidden";
+      at += pause(line);
+      return window.setTimeout(() => (line.style.visibility = ""), at);
+    });
+  };
+
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    button.hidden = false;
+    button.addEventListener("click", play);
+    new IntersectionObserver(
+      ([entry], observer) => {
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        play();
+      },
+      { threshold: 0.6 },
+    ).observe(figure);
+  }
+</script>

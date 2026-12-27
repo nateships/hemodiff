@@ -4,6 +4,9 @@
   --signal: #ff3448;
   --ivory: #fff4e9;
   --quiet: #b9b0ab;
+  /* Dark blood, and the pale liquid that stays when the red cells are gone. */
+  --venous: #4a0a18;
+  --plasma: #e6bf86;
   --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: Menlo, ui-monospace, monospace;
   /* The outline of a drop in the logo: round, with one point. */
@@ -101,6 +104,10 @@ kbd {
   line-height: 1.6;
 }
 
+.command span {
+  white-space: nowrap;
+}
+
 .command button {
   flex: none;
   min-width: 5.5rem;
@@ -123,34 +130,39 @@ kbd {
 .hero {
   position: relative;
   isolation: isolate;
+  overflow-x: clip;
 }
 
 .stage {
   position: relative;
 }
 
-/* The ribbon goes from the right edge to a point behind the window. */
-.ribbon {
+/* The stream comes in at the right edge and goes on behind the window. */
+.stream {
   position: absolute;
   z-index: -1;
-  top: -17.5rem;
-  right: max(0px, (100% - 90rem) / 2);
-  width: 56rem;
+  top: -31rem;
+  left: 50%;
+  width: 90rem;
   max-width: none;
   overflow: visible;
+  translate: -50%;
 }
 
-.ribbon path {
+.stream path {
   fill: none;
-  stroke: var(--signal);
-  stroke-width: 4;
-  stroke-dasharray: 1;
-  animation: flow 1.6s cubic-bezier(0.3, 0, 0.1, 1) backwards;
+  stroke-width: 53;
+  animation: flow 1.8s calc(var(--i) * 70ms) cubic-bezier(0.3, 0, 0.1, 1) backwards;
 }
 
+/* A clip shows the stream. Browsers do not draw a dashed line this long. */
 @keyframes flow {
   from {
-    stroke-dashoffset: 1;
+    clip-path: inset(-4rem 0 -4rem 34%);
+  }
+
+  to {
+    clip-path: inset(-4rem 0);
   }
 }
 
@@ -256,13 +268,13 @@ h1 {
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(2rem, 5vw, 4.5rem);
-  padding-block: clamp(3rem, 6vw, 5rem) 3rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(2rem, 3.5vw, 3rem);
+  padding-block: 1rem clamp(4rem, 8vw, 7rem);
 }
 
 .facts h2 {
-  font-size: 1.5rem;
+  font-size: 1.375rem;
   letter-spacing: -0.02em;
 }
 
@@ -277,17 +289,34 @@ h1 {
   white-space: nowrap;
 }
 
-/* Merge */
-.merge {
-  padding-block: clamp(3rem, 7vw, 6rem) 4rem;
+/* A text above a picture of the window */
+.feature {
+  padding-block: 0 clamp(5rem, 10vw, 9rem);
 }
 
-.merge > div {
+.feature > div {
   display: grid;
   grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
   gap: 1.25rem clamp(2rem, 6vw, 5.5rem);
   align-items: end;
   margin-bottom: clamp(2rem, 4vw, 3.25rem);
+}
+
+/* Only the top of the window. The list of files is short. */
+.cut {
+  border-radius: clamp(0.5rem, 1vw, 0.9rem) clamp(0.5rem, 1vw, 0.9rem) 0 0;
+  box-shadow: 0 0 0 1px rgb(255 244 233 / 0.18);
+  mask: linear-gradient(#000 80%, transparent);
+}
+
+.cut img {
+  aspect-ratio: 2560 / 800;
+  object-fit: cover;
+  object-position: top;
+}
+
+.cut .lights {
+  top: 2.6%;
 }
 
 /* The merge window is wider, so its buttons are a smaller part of it. */
@@ -314,12 +343,61 @@ h1 {
   transform: scaleX(-1);
 }
 
+/* One drop for each merge */
+.crossmatch {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(2.5rem, 6vw, 5.5rem);
+  align-items: center;
+  padding-bottom: 3rem;
+}
+
+.crossmatch svg {
+  width: 100%;
+}
+
+.crossmatch path {
+  fill: none;
+  stroke: var(--signal);
+  stroke-linecap: round;
+  stroke-width: 0.72;
+}
+
+.crossmatch path.conflict {
+  stroke: var(--plasma);
+}
+
+.crossmatch figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin-top: 1.25rem;
+  font-size: 0.9375rem;
+}
+
+.crossmatch figcaption span::before {
+  content: "";
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.6rem;
+  border-radius: 50%;
+  background: var(--signal);
+}
+
+.crossmatch figcaption .conflict::before {
+  background: var(--plasma);
+}
+
 /* Print and exit */
 .exits,
-.speed,
 .onto-signal {
   background: var(--ivory);
   color: var(--ink);
+}
+
+.exits table {
+  grid-column: 1 / -1;
 }
 
 .exits .wrap {
@@ -349,6 +427,10 @@ h1 {
   font-weight: 700;
 }
 
+.terminal .say {
+  color: var(--plasma);
+}
+
 .terminal del,
 .terminal ins {
   text-decoration: none;
@@ -367,12 +449,16 @@ h1 {
 }
 
 .terminal figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2.75rem;
   margin-top: 0.9rem;
   font-size: 0.9375rem;
 }
 
 table {
-  grid-column: 1 / -1;
   width: 100%;
   border-collapse: collapse;
   text-align: left;
@@ -403,48 +489,159 @@ tbody th {
   font-weight: 400;
 }
 
-/* Speed. Each column of bars has its own scale. */
-.speed .wrap {
-  padding-block: clamp(4rem, 9vw, 7rem) 2rem;
+/* Speed */
+.speed,
+.onto-ink {
+  background: var(--venous);
 }
 
-.speed table {
-  margin-block: clamp(2rem, 4vw, 3rem) 2rem;
-  table-layout: fixed;
+.speed .wrap {
+  padding-block: 1rem clamp(1rem, 3vw, 2rem);
+}
+
+.speed h2 {
+  font-size: clamp(2.5rem, 7.6vw, 6.25rem);
+  letter-spacing: -0.05em;
+}
+
+.speed .lead p {
+  font-size: clamp(1.125rem, 1.6vw, 1.3125rem);
+  line-height: 1.5;
+}
+
+.rack {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(2.5rem, 5vw, 4rem) clamp(2.5rem, 6vw, 5.5rem);
+  align-items: start;
+  margin-block: clamp(2.5rem, 5vw, 4rem);
+}
+
+.rack small {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.rack th,
+.rack td {
+  padding: 0.45rem 0;
+  border: 0;
+  vertical-align: middle;
+}
+
+.rack tbody th {
+  width: 6.5rem;
+}
+
+.rack td {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
+  gap: 1rem;
+  align-items: center;
   font-variant-numeric: tabular-nums;
 }
 
-.speed thead > tr > * {
-  border: 0;
+.rack td small {
+  font-size: 0.8125rem;
+  line-height: 1.2;
 }
 
-.speed small {
-  display: block;
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-
-.speed i {
-  display: block;
-  height: 0.625rem;
-  margin-top: 0.4rem;
-  border-radius: 0 4px 4px 0;
-  background: #a3958d;
-}
-
-.us > * {
+.rack .us > * {
   font-weight: 700;
 }
 
-.us i {
+/* A glass tube, open at the left end. The blood in it is the time. */
+.tube {
+  position: relative;
+  overflow: hidden;
+  height: 1.375rem;
+  border-radius: 0 999px 999px 0;
+  background: rgb(255 244 233 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 244 233 / 0.28);
+}
+
+.tube::after {
+  content: "";
+  position: absolute;
+  inset: 0.25rem 0.75rem auto 0;
+  height: 0.2rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.3);
+}
+
+.tube i {
+  display: block;
+  width: calc(var(--part) * 100%);
+  height: 100%;
+  border-radius: 0 999px 999px 0;
+  background: var(--plasma);
+}
+
+.us .tube i {
   background: var(--signal);
+}
+
+/* Two cuts through the tube */
+.tube.broken {
+  border-radius: 0;
+  mask: linear-gradient(
+    110deg,
+    #000 calc(100% - 3.6rem),
+    transparent 0 calc(100% - 3.2rem),
+    #000 0 calc(100% - 2.6rem),
+    transparent 0 calc(100% - 2.2rem),
+    #000 0
+  );
+}
+
+.tube.broken i {
+  border-radius: 0;
+}
+
+/* The tubes fill at one speed, so the fastest tool stops first. */
+.empty .tube i {
+  width: 0;
+}
+
+.filling .tube i {
+  animation: fill calc(var(--part) * 2.4s) linear backwards;
+}
+
+@keyframes fill {
+  from {
+    width: 0;
+  }
 }
 
 .method {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem clamp(2rem, 6vw, 5.5rem);
+  color: #ecd3cb;
   font-size: 0.9375rem;
+}
+
+.terminal button {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: 500 0.9375rem/1 var(--sans);
+  cursor: pointer;
+}
+
+.terminal button:hover {
+  background: var(--ink);
+  color: var(--ivory);
+}
+
+.terminal button[hidden] {
+  display: none;
 }
 
 /* Set up */
@@ -518,16 +715,19 @@ footer nav {
 
 @media (max-width: 52rem) {
   .facts,
-  .merge > div,
+  .feature > div,
+  .rack,
+  .crossmatch,
   .exits .wrap,
   .setup .wrap,
   .method {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* The text covers the full width here, so there is no place for the ribbon. */
-  .ribbon {
-    display: none;
+  /* The text covers the full width here, so the stream stays near the window. */
+  .stream {
+    top: -9rem;
+    width: 40rem;
   }
 
   .command pre {
@@ -540,6 +740,7 @@ footer nav {
   }
 
   .terminal pre {
+    white-space: pre-wrap;
     padding: 1.25rem;
     font-size: 0.8125rem;
   }
@@ -570,15 +771,15 @@ footer nav {
     content: "Returns: ";
   }
 
-  .speed th,
-  .speed td {
-    padding-right: 0.75rem;
-    font-size: 0.8125rem;
-    overflow-wrap: anywhere;
+  .rack tbody th {
+    width: 5.25rem;
+    font-size: 0.9375rem;
   }
 
-  .speed small {
-    font-size: 0.75rem;
+  .rack td {
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
+    gap: 0.75rem;
+    font-size: 0.9375rem;
   }
 
   footer .command {
@@ -591,7 +792,8 @@ footer nav {
     scroll-behavior: auto;
   }
 
-  .ribbon path {
+  .stream path,
+  .filling .tube i {
     animation: none;
   }
 }
