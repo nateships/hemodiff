@@ -1,0 +1,188 @@
+---
+import data from "blume:data";
+import Command from "../components/Command.astro";
+import Vessel from "../components/Vessel.astro";
+import "../components/page.css";
+
+const github = "https://github.com/nateships/hemodiff";
+const title = "hemodiff: compare in the terminal, merge side by side";
+const description =
+  "A diff and merge tool for macOS. It prints the diff and exits, so scripts and agents never wait for a window.";
+const site = data.config.site ?? "https://hemodiff.nateships.dev";
+
+const install = "brew install --cask nateships/tap/hemodiff";
+const git = `git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'`;
+const gitUse = "git difftool --tool=hemodiff";
+const agents =
+  "To compare files or directories, run `hemodiff OLD NEW`. It prints a unified diff and exits. The exit status is 0 for no differences, 1 for differences and 2 for an error. Do not use `--wait`: it waits for a person.";
+
+const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#141318" />
+    <link rel="canonical" href={site} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={site} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={`${site}/og.png`} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div class="hero">
+      <header class="wrap">
+        <a href="/"><img src="/logo.svg" alt="hemodiff" width="532" height="96" /></a>
+        <nav aria-label="Site">
+          <a href="#setup">Set up</a>
+          <a href={github}>GitHub</a>
+        </nav>
+      </header>
+
+      <main class="wrap intro">
+        <h1>Compare in the terminal. Merge side by side.</h1>
+        <p>hemodiff prints the diff and exits, so scripts and agents never wait for a window. When you want the window, ask for it.</p>
+        <div class="install">
+          <Command text={install} label="Copy the Homebrew install command" />
+          <p>
+            Or download <a href={`${github}/releases/latest/download/hemodiff.dmg`}>hemodiff.dmg</a>.
+            For macOS 15 or later on Apple silicon.
+          </p>
+        </div>
+      </main>
+
+      <div class="stage">
+        <svg class="ribbon" viewBox="0 0 900 560" aria-hidden="true">
+          {ribbon.map((y) => (
+            <path pathLength="1" d={`M2400 ${8 + y}H800C520 ${8 + y} 500 ${400 + y} 220 ${400 + y}H0`} />
+          ))}
+        </svg>
+        <figure class="wrap window">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <img
+            src="/window.webp"
+            width="2560"
+            height="1640"
+            alt="The hemodiff window with two versions of transfusion.py. Changes on the left are blue, changes on the right are red, and a curved band joins the two sides of each change."
+          />
+        </figure>
+      </div>
+
+      <section class="wrap facts" aria-label="The window">
+        <div>
+          <h2>Follow a change across</h2>
+          <p>The left file is blue and the right file is red. A vessel joins the two sides of each change, and stronger color marks the words that changed.</p>
+        </div>
+        <div>
+          <h2>Edit either file</h2>
+          <p>Type in both texts and the comparison follows each edit. Copy a change to the other side with one button, or with <kbd>⌥⌘→</kbd> and <kbd>⌥⌘←</kbd>.</p>
+        </div>
+        <div>
+          <h2>Keep your work</h2>
+          <p>If another program changes a file while you have unsaved text in it, hemodiff keeps your text and warns you before it replaces the file.</p>
+        </div>
+      </section>
+    </div>
+
+    <Vessel fill="#FFF4E9" line="#FF3448" />
+
+    <section class="exits">
+      <div class="wrap">
+        <div class="lead">
+          <h2>It never waits for a person</h2>
+          <p>Many diff tools open a window and hold the terminal until someone closes it. An agent that starts one is stuck.</p>
+          <p>hemodiff writes a unified diff and returns. The part that prints text has no permission to open a window, and the Blood compiler checks that on every build.</p>
+        </div>
+
+        <figure class="terminal">
+          <pre tabindex="0"><code><b>$ hemodiff old.toml new.toml</b>
+<b>{"--- old.toml\n+++ new.toml"}</b>
+<span class="hunk">@@ -1,3 +1,4 @@</span>
+{" unit = \"O-\"\n volume = 450\n"}<del>-expires = 2026-12-26</del>
+<ins>+expires = 2027-01-30</ins>
+<ins>+crossmatched = true</ins>
+<b>$ echo $?</b>
+1</code></pre>
+          <figcaption>Exit status 0 means no differences, 1 means differences and 2 means an error, the same as <code>diff</code>.</figcaption>
+        </figure>
+
+        <table>
+          <caption>Choose what you get</caption>
+          <thead>
+            <tr><th scope="col">Command</th><th scope="col">You get</th><th scope="col">It returns</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>hemodiff old new</code></th><td>A unified diff of two files or two directories</td><td>Immediately</td></tr>
+            <tr><th scope="row"><code>hemodiff --stat old new</code></th><td>The number of changed lines for each file</td><td>Immediately</td></tr>
+            <tr><th scope="row"><code>hemodiff --open old new</code></th><td>The window, for two files</td><td>Immediately</td></tr>
+            <tr><th scope="row"><code>hemodiff --open --wait old new</code></th><td>The window, for two files</td><td>When you close the window</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="onto-signal"><Vessel fill="#FF3448" line="#141318" flip /></div>
+
+    <section class="setup" id="setup">
+      <div class="wrap">
+        <div>
+          <h2>Use it with Git</h2>
+          <p>Add hemodiff as a difftool. Git deletes its temporary files when the tool returns, so this is the one place that needs <code>--wait</code>.</p>
+          <Command text={git} label="Copy the Git configuration command" />
+          <p>Then look at your changes in the window:</p>
+          <Command text={gitUse} label="Copy the git difftool command" />
+        </div>
+        <div>
+          <h2>Use it with agents</h2>
+          <p>There is nothing to configure. To make an agent choose hemodiff, put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
+          <Command text={agents} label="Copy the agent instructions" />
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <img src="/keyboard.webp" alt="" width="1600" height="900" loading="lazy" />
+      <div class="wrap">
+        <Command text={install} label="Copy the Homebrew install command" />
+        <nav aria-label="Project">
+          <a href={github}>Source</a>
+          <a href={`${github}/releases`}>Releases</a>
+          <a href={`${github}/issues`}>Report a problem</a>
+          <a href="https://github.com/anomalyco/blood">Written in Blood</a>
+        </nav>
+      </div>
+    </footer>
+
+    <p class="status" role="status"></p>
+
+    <script>
+      const status = document.querySelector(".status")!;
+      for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(button.dataset.copy!);
+            button.textContent = "Copied";
+            status.textContent = "Copied to the clipboard";
+          } catch {
+            // The browser refused. Select the text so that ⌘C copies it.
+            getSelection()?.selectAllChildren(button.previousElementSibling!);
+            button.textContent = "Press ⌘C";
+            status.textContent = "Text selected. Press Command C to copy it.";
+          }
+          setTimeout(() => {
+            button.textContent = "Copy";
+            status.textContent = "";
+          }, 2000);
+        });
+      }
+    </script>
+  </body>
+</html>
