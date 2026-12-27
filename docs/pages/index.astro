@@ -1,9 +1,10 @@
 ---
 import data from "blume:data";
 import Command from "../components/Command.astro";
-import Crossmatch from "../components/Crossmatch.astro";
 import Session from "../components/Session.astro";
+import Shot from "../components/Shot.astro";
 import Speed from "../components/Speed.astro";
+import Tabs from "../components/Tabs.astro";
 import Vessel from "../components/Vessel.astro";
 import "../components/page.css";
 
@@ -46,6 +47,7 @@ const [, venous, , , , signal] = blood;
     <meta property="og:description" content={description} />
     <meta property="og:image" content={`${site}/og.png`} />
     <meta name="twitter:card" content="summary_large_image" />
+    <noscript><style is:inline>[role="tablist"] { display: none !important } [role="tabpanel"] { grid-area: auto !important; visibility: visible !important }</style></noscript>
   </head>
   <body>
     <div class="hero">
@@ -76,97 +78,52 @@ const [, venous, , , , signal] = blood;
             <path stroke={color} style={`--i: ${i}`} d={`M3000 ${40 + i * 52}H1330C1010 ${40 + i * 52} 1010 ${560 + i * 52} 560 ${560 + i * 52}H-1560`} />
           ))}
         </svg>
-        <figure class="wrap window">
-          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <img
-            src="/window.webp"
-            width="2560"
-            height="1640"
-            alt="The hemodiff window with two versions of transfusion.py. Changes on the left are blue, changes on the right are red, and a curved band joins the two sides of each change."
-          />
-        </figure>
+        <div class="wrap showcase">
+          <div class="controls">
+            <Tabs label="The window" tabs={{ files: "Files", folders: "Folders and Git", merge: "Merge", start: "Start" }} />
+            <fieldset class="tabs look">
+              <legend class="status">Look of the window</legend>
+              <label><input type="radio" name="look" value="dark" checked />Dark</label>
+              <label><input type="radio" name="look" value="light" />Light</label>
+            </fieldset>
+          </div>
+          <div class="panels">
+            <div role="tabpanel" id="files" aria-labelledby="tab-files">
+              <Shot name="window" first alt="The hemodiff window with two versions of transfusion.py. Changes on the left are blue, changes on the right are red, and a curved band joins the two sides of each change." />
+              <div class="about">
+                <p>A vessel joins the two sides of each change. Edit either side, copy a change across, or find and replace.</p>
+                <code>hemodiff --open old.py new.py</code>
+              </div>
+            </div>
+            <div role="tabpanel" id="folders" aria-labelledby="tab-folders" hidden>
+              <Shot name="folders" alt="The list of files in the hemodiff window. Changed files are blue on the left and red on the right, and a file that only one side has becomes a thin line on the other side." />
+              <div class="about">
+                <p>Compare two folders, or every change in a Git repository. Edit a file, copy it across, or restore it.</p>
+                <code>hemodiff --open --git</code>
+              </div>
+            </div>
+            <div role="tabpanel" id="merge" aria-labelledby="tab-merge" hidden>
+              <Shot name="merge" wide alt="The merge window with three versions of bank.toml. The result is between our version and their version, and two conflicts are amber." />
+              <div class="about">
+                <p>Only conflicts need you, and they are amber. Take the left, the right or both, or type your own.</p>
+                <code>hemodiff --open ours base theirs</code>
+              </div>
+            </div>
+            <div role="tabpanel" id="start" aria-labelledby="tab-start" hidden>
+              <Shot name="start" alt="The start screen of hemodiff. A blue slot on the left and a red slot on the right each take a file or a folder, and a vessel joins them. Below are the recent comparisons." />
+              <div class="about">
+                <p>Open the app and drop two files or folders. Your recent comparisons are one click away.</p>
+                <code>hemodiff --open</code>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-
     </div>
 
     <Vessel layers={["#2a0a12", venous]} />
     <Speed script={`${github}/blob/main/scripts/bench.mjs`} />
-    <div class="onto-ink"><Vessel layers={["#2a0a12", "#141318"]} flip /></div>
-
-    <section class="wrap facts" aria-label="The window">
-      <div>
-        <h2>Follow a change across</h2>
-        <p>A vessel joins the two sides of each change, and stronger color marks the changed words.</p>
-      </div>
-      <div>
-        <h2>Edit either file</h2>
-        <p>The comparison follows as you type. Copy a change across with <kbd>⌥⌘→</kbd> and <kbd>⌥⌘←</kbd>.</p>
-      </div>
-      <div>
-        <h2>Find and replace</h2>
-        <p>Search with <kbd>⌘F</kbd>. Replace one match with <kbd>⏎</kbd>, or all with <kbd>⌘⏎</kbd>.</p>
-      </div>
-      <div>
-        <h2>Keep your work</h2>
-        <p>If another program changes your file, hemodiff keeps your unsaved text and warns you.</p>
-      </div>
-    </section>
-
-    <section class="feature">
-      <div class="wrap">
-        <h2>Drop two files to start</h2>
-        <p>Folders work too. Or start a merge, open a Git repository, or go back to a recent comparison.</p>
-      </div>
-      <figure class="wrap window cut" style="--shown: 1310">
-        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-        <img
-          src="/start.webp"
-          width="2560"
-          height="1640"
-          loading="lazy"
-          alt="The start screen of hemodiff. A blue slot on the left and a red slot on the right each take a file or a folder, and a vessel joins them. Below are the recent comparisons."
-        />
-      </figure>
-    </section>
-    <section class="feature">
-      <div class="wrap">
-        <h2>See every file that changed</h2>
-        <p>Compare two folders or a Git repository. Edit a file, copy it across, or restore it. Replaced files go to the Trash.</p>
-      </div>
-      <figure class="wrap window cut" style="--shown: 800">
-        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-        <img
-          src="/folders.webp"
-          width="2560"
-          height="1640"
-          loading="lazy"
-          alt="The list of files in the hemodiff window. Changed files are blue on the left and red on the right, and a file that only one side has becomes a thin line on the other side."
-        />
-      </figure>
-    </section>
-
-    <section class="feature">
-      <div class="wrap">
-        <h2>Merge with the result in the middle</h2>
-        <p>Only conflicts need you, and they are amber. Take the left, the right or both, or type your own.</p>
-      </div>
-      <figure class="wrap window wide">
-        <div>
-          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <img
-            src="/merge.webp"
-            width="3120"
-            height="1640"
-            loading="lazy"
-            alt="The merge window with three versions of bank.toml. The result is between our version and their version, and two conflicts are amber."
-          />
-        </div>
-      </figure>
-    </section>
-
-    <Crossmatch />
-
-    <Vessel layers={[...blood.slice(1), "#fff4e9"]} />
+    <div class="onto-ivory"><Vessel layers={[...blood.slice(2), "#fff4e9"]} flip /></div>
 
     <section class="exits">
       <div class="wrap">
@@ -175,63 +132,39 @@ const [, venous, , , , signal] = blood;
           <p>An agent that opens a diff window is stuck until someone closes it. hemodiff prints and exits, with the same exit status as <code>diff</code>.</p>
           <p>The part that prints text has no permission to open a window. The Blood compiler checks that on every build.</p>
         </div>
-
         <Session />
-
-        <table>
-          <caption>Choose what you get</caption>
-          <thead>
-            <tr><th scope="col">Command</th><th scope="col">You get</th><th scope="col">It returns</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row"><code>hemodiff old new</code></th><td>A unified diff of two files or two directories</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff --stat old new</code></th><td>The number of changed lines for each file</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff ours base theirs</code></th><td>A three-way merge, with conflict markers</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff --open old new</code></th><td>The window, for two files or two directories</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff --open --git</code></th><td>The window, for every change in a Git repository</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff --open --wait old new</code></th><td>The window, for two files or two directories</td><td>When you close the window</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="feature">
-        <div class="wrap">
-          <h2>Light or dark</h2>
-          <p>Choose the look, the font and what to ignore. The text output stays the same.</p>
-        </div>
-        <figure class="wrap window cut" style="--shown: 1320">
-          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <img
-            src="/settings.webp"
-            width="2560"
-            height="1640"
-            loading="lazy"
-            alt="The hemodiff window in the light look, with the settings on the right: look, font, size, tab width, wrapping, syntax colors, and what to ignore."
-          />
-        </figure>
       </div>
     </section>
 
-    <div class="onto-signal"><Vessel layers={[...blood.slice(1, -1), signal]} flip /></div>
+    <div class="onto-signal"><Vessel layers={[...blood.slice(1, -1), signal]} /></div>
 
     <section class="setup" id="setup">
       <div class="wrap">
-        <div>
-          <h2>Use it with Git</h2>
-          <p>See every change in a repository:</p>
-          <Command text={gitView} label="Copy the hemodiff command for Git" />
-          <p>Or add it as a difftool:</p>
-          <Command text={git} label="Copy the Git configuration command" />
-          <p>Then compare:</p>
-          <Command text={gitUse} label="Copy the git difftool command" />
-          <p>Add it as a mergetool too:</p>
-          <Command text={mergetool} label="Copy the Git mergetool configuration" />
-          <p>Then resolve conflicts:</p>
-          <Command text={mergetoolUse} label="Copy the git mergetool command" />
+        <div class="choice">
+          <h2>Use it with</h2>
+          <Tabs label="Use it with" tabs={{ agents: "Agents", changes: "Git changes", difftool: "git difftool", mergetool: "git mergetool" }} />
         </div>
-        <div>
-          <h2>Use it with agents</h2>
-          <p>Put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
-          <Command text={agents} label="Copy the agent instructions" />
+        <div class="panels">
+          <div role="tabpanel" id="agents" aria-labelledby="tab-agents">
+            <p>Put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
+            <Command text={agents} label="Copy the agent instructions" />
+          </div>
+          <div role="tabpanel" id="changes" aria-labelledby="tab-changes" hidden>
+            <p>See every change in a repository:</p>
+            <Command text={gitView} label="Copy the hemodiff command for Git" />
+          </div>
+          <div role="tabpanel" id="difftool" aria-labelledby="tab-difftool" hidden>
+            <p>Add it one time:</p>
+            <Command text={git} label="Copy the Git configuration command" />
+            <p>Then compare:</p>
+            <Command text={gitUse} label="Copy the git difftool command" />
+          </div>
+          <div role="tabpanel" id="mergetool" aria-labelledby="tab-mergetool" hidden>
+            <p>Add it one time:</p>
+            <Command text={mergetool} label="Copy the Git mergetool configuration" />
+            <p>Then resolve conflicts:</p>
+            <Command text={mergetoolUse} label="Copy the git mergetool command" />
+          </div>
         </div>
       </div>
     </section>

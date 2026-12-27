@@ -84,6 +84,69 @@ kbd {
   clip-path: inset(50%);
 }
 
+/* Tabs. The selected one is a drop. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  width: fit-content;
+  padding: 0.3rem;
+  border: 0;
+  border-radius: 1.65rem 1.65rem 1.65rem 0.3rem;
+  background: #29262e;
+}
+
+.tabs button,
+.tabs label {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1.15rem;
+  border: 0;
+  border-radius: 1.4rem 1.4rem 1.4rem 0;
+  background: none;
+  color: var(--ivory);
+  font: 500 1rem/1 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tabs :is(button, label):hover {
+  background: rgb(255 244 233 / 0.12);
+}
+
+.tabs [aria-selected="true"],
+.tabs label:has(:checked) {
+  background: var(--signal) !important;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.tabs label:has(:focus-visible) {
+  outline: 3px solid var(--ivory);
+  outline-offset: 3px;
+}
+
+.tabs input {
+  position: absolute;
+  opacity: 0;
+}
+
+/* All the panels are in one place, so the page keeps its height. */
+.panels {
+  display: grid;
+}
+
+.panels > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.panels > [hidden] {
+  display: block;
+  visibility: hidden;
+}
+
 /* A text to copy */
 .command {
   display: flex;
@@ -266,65 +329,38 @@ h1 {
   background: #28c840;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(2rem, 3.5vw, 3rem);
-  padding-block: 1rem clamp(4rem, 8vw, 7rem);
+.window .light,
+.showcase:has([value="light"]:checked) .dark {
+  display: none;
 }
 
-.facts h2 {
-  font-size: 1.375rem;
-  letter-spacing: -0.02em;
+.showcase:has([value="light"]:checked) .light {
+  display: block;
 }
 
-.facts p {
-  margin-top: 0.7rem;
-  color: #d8cec8;
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
 }
 
-.facts kbd {
-  font: inherit;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 3rem;
+  padding-top: 1.5rem;
 }
 
-/* A text above a picture of the window */
-.feature {
-  padding-block: 0 clamp(5rem, 10vw, 9rem);
+.about p {
+  max-width: 36rem;
 }
 
-.feature > div {
-  display: grid;
-  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-  gap: 1.25rem clamp(2rem, 6vw, 5.5rem);
-  align-items: end;
-  margin-bottom: clamp(2rem, 4vw, 3.25rem);
-}
-
-/* Only the top of the window. --shown is the visible part of its 1640 pixels. */
-.cut {
-  border-radius: clamp(0.5rem, 1vw, 0.9rem) clamp(0.5rem, 1vw, 0.9rem) 0 0;
-  box-shadow: 0 0 0 1px rgb(255 244 233 / 0.18);
-  mask: linear-gradient(#000 80%, transparent);
-}
-
-.exits .feature {
-  padding-top: clamp(4rem, 8vw, 7rem);
-}
-
-.exits .cut {
-  box-shadow: 0 0 0 1px rgb(20 19 24 / 0.14);
-}
-
-.cut img {
-  aspect-ratio: 2560 / var(--shown);
-  object-fit: cover;
-  object-position: top;
-}
-
-.cut .lights {
-  top: calc(1.27% * 1640 / var(--shown));
+.about code {
+  color: var(--quiet);
+  line-height: 1.8;
 }
 
 /* The merge window is wider, so its buttons are a smaller part of it. */
@@ -344,7 +380,7 @@ h1 {
   width: 100%;
   max-width: none;
   height: clamp(9rem, 20vw, 18rem);
-  margin-bottom: -1px;
+  margin-bottom: -2px;
 }
 
 .vessel.flip {
@@ -357,7 +393,11 @@ h1 {
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: clamp(2.5rem, 6vw, 5.5rem);
   align-items: center;
-  padding-bottom: 3rem;
+}
+
+.crossmatch p {
+  max-width: 30rem;
+  font-size: 1.1875rem;
 }
 
 .crossmatch svg {
@@ -402,10 +442,6 @@ h1 {
 .onto-signal {
   background: var(--ivory);
   color: var(--ink);
-}
-
-.exits table {
-  grid-column: 1 / -1;
 }
 
 .exits > .wrap {
@@ -473,33 +509,19 @@ table {
 }
 
 caption {
-  padding-bottom: 1rem;
-  font-size: 1.5rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  padding-bottom: 0.75rem;
   text-align: left;
 }
 
 th,
 td {
-  padding: 0.95rem 1.5rem 0.95rem 0;
-  border-top: 1px solid rgb(20 19 24 / 0.2);
-  vertical-align: baseline;
-}
-
-thead th {
-  border-top: 0;
-  padding-block: 0 0.6rem;
-  font-size: 0.9375rem;
-}
-
-tbody th {
-  font-weight: 400;
+  padding: 0.45rem 0;
+  vertical-align: middle;
 }
 
 /* Speed */
 .speed,
-.onto-ink {
+.onto-ivory {
   background: var(--venous);
 }
 
@@ -517,26 +539,13 @@ tbody th {
   line-height: 1.5;
 }
 
+.speed .tabs {
+  margin-top: clamp(2rem, 4vw, 3rem);
+  background: #2a0a12;
+}
+
 .rack {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(2.5rem, 5vw, 4rem) clamp(2.5rem, 6vw, 5.5rem);
-  align-items: start;
-  margin-block: clamp(2.5rem, 5vw, 4rem);
-}
-
-.rack small {
-  display: block;
-  font-size: 0.9375rem;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
-.rack th,
-.rack td {
-  padding: 0.45rem 0;
-  border: 0;
-  vertical-align: middle;
+  margin-block: 1.75rem clamp(2rem, 4vw, 3rem);
 }
 
 .rack tbody th {
@@ -552,6 +561,7 @@ tbody th {
 }
 
 .rack td small {
+  display: block;
   font-size: 0.8125rem;
   line-height: 1.2;
 }
@@ -613,7 +623,7 @@ tbody th {
   width: 0;
 }
 
-.filling .tube i {
+.filling :not([hidden]) > table .tube i {
   animation: fill calc(var(--part) * 2.4s) linear backwards;
 }
 
@@ -668,14 +678,37 @@ tbody th {
 }
 
 .setup .wrap {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(3rem, 6vw, 5.5rem);
-  padding-block: 1.5rem clamp(5rem, 9vw, 8rem);
+  padding-block: 1rem clamp(4rem, 7vw, 6rem);
+}
+
+/* The heading and the selected tab make one sentence. */
+.setup .choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem 1.75rem;
+  margin-bottom: 2.25rem;
+}
+
+.setup .tabs {
+  background: rgb(20 19 24 / 0.14);
+}
+
+.setup .tabs button {
+  color: var(--ink);
+}
+
+.setup .tabs [aria-selected="true"] {
+  background: var(--ink) !important;
+  color: var(--ivory);
 }
 
 .setup p {
-  margin-block: 1.25rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.setup .command + p {
+  margin-top: 1.25rem;
 }
 
 .setup .command {
@@ -692,21 +725,11 @@ tbody th {
   white-space: pre-wrap;
 }
 
-/* The agent text is long, so the button goes below it. */
-.setup > .wrap > div:last-child .command {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.setup > .wrap > div:last-child button {
-  align-self: flex-end;
-}
-
 /* Footer */
 footer > img {
   width: 100%;
-  height: min(70vh, 44vw);
-  min-height: 18rem;
+  height: min(60vh, 32vw);
+  min-height: 14rem;
   object-fit: cover;
 }
 
@@ -731,12 +754,8 @@ footer nav {
 }
 
 @media (max-width: 52rem) {
-  .facts,
-  .feature > div,
-  .rack,
   .crossmatch,
   .exits > .wrap,
-  .setup .wrap,
   .method {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -762,30 +781,18 @@ footer nav {
     font-size: 0.8125rem;
   }
 
-  /* Each row becomes a block: the command, the result, the time. */
-  .exits thead {
-    display: none;
+  .tabs button,
+  .tabs label {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 0 0.6rem;
+    font-size: 0.9375rem;
   }
 
-  .exits tr,
-  .exits tbody th,
-  .exits td {
-    display: block;
-  }
-
-  .exits tbody th,
-  .exits td {
-    padding: 0;
-    border: 0;
-  }
-
-  .exits tbody tr {
-    padding-block: 1rem;
-    border-top: 1px solid rgb(20 19 24 / 0.2);
-  }
-
-  .exits td:last-child::before {
-    content: "Returns: ";
+  .setup .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
   }
 
   .rack tbody th {
@@ -794,7 +801,7 @@ footer nav {
   }
 
   .rack td {
-    grid-template-columns: minmax(0, 1fr) 5.5rem;
+    grid-template-columns: minmax(0, 1fr) 6.25rem;
     gap: 0.75rem;
     font-size: 0.9375rem;
   }
@@ -810,7 +817,7 @@ footer nav {
   }
 
   .stream path,
-  .filling .tube i {
+  .filling :not([hidden]) > table .tube i {
     animation: none;
   }
 }

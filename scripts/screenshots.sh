@@ -10,14 +10,10 @@ mkdir -p "$own"
 
 # The home folder is empty, so the pictures do not show the settings of a person.
 draw() {
-	name=$1
+	file=$1
 	shift
-	HOME="$home" ../../build/hemodiff --screenshot "$PWD/../$name.png" "$@"
+	HOME="$home" ../../build/hemodiff --screenshot "$file" "$@"
 }
-
-draw window old/transfusion.py new/transfusion.py
-draw folders old new
-draw merge -o bank.toml merge/ours/bank.toml merge/base/bank.toml merge/theirs/bank.toml
 
 code="$home/code"
 {
@@ -26,11 +22,21 @@ code="$home/code"
 	printf '%s\t%s\n' "$home/reports/2025" "$home/reports/2026"
 	printf '%s\t%s\t%s\t%s\n' "$home/bank.toml" /base/bank.toml /theirs/bank.toml "$code/bank/bank.toml"
 } >"$own/recent"
-draw start --start
 
+# Draw each window to the folder $1, with $2 at the end of the name.
+windows() {
+	draw "$1/window$2.png" old/transfusion.py new/transfusion.py
+	draw "$1/folders$2.png" old new
+	draw "$1/merge$2.png" -o bank.toml merge/ours/bank.toml merge/base/bank.toml merge/theirs/bank.toml
+	draw "$1/start$2.png" --start
+}
+
+windows "$PWD/.." ""
 printf 'look = light\n' >"$own/settings"
-draw settings --settings old/transfusion.py new/transfusion.py
+windows "$home" -light
+draw "$PWD/../settings.png" --settings old/transfusion.py new/transfusion.py
 
-for name in window folders merge start settings; do
+for name in window folders merge start; do
 	cwebp -quiet -q 90 "../$name.png" -o "../public/$name.webp"
+	cwebp -quiet -q 90 "$home/$name-light.png" -o "../public/$name-light.webp"
 done
