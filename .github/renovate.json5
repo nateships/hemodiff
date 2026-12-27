@@ -34,6 +34,13 @@
       groupName: "mise tools (major)",
     },
     {
+      // An override moves a vulnerable package to a safe version of the same
+      // major version, because other packages need that major version. Change
+      // an override by hand.
+      matchDepTypes: ["pnpm.overrides"],
+      enabled: false,
+    },
+    {
       // Blood is before 1.0, so a patch can change the language. The same
       // version is also in package.blood ("toolchain"), which Renovate does
       // not read: change it by hand in the same pull request.
