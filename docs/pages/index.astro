@@ -59,7 +59,7 @@ const [, venous, , , , signal] = blood;
 
       <main class="wrap intro">
         <h1>Compare in the terminal. Merge side by side.</h1>
-        <p>hemodiff prints the diff and exits, so scripts and agents never wait for a window. When you want the window, ask for it.</p>
+        <p>hemodiff prints the diff and exits, so scripts and agents never wait. The window opens only when you ask.</p>
         <div class="install">
           <Command text={install} label="Copy the Homebrew install command" />
           <p>
@@ -96,26 +96,26 @@ const [, venous, , , , signal] = blood;
     <section class="wrap facts" aria-label="The window">
       <div>
         <h2>Follow a change across</h2>
-        <p>The left file is blue and the right file is red. A vessel joins the two sides of each change, and stronger color marks the words that changed. Code keeps its syntax colors.</p>
+        <p>A vessel joins the two sides of each change, and stronger color marks the changed words.</p>
       </div>
       <div>
         <h2>Edit either file</h2>
-        <p>Type in both texts and the comparison follows each edit. Copy a change to the other side with one button, or with <kbd>⌥⌘→</kbd> and <kbd>⌥⌘←</kbd>.</p>
+        <p>The comparison follows as you type. Copy a change across with <kbd>⌥⌘→</kbd> and <kbd>⌥⌘←</kbd>.</p>
       </div>
       <div>
         <h2>Find and replace</h2>
-        <p>Press <kbd>⌘F</kbd> to search the text that you are in. Replace one match with <kbd>⏎</kbd>, or all of them with <kbd>⌘⏎</kbd>.</p>
+        <p>Search with <kbd>⌘F</kbd>. Replace one match with <kbd>⏎</kbd>, or all with <kbd>⌘⏎</kbd>.</p>
       </div>
       <div>
         <h2>Keep your work</h2>
-        <p>If another program changes a file while you have unsaved text in it, hemodiff keeps your text and warns you before it replaces the file.</p>
+        <p>If another program changes your file, hemodiff keeps your unsaved text and warns you.</p>
       </div>
     </section>
 
     <section class="feature">
       <div class="wrap">
         <h2>Drop two files to start</h2>
-        <p>Open hemodiff from the Dock and drop a file or a folder on each side. You can also start a merge, open a Git repository, or go back to a recent comparison.</p>
+        <p>Folders work too. Or start a merge, open a Git repository, or go back to a recent comparison.</p>
       </div>
       <figure class="wrap window cut" style="--shown: 1310">
         <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -131,7 +131,7 @@ const [, venous, , , , signal] = blood;
     <section class="feature">
       <div class="wrap">
         <h2>See every file that changed</h2>
-        <p>Compare two folders, or every change in a Git repository. Open a file to edit it, copy it to the other side, or restore it from Git. A file that hemodiff replaces goes to the Trash.</p>
+        <p>Compare two folders or a Git repository. Edit a file, copy it across, or restore it. Replaced files go to the Trash.</p>
       </div>
       <figure class="wrap window cut" style="--shown: 800">
         <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -148,7 +148,7 @@ const [, venous, , , , signal] = blood;
     <section class="feature">
       <div class="wrap">
         <h2>Merge with the result in the middle</h2>
-        <p>hemodiff merges every change that only one version has. Amber marks a conflict. Take the left version, the right version or both, or type the result yourself.</p>
+        <p>Only conflicts need you, and they are amber. Take the left, the right or both, or type your own.</p>
       </div>
       <figure class="wrap window wide">
         <div>
@@ -172,9 +172,8 @@ const [, venous, , , , signal] = blood;
       <div class="wrap">
         <div class="lead">
           <h2>It never waits for a person</h2>
-          <p>Many diff tools open a window and hold the terminal until someone closes it. An agent that starts one is stuck.</p>
-          <p>hemodiff writes a unified diff and returns. The part that prints text has no permission to open a window, and the Blood compiler checks that on every build.</p>
-          <p>Exit status 0 means no differences, 1 means differences and 2 means an error, the same as <code>diff</code>.</p>
+          <p>An agent that opens a diff window is stuck until someone closes it. hemodiff prints and exits, with the same exit status as <code>diff</code>.</p>
+          <p>The part that prints text has no permission to open a window. The Blood compiler checks that on every build.</p>
         </div>
 
         <Session />
@@ -187,7 +186,7 @@ const [, venous, , , , signal] = blood;
           <tbody>
             <tr><th scope="row"><code>hemodiff old new</code></th><td>A unified diff of two files or two directories</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --stat old new</code></th><td>The number of changed lines for each file</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff ours base theirs</code></th><td>A three-way merge, with the usual markers at each conflict</td><td>Immediately</td></tr>
+            <tr><th scope="row"><code>hemodiff ours base theirs</code></th><td>A three-way merge, with conflict markers</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --open old new</code></th><td>The window, for two files or two directories</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --open --git</code></th><td>The window, for every change in a Git repository</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --open --wait old new</code></th><td>The window, for two files or two directories</td><td>When you close the window</td></tr>
@@ -197,7 +196,7 @@ const [, venous, , , , signal] = blood;
       <div class="feature">
         <div class="wrap">
           <h2>Light or dark</h2>
-          <p>Choose the look, the font and the text size, wrap long lines, or ignore spaces and case. hemodiff remembers your settings. They never change the text output.</p>
+          <p>Choose the look, the font and what to ignore. The text output stays the same.</p>
         </div>
         <figure class="wrap window cut" style="--shown: 1320">
           <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -218,20 +217,20 @@ const [, venous, , , , signal] = blood;
       <div class="wrap">
         <div>
           <h2>Use it with Git</h2>
-          <p>See every change in a repository, open each file, and restore the ones that you do not want:</p>
+          <p>See every change in a repository:</p>
           <Command text={gitView} label="Copy the hemodiff command for Git" />
-          <p>You can also add hemodiff as a difftool. Git deletes its temporary files when the tool returns, so the Git commands need <code>--wait</code>.</p>
+          <p>Or add it as a difftool:</p>
           <Command text={git} label="Copy the Git configuration command" />
-          <p>Then look at your changes in the window:</p>
+          <p>Then compare:</p>
           <Command text={gitUse} label="Copy the git difftool command" />
-          <p>To resolve merge conflicts, add it as a mergetool too:</p>
+          <p>Add it as a mergetool too:</p>
           <Command text={mergetool} label="Copy the Git mergetool configuration" />
-          <p>Then start it when a merge stops:</p>
+          <p>Then resolve conflicts:</p>
           <Command text={mergetoolUse} label="Copy the git mergetool command" />
         </div>
         <div>
           <h2>Use it with agents</h2>
-          <p>There is nothing to configure. To make an agent choose hemodiff, put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
+          <p>Put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
           <Command text={agents} label="Copy the agent instructions" />
         </div>
       </div>

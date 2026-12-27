@@ -38,7 +38,7 @@ const versions = bench.tools
   <div class="wrap">
     <div class="lead">
       <h2>100,000 lines in {ms(panels[0].rows[0].time)}</h2>
-      <p>On large files and folders, hemodiff prints the diff before the other tools do.</p>
+      <p>On large files and folders, hemodiff finishes first.</p>
     </div>
 
     <div class="rack">
@@ -64,8 +64,11 @@ const versions = bench.tools
     </div>
 
     <div class="method">
-      <p>Each tube ends at {LIMIT} times the time of hemodiff. A broken tube continues past that, so its length is not to scale. The first four tools are line diffs and print the same format. delta adds color to the output of git diff. difftastic compares syntax, which is more work, and changes to a line diff here because both files are above its limits.</p>
-      <p>Median times for large inputs on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. To repeat the tests, run <code>mise run bench</code>. <a href={script}>Read the script</a></p>
+      <p>Large inputs only. A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax.</p>
+      <details>
+        <summary>How we measured</summary>
+        <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the time of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. <a href={script}>Read the script</a></p>
+      </details>
     </div>
   </div>
 </section>
