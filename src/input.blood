@@ -1,0 +1,101 @@
+/// Text that has no file: standard input, a pipe, and text from the clipboard. The GUI starts as a
+/// separate process with no input, so it gets such a text in a file, which it removes later.
+namespace hemodiff
+
+/// True if one side of the comparison is standard input.
+fn Options.piped(o: Options) -> bool { o.left == "-" || o.right == "-" }
+
+/// Stop before a read that waits for a person.
+fn check_input() needs { std.sys.Stdio } fails { BadUsage } {
+    if std.sys.Stdio.is_tty(0) { fail BadUsage { message: "standard input is a terminal, and '-' needs text from a command or a file" } }
+}
+
+fn read_input() -> Vec<u8> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.read_all_bytes(std.u64.MAX)?.into_vec()
+}
+
+/// Compare standard input with a file.
+fn report_input(o: Options, mut w: Paper) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, BadUsage } {
+    check_input()?
+    let first = o.left == "-"
+    let path = if first { o.right.clone() } else { o.left.clone() }
+    if std.sys.Fs.stat(path)?.kind is .Dir { fail BadUsage { message: "compare standard input with a file, and not with the directory ${path}" } }
+    let text = read_input()?
+    let file = std.sys.Fs.read(path)?
+    let left = o.label(0, o.left)
+    let right = o.label(1, o.right)
+    if first { report_bytes(o, mut w, text, file, left, right, path, path, true)? } else { report_bytes(o, mut w, file, text, left, right, path, path, true)? }
+}
+
+/// Give a file to each side that the process of the GUI cannot read again. `o.stored` has the paths
+/// of these files. The files have the name of the other side, so they also get its type.
+fn Options.store(mut o: Options) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, BadUsage } {
+    if o.start || o.git || o.base != "" { return }
+    let paths: [str; 2] = [o.left.clone(), o.right.clone()]
+    for i in 0u64..2 {
+        if o.stored[i] != "" { continue }
+        if paths[i] == "-" {
+            check_input()?
+            o.stored[i] = store(read_input()?.view_of(), leaf_of(paths[1 - i]))?
+        } else if paths[i] != "/dev/null" && std.sys.Fs.stat(paths[i])?.kind is .Other {
+            o.stored[i] = store(std.sys.Fs.read(paths[i])?.view_of(), leaf_of(paths[1 - i]))?
+        }
+    }
+}
+
+/// Read the stored files in place of the sides that they are for.
+fn Options.use_stored(mut o: Options) {
+    let names: [str; 2] = [o.label(0, if o.left == "-" { "Standard input" } else { o.left }), o.label(1, if o.right == "-" { "Standard input" } else { o.right })]
+    if o.stored[0] != "" { o.left = o.stored[0].clone() }
+    if o.stored[1] != "" { o.right = o.stored[1].clone() }
+    if o.from_store() { o.labels = [names[0].clone(), names[1].clone()] }
+}
+
+fn Options.from_store(o: Options) -> bool { o.stored[0] != "" || o.stored[1] != "" }
+
+fn Options.drop_stored(o: Options) needs { std.sys.Fs } { for path in o.stored { if path != "" { drop_file(path) } } }
+
+/// Write a new file that only this user can read. `name` is the end of its name, and can be empty.
+fn store(bytes: [u8], name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let f = std.fs_ops.TempFile.create("hemodiff")?
+    let path = f.path().clone()
+    let result = try f.write_all(bytes)
+    f.close()?
+    if result is .Err(e) { drop_file(path); fail e }
+    if name == "" { return path }
+    let named = "${path}-${name}"
+    std.sys.Fs.rename(path, named)?
+    named
+}
+
+fn drop_file(path: str) needs { std.sys.Fs } {
+    // The system also empties this folder.
+    let _ = try std.sys.Fs.remove(path)
+}
+
+// Text from the clipboard, on the start screen.
+
+fn Start.is_pasted(s: Start, path: str) -> bool { s.pasted.contains(path) }
+
+/// The name of what is in a slot.
+fn Start.name_of(s: Start, path: str) -> str { if s.is_pasted(path) { "Clipboard" } else { leaf_of(path) } }
+
+/// Put copied text in the first free slot.
+fn Desk.paste_text(mut d: Desk, text: str) needs { std.sys.Fs, std.sys.Env } {
+    if text == "" { d.start.note = "Copy text, or files in Finder, first."; return }
+    try {
+        let path = store(std.bytes.of_str(text), "")?
+        d.start.pasted.push(path.clone())
+        let slot = d.start.free_slot()
+        d.start.put(slot, [path])
+    } catch { std.sys.IoError { kind, .. } => d.start.note = "The copied text: ${kind.message()}" }
+}
+
+/// The options for a comparison of the paths `left` and `right`, which can be pasted text.
+fn Start.options(s: Start, left: str, right: str) -> Options {
+    let o = Options { left: left.clone(), right: right.clone() }
+    if s.is_pasted(left) { o.stored[0] = left.clone() }
+    if s.is_pasted(right) { o.stored[1] = right.clone() }
+    if o.from_store() { o.labels = [if s.is_pasted(left) { "Clipboard" } else { left.clone() }, if s.is_pasted(right) { "Clipboard" } else { right.clone() }] }
+    o
+}

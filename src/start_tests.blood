@@ -127,7 +127,8 @@ test "files that the user copied in Finder open, and an empty clipboard gives a 
     provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
         let d = begun([])?
         press(mut d, .Begin { what: .Ask { ask: .PasteFiles } })
-        assert d.start.note == "Copy one or more files in Finder first."
+        d.paste_text("")
+        assert d.starting && d.start.note == "Copy text, or files in Finder, first."
         ui.desktop.MemoryDesktopCtrl.set_clipboard_files(["/w/old.txt", "/w/new.txt"])
         press(mut d, .Begin { what: .Ask { ask: .PasteFiles } })
         assert !d.starting

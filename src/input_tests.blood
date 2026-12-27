@@ -1,0 +1,77 @@
+namespace hemodiff
+
+priv fn piped(text: str, args: Vec<str>) -> (u8, str, str) fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
+        std.sys.Fs.write("a.txt", std.bytes.of_str("one\ntwo\n"))?
+        std.sys.Fs.make_dir_all("dir")?
+        if text == "<terminal>" { std.sys.Stdio.Capture.set_tty(true) } else { std.sys.Stdio.Capture.feed_text(text) }
+        let .Exit(code) = run(args) else { return (255, "", "a window") }
+        (code, std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?)
+    }
+}
+
+test "standard input can be each side" {
+    assert piped("one\n2\n", ["-", "a.txt"])? == (1, "--- -\n+++ a.txt\n@@ -1,2 +1,2 @@\n one\n-2\n+two\n", "")
+    assert piped("one\n2\n", ["--label", "HEAD", "a.txt", "-"])? == (1, "--- HEAD\n+++ -\n@@ -1,2 +1,2 @@\n one\n-two\n+2\n", "")
+    assert piped("one\ntwo\n", ["a.txt", "-"])?.0 == 0
+    assert piped("", ["-q", "a.txt", "-"])?.0 == 1
+}
+
+test "standard input can go to a web page" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
+        std.sys.Fs.write("a.txt", std.bytes.of_str("one\n"))?
+        std.sys.Stdio.Capture.feed_text("two\n")
+        assert run(["--html", "out.html", "-", "a.txt"]) is .Exit(1)
+        assert std.sys.Fs.exists("out.html")?
+    }
+}
+
+test "standard input that cannot work is an error, and nothing waits" {
+    for line in ["- -", "- a.txt a.txt", "- dir"] {
+        let args: Vec<str> = []
+        for word in line.split(" ") { args.push(word.clone()) }
+        let (code, out, err) = piped("one\n", args)?
+        assert code == 2 && out == "" && err.starts_with("hemodiff: ")
+    }
+    let (code, _, err) = piped("<terminal>", ["-", "a.txt"])?
+    assert code == 2 && err.contains("standard input is a terminal")
+}
+
+test "the GUI gets standard input in a file with the type of the other side" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test, FakeTrash } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Env.TestControl.set("TMPDIR", "/tmp")
+        std.sys.Fs.write("/a.py", std.bytes.of_str("x = 1\n"))?
+        std.sys.Stdio.Capture.feed_text("x = 2\n")
+        let o = parse(["--open", "-", "/a.py"])?
+        o.store()?
+        assert o.stored[0].starts_with("/tmp/") && o.stored[0].ends_with("a.py") && o.stored[1] == ""
+        // The separate process gets the path of the file.
+        let next = parse(["--stored-left", "${o.stored[0]}", "--open", "-", "/a.py"])?
+        next.store()?
+        next.use_stored()
+        let d = load_desk(next)?
+        assert d.app.panes[0].name == "Standard input" && d.app.panes[0].read_only && !d.app.panes[1].read_only
+        assert d.app.panes[0].lexer_name() == d.app.panes[1].lexer_name() && d.app.active == 1
+        next.drop_stored()
+        assert !std.sys.Fs.exists(o.stored[0])?
+        // The window keeps its text after that.
+        assert !d.app.poll() && d.app.panes[0].doc.text() == "x = 2\n"
+    }
+}
+
+test "pasted text goes in a slot, and the recent list does not keep it" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        std.sys.Fs.make_dir_all("/tmp")?
+        std.sys.Env.TestControl.set("TMPDIR", "/tmp")
+        std.sys.Env.TestControl.set("HOME", "/me")
+        let d = load_start(Options { start: true })
+        d.paste_text("one\n")
+        assert d.starting && d.start.name_of(d.start.paths[0]) == "Clipboard" && d.start.paths[1] == ""
+        d.paste_text("two\n")
+        assert d.begin_all()
+        assert !d.starting && d.title() == "Clipboard ⇄ Clipboard"
+        assert d.app.panes[0].doc.text() == "one\n" && d.app.panes[1].doc.text() == "two\n"
+        assert d.app.panes[0].read_only && d.start.recent.is_empty()
+    }
+}

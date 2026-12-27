@@ -74,6 +74,32 @@ test("finds the rows of a table by a key, with a tolerance and without a column"
   assert.equal((await hemo("--number-tolerance", "much", "old.csv", "new.csv")).code, 2);
 });
 
+test("compares standard input with a file", async (t) => {
+  const { cwd, env, hemo } = setup(t);
+  const input = text("three");
+  assert.deepEqual(await run(hemodiff, ["-", "new.txt"], { cwd, env, input }), { code: 1, out: DIFF.replace("--- old.txt", "--- -"), err: "" });
+  assert.deepEqual(await run(hemodiff, ["old.txt", "-"], { cwd, env, input }), { code: 0, out: "", err: "" });
+  const both = await hemo("-", "-");
+  assert.equal(both.code, 2);
+  assert.match(both.err, /only one side/);
+});
+
+test("compares a version in Git from a pipe", async (t) => {
+  const { cwd, env, write } = setup(t);
+  await git(cwd, env, "init", "-q");
+  await git(cwd, env, "add", "old.txt");
+  await git(cwd, env, "commit", "-qm", "one");
+  write("old.txt", text("THREE"));
+  const r = await run("bash", ["-c", `git show HEAD:old.txt | '${hemodiff}' - old.txt`], { cwd, env });
+  assert.deepEqual(r, { code: 1, out: DIFF.replace("--- old.txt", "--- -").replace("+++ new.txt", "+++ old.txt"), err: "" });
+});
+
+test("compares the output of two commands", async (t) => {
+  const { cwd, env } = setup(t);
+  const r = await run("bash", ["-c", `'${hemodiff}' --label old.txt --label new.txt <(cat old.txt) <(cat new.txt)`], { cwd, env });
+  assert.deepEqual(r, { code: 1, out: DIFF, err: "" });
+});
+
 test("compares two folders", async (t) => {
   const { cwd, hemo } = setup(t);
   for (const side of ["a", "b"]) {

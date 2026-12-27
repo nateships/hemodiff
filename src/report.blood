@@ -18,12 +18,13 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
         // Two paths can be the same file, for example with a link.
         let page = std.sys.Fs.stat(o.html)?
         for path in [o.left.clone(), o.right.clone()] {
+            if path == "-" { continue }
             let s = std.sys.Fs.stat(path)?
             if s.inode == page.inode && s.dev == page.dev { fail BadUsage { message: "--html would replace '${path}', which is a file to compare" } }
         }
     }
     let w = Paper { html: o.html != "", hide: o.compare.hide.clone() }
-    let status = report_paths(o, mut w)?
+    let status = if o.piped() { report_input(o, mut w)? } else { report_paths(o, mut w)? }
     // Without a comparison there is nothing to write.
     if w.html && (status != TROUBLE || !w.list.is_empty()) { std.sys.Fs.write(o.html, w.page(o).into_vec())? }
     status
@@ -146,7 +147,7 @@ fn binary(d: [u8]) -> bool {
 /// `left` and `right` are the names to show, and `old_path` and `new_path` are the files. `named` is
 /// true if the user gave these two files, and not a folder with them. Then the rules for tables must
 /// apply to them.
-priv fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str, named: bool) -> u8
+fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str, named: bool) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
     let a = old.view_of()

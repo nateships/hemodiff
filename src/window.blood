@@ -13,7 +13,8 @@ fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { s
     if o.git { return Desk.list(load_git(".", o)?) }
     if o.base != "" { return Desk.one(load(o)?) }
     let note = ""
-    let trees = try { open_trees(o)? } catch {
+    // A text from standard input is always one file.
+    let trees: Option<Vec<Tree>> = if o.from_store() { .None } else { try { open_trees(o)? } catch {
         BadUsage { message } => {
             // A damaged archive or database still has bytes to compare, but not with a folder.
             if std.sys.Fs.stat(o.left)?.kind is .Dir || std.sys.Fs.stat(o.right)?.kind is .Dir { fail BadUsage { message } }
@@ -21,7 +22,7 @@ fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { s
             .None
         }
         _ => ?
-    }
+    } }
     if trees is .Some(t) { return Desk.list(load_files(o, move t)?) }
     if load_raws(o)? is .Some(raws) {
         let d = Desk.one(blank())
@@ -44,6 +45,9 @@ fn load(o: Options) -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsag
         left.read_colors()
         right.read_colors()
     }
+    // A save has no place to go to.
+    left.read_only = left.read_only || o.stored[0] != ""
+    right.read_only = right.read_only || o.stored[1] != ""
     if o.base == "" { return App.new(move left, move right, o.compare) }
     merge_app(move left, move right, read(o.base)?, o.output, if o.output == "" { "result" } else { o.output })?
 }
@@ -151,6 +155,12 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                     let list = std.text.join(names, "\n")
                     ShellSys.languages(std.bytes.of_str(list), used)
                 }
+                .Paste if d.starting => {
+                    let text = match ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) { .Some(text) => text, .None => "" }
+                    d.paste_text(text)
+                    let _ = d.begin_all()
+                    r.invalidate(ui.app.MAIN)
+                }
                 .Paste => {
                     if ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) is .Some(text) {
                         let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.geo(), text }, desk_on)
@@ -168,6 +178,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
         }
         if d.paint(r.window_handle(ui.app.MAIN)) { r.invalidate(ui.app.MAIN) }
     }
+    for path in d.start.pasted { drop_file(path) }
     // The list and the start screen have no result to report.
     if ready { if d.files.left == "" && !d.home { d.app.status } else { SAME } } else { TROUBLE }
 }
