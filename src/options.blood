@@ -6,6 +6,7 @@ pub const HELP: str = "Compare two files or two directories, or merge three file
 
 Usage: hemodiff [options] LEFT RIGHT
        hemodiff [options] LEFT BASE RIGHT
+       hemodiff --open --git [REV [REV]]
 
 hemodiff prints the differences and exits. With three files, it merges the
 changes from BASE to LEFT and from BASE to RIGHT, and prints the result.
@@ -30,6 +31,8 @@ Merge
 
 Window
       --open             open the comparison in a window and return immediately
+      --git              with --open, list the changes in the Git repository from
+                         REV (default HEAD) to the files on disk or to a second REV
       --wait             with --open, return when the window closes
 
 Other
@@ -57,6 +60,8 @@ pub struct Options {
     pub compare: diff.Options = diff.Options {}
     pub open: bool = false
     pub wait: bool = false
+    /// `left` and `right` are revisions. An empty `right` is the working tree.
+    pub git: bool = false
     pub help: bool = false
     pub version: bool = false
     pub color: bool = false
@@ -84,6 +89,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "-i" | "--ignore-case" => { o.compare.ignore_case = true; compares = true }
             "--open" => o.open = true
             "--wait" => o.wait = true
+            "--git" => o.git = true
             "-U" | "--context" => { o.context = count(arg, value(args, mut i, arg)?)?; compares = true }
             "-o" | "--output" => o.output = value(args, mut i, arg)?
             "--diff3" => o.diff3 = true
@@ -103,6 +109,14 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
                 }
             }
         }
+    }
+    if o.git {
+        if !o.open && o.screenshot == "" { fail BadUsage { message: "--git needs --open. For text output, use 'git diff'" } }
+        if paths.len() > 2 { fail BadUsage { message: "give two revisions at most, not ${paths.len()}" } }
+        if o.stat || o.brief || o.diff3 || o.output != "" || !o.labels.is_empty() { fail BadUsage { message: "--git has only comparison and window options" } }
+        o.left = if paths.is_empty() { "HEAD" } else { paths[0].clone() }
+        if paths.len() == 2 { o.right = paths[1].clone() }
+        return o
     }
     if paths.len() != 2 && paths.len() != 3 {
         fail BadUsage { message: "give two paths to compare or three to merge, not ${paths.len()}" }
@@ -131,7 +145,7 @@ priv fn value(args: Vec<str>, mut i: u64, name: str) -> str fails { BadUsage } {
     v
 }
 
-priv fn count(name: str, text: str) -> u64 fails { BadUsage } {
+fn count(name: str, text: str) -> u64 fails { BadUsage } {
     try { std.text.parse_u64(text)? } catch {
         _ => fail BadUsage { message: "${name} needs a number, not '${text}'" }
     }
