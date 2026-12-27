@@ -89,6 +89,7 @@ priv fn value_pane(p: Pane, text: str, language: str) -> Pane {
 
 /// Change between the texts and their meaning. If a text is not correct data, the texts stay.
 fn Desk.turn(mut d: Desk) {
+    if d.paged() { let _ = d.show_type("pdf"); return }
     let texts: Option<App> = std.mem.replace(mut d.texts, .None)
     if texts is .Some(a) {
         let old = std.mem.replace(mut d.app, move a)
@@ -101,7 +102,7 @@ fn Desk.turn(mut d: Desk) {
         d.app.rediff()
         return
     }
-    if d.app.has_pages() { d.app.note = "This is the text of the PDF files. Click PDF below a text to see the bytes."; return }
+    if d.app.has_pages() { d.sheets.wanted = true; return }
     if d.app.hex { d.app.note = "These files are not text, so the bytes are the only view."; return }
     if !d.app.has_meaning() { d.app.note = "Only JSON, YAML, TOML, CSV and TSV files have a comparison by meaning."; return }
     try {
@@ -148,7 +149,7 @@ fn Desk.speak(mut d: Desk, choice: u64) {
 /// Load the texts again when another program changes them.
 fn Desk.poll(mut d: Desk) -> bool needs { std.sys.Fs } {
     let texts: Option<App> = std.mem.replace(mut d.texts, .None)
-    let .Some(a) = move texts else { return if d.app.hex || d.app.has_pages() { d.poll_raws() } else { d.app.poll() } }
+    let .Some(a) = move texts else { return if d.app.hex || d.app.has_pages() || d.paged() { d.poll_raws() } else { d.app.poll() } }
     let changed = a.poll()
     let note = a.note.clone()
     if changed {

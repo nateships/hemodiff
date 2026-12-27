@@ -193,7 +193,8 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
         .Tick => d.app.asks.push(.Poll)
         .Close => d.app.asks.push(.Quit)
         .Back => d.app.asks.push(.Back)
-        .Start | .Leave | .Find { .. } | .Detail { .. } | .Meaning | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } => {}
+        .Meaning => if d.paged() { d.app.asks.push(.Meaning { leave: false }) }
+        .Start | .Leave | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } => {}
     }
 }
 
@@ -212,6 +213,7 @@ priv fn Desk.view_key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) {
             .Down => d.view_step(1)
             .Up => d.view_step(-1)
             .Left | .Right => d.app.note = "hemodiff copies images in the list of files only."
+            .Char { .. } if d.paged() && letter(key, 'e') => d.app.asks.push(.Meaning { leave: false })
             _ => {}
         }
         return
@@ -226,6 +228,8 @@ priv fn Desk.view_key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) {
         return
     }
     match key {
+        .PageDown if d.paged() => d.app.asks.push(.Page { n: 1, any: true })
+        .PageUp if d.paged() => d.app.asks.push(.Page { n: -1, any: true })
         .Left => d.pics.pan(g, 0.0 - far, 0.0)
         .Right => d.pics.pan(g, far, 0.0)
         .Up => d.pics.pan(g, 0.0, 0.0 - far)
@@ -293,13 +297,20 @@ priv fn Desk.view_step(mut d: Desk, n: i64) {
         .Some(i) => if n > 0 && i + 1 < count { .Some(i + 1) } else if n < 0 && i > 0 { .Some(i - 1) } else { .None }
     }
     if to is .Some(i) { let g = d.app.geo; d.pics.go(g, i); return }
+    if d.paged() && edge != n { d.app.asks.push(.Page { n, any: false }); return }
+    if d.app.child && edge == n { d.app.asks.push(.NextFile { n }); return }
+    d.last_change(n)
+}
+
+/// There are no more changes in this direction.
+fn Desk.last_change(mut d: Desk, n: i64) {
+    let count = d.pics.found.spots.len()
     if d.app.child {
-        if edge == n { d.app.asks.push(.NextFile { n }); return }
         d.pics.edge = n
         d.app.note = if n > 0 { "No more changes. Press again for the next file." } else { "No more changes. Press again for the previous file." }
         return
     }
-    d.app.note = if count == 0 { "The images have the same pixels." } else if n > 0 { "This is the last change." } else { "This is the first change." }
+    d.app.note = if count == 0 && !d.paged() { "The images have the same pixels." } else if n > 0 { "This is the last change." } else { "This is the first change." }
 }
 
 /// Select a place that changed. If it is not visible, move it to the middle.

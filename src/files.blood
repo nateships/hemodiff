@@ -303,6 +303,8 @@ pub struct Desk {
     pub pics: Pics = Pics {}
     /// The two files of a comparison of bytes. The window looks at them again when they change.
     pub raws: Vec<Raw> = []
+    /// The pages of two PDF files, if the window shows them as pictures.
+    pub sheets: Sheets = Sheets {}
     /// True while the window shows the list.
     pub listing: bool = false
     pub start: Start = Start {}

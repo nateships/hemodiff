@@ -20,12 +20,12 @@ Package {
         Dep { name: "zip", source: .Blood, caps: [] }
     ]
     ffi: Ffi {
-        symbols: ["hemodiff_shell_*"]
+        symbols: ["hemodiff_pdf_*", "hemodiff_shell_*"]
         macos: Link {
-            c_sources: ["native/shell_mac.m"]
+            c_sources: ["native/pdf_mac.m", "native/shell_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall"]
-            frameworks: ["AppKit"]
+            frameworks: ["AppKit", "CoreGraphics"]
         }
-        linux: Link { c_sources: ["native/shell_stub.c"], c_flags: ["-std=c11", "-Wall"] }
+        linux: Link { c_sources: ["native/pdf_stub.c", "native/shell_stub.c"], c_flags: ["-std=c11", "-Wall"] }
     }
 }

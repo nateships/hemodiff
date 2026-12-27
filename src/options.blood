@@ -96,6 +96,7 @@ pub struct Options {
     pub settings: bool = false
     /// The hidden --view option selects how the window shows images.
     pub view: PicView = .Side
+    pub viewed: bool = false
     /// The hidden --setup-page option opens the window with the page for the setup of Git.
     pub page: bool = false
     /// Set up Git and stop: "show", "on" or "off".
@@ -148,7 +149,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
                 if args.len() > 2 { fail BadUsage { message: "use --git-setup without other options" } }
                 return o
             }
-            "--view" => o.view = match value(args, mut i, arg)? { "wipe" => .Wipe, "changes" => .Changes, _ => .Side }
+            "--view" => { o.viewed = true; o.view = match value(args, mut i, arg)? { "wipe" => .Wipe, "changes" => .Changes, _ => .Side } }
             "--" => {
                 while i < args.len() { paths.push(args[i].clone()); i += 1 }
             }
