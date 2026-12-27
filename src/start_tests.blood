@@ -1,0 +1,150 @@
+namespace hemodiff
+
+priv const RECENT: str = "/me/Library/Application Support/hemodiff/recent"
+
+priv fn file(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(parent_of(path))?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn begun(slots: Vec<str>) -> Desk needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    file("/w/old.txt", "1\n2\n")?
+    file("/w/base.txt", "1\n")?
+    file("/w/new.txt", "1\n3\n")?
+    file("/w/a/one", "1\n")?
+    file("/w/b/one", "2\n")?
+    load_start(Options { start: true, slots: slots.clone() })
+}
+
+/// Send one input, and do the work that it asks for.
+priv fn press(mut d: Desk, move msg: Msg) needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.desktop.Host } {
+    let cmds = ui.Cmds<Msg>.new()
+    desk_on(mut d, move msg, mut cmds)
+    settle(mut d)
+}
+
+priv fn settle(mut d: Desk) needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.desktop.Host } {
+    let _ = d.begin_all()
+    for ask in d.take_asks() { d.work(ask) }
+}
+
+test "two files from one dialog open a comparison, and the next start remembers it" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        std.sys.Env.TestControl.set("HOME", "/me")
+        let d = begun([])?
+        assert d.starting && d.title() == "hemodiff"
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/w/old.txt", "/w/new.txt"]))
+        press(mut d, .Begin { what: .Ask { ask: .Pick { slot: 0 } } })
+        assert !d.starting && !d.listing
+        assert d.title() == "/w/old.txt ⇄ /w/new.txt"
+        assert std.bytes.to_str(std.sys.Fs.read(RECENT)?.view_of())? == "/w/old.txt\t/w/new.txt\n"
+        // ⌘W goes back, and the files are still in the slots.
+        assert !d.at_end()
+        press(mut d, .Back)
+        assert d.starting && d.start.full() && d.at_end()
+        let again = load_start(Options { start: true })
+        assert again.start.recent.len() == 1
+        press(mut again, .Begin { what: .Move { n: 1 } })
+        press(mut again, .Begin { what: .Enter })
+        assert !again.starting && again.app.panes[1].name == "/w/new.txt"
+    }
+}
+
+test "one file goes in the slot that the user selected, and a cancel changes nothing" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        let d = begun([])?
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/w/new.txt"]))
+        press(mut d, .Begin { what: .Ask { ask: .Pick { slot: 1 } } })
+        assert d.starting && d.start.paths == ["", "/w/new.txt"]
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.None)
+        press(mut d, .Begin { what: .Ask { ask: .Pick { slot: 0 } } })
+        assert d.starting && d.start.paths == ["", "/w/new.txt"]
+        press(mut d, .Begin { what: .Clear })
+        assert d.start.paths == ["", ""]
+    }
+}
+
+test "dropped folders open the list, and a file with a folder is refused" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        let d = begun([])?
+        d.native(.Drag { x: 0.7 })
+        assert d.start.over == .Some(1)
+        d.native(.Drop { x: 0.7, paths: ["/w/b"] })
+        assert d.start.over is .None && d.start.paths == ["", "/w/b"]
+        d.native(.Drop { x: 0.1, paths: ["/w/a"] })
+        settle(mut d)
+        assert d.listing && !d.starting && d.files.differences() == 1
+        // A file of the list goes back to the list first.
+        d.work(.Open { entry: 0 })
+        press(mut d, .Back)
+        assert d.listing && !d.starting
+        press(mut d, .Back)
+        assert d.starting
+        d.native(.Drop { x: 0.1, paths: ["/w/old.txt"] })
+        settle(mut d)
+        assert d.starting && d.start.note == "a comparison needs two files or two directories"
+    }
+}
+
+test "a merge waits for its button, asks where to save, and keeps its order" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        std.sys.Env.TestControl.set("HOME", "/me")
+        let d = begun(["/w/old.txt", "/w/base.txt", "/w/new.txt"])?
+        settle(mut d)
+        assert d.starting && d.start.merges() && d.start.full()
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.None)
+        press(mut d, .Begin { what: .Ask { ask: .Go } })
+        assert d.starting
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/w/out.txt"))
+        press(mut d, .Begin { what: .Ask { ask: .Go } })
+        assert !d.starting && d.app.merges()
+        assert d.app.panes[1].path == "/w/out.txt"
+        assert d.start.recent == [["/w/old.txt", "/w/base.txt", "/w/new.txt", "/w/out.txt"]]
+        assert !std.sys.Fs.exists("/w/out.txt")?
+    }
+}
+
+test "a third slot keeps the left and the right file" {
+    let s = Start { paths: ["/l", "/r"] }
+    s.on(.Three)
+    assert s.paths == ["/l", "", "/r"]
+    assert s.slot_at(0.0) == 0 && s.slot_at(0.5) == 1 && s.slot_at(1.0) == 2
+    s.on(.Three)
+    assert s.paths == ["/l", "/r"]
+}
+
+test "a recent comparison with no files goes out of the list" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        std.sys.Env.TestControl.set("HOME", "/me")
+        file(RECENT, "/gone/a\t/gone/b\n\nbad\t\t\n/w/old.txt\t/w/new.txt\n")?
+        let d = begun([])?
+        assert d.start.recent.len() == 2
+        press(mut d, .Begin { what: .Ask { ask: .Recent { n: 0 } } })
+        assert d.starting && d.start.note != ""
+        assert d.start.recent == [["/w/old.txt", "/w/new.txt"]]
+    }
+}
+
+test "files that the user copied in Finder open, and an empty clipboard gives a message" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        let d = begun([])?
+        press(mut d, .Begin { what: .Ask { ask: .PasteFiles } })
+        assert d.start.note == "Copy one or more files in Finder first."
+        ui.desktop.MemoryDesktopCtrl.set_clipboard_files(["/w/old.txt", "/w/new.txt"])
+        press(mut d, .Begin { what: .Ask { ask: .PasteFiles } })
+        assert !d.starting
+    }
+}
+
+test "only --open without paths starts the start screen" {
+    assert parse(["--open"])?.start
+    assert parse(["--start", "--", "a"])?.slots == ["a"]
+    let failed = try { let _ = parse([])?; false } catch { BadUsage { .. } => true }
+    assert failed
+}
+
+test "the words of a recent comparison name the files and their folders" {
+    assert recent_words(["/x/repo"]).0 == "repo"
+    assert recent_words(["/x/a", "/x/b"]) == ("a ⇄ b", ["/x"])
+    assert recent_words(["/x/a", "/y/a"]) == ("a", ["/x", "/y"])
+}

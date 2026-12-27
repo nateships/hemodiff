@@ -18,6 +18,7 @@ hemodiff old/ new/                # compare two directories
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open a window and return immediately
 hemodiff --open old/ new/         # browse two directories in a window
+hemodiff --open                    # select what to compare in a window
 hemodiff --open --git              # browse your changes in a Git repository
 hemodiff --open --git main topic  # browse the changes between two revisions
 
@@ -89,6 +90,31 @@ exact. In the replacement field, ⏎ replaces one match and ⌘⏎ replaces all.
 In a comparison, if another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before
 it replaces the file.
+
+### Start screen
+
+![The start screen: a blue slot on the left, a red slot on the right, and the recent comparisons](docs/start.png)
+
+Open hemodiff from Finder, the Dock or Spotlight, or use `hemodiff --open`, to
+select what to compare. Drop a file or a folder on each side, or click a side.
+The comparison starts when both sides have something.
+
+- Two files open as a comparison, and two folders open as a list.
+- **Merge three files** adds a slot for the base, and asks where to save the
+  result.
+- **Git repository…** shows your changes in a repository.
+
+| Key | Action |
+| --- | --- |
+| ⌘O | Select files or folders (select two to compare them immediately) |
+| ⇧⌘O | Select a Git repository |
+| ⌘V | Use the files that you copied in Finder |
+| ↑ / ↓, ⏎ | Open a recent comparison |
+| Esc | Empty the slots |
+| ⌘N | Open a new window |
+
+⌘W goes back from a comparison to the start screen. You can also drop files on
+the Dock icon, or use **Open With** in Finder.
 
 ### Folders
 

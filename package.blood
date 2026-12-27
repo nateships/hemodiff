@@ -8,5 +8,15 @@ Package {
         Dep { name: "syntax", source: .Blood, caps: [] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
     ]
+    ffi: Ffi {
+        symbols: ["hemodiff_shell_*"]
+        macos: Link {
+            c_sources: ["native/shell_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall"]
+            frameworks: ["AppKit"]
+        }
+        linux: Link { c_sources: ["native/shell_stub.c"], c_flags: ["-std=c11", "-Wall"] }
+    }
 }

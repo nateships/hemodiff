@@ -1,8 +1,11 @@
 namespace hemodiff
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, ui.WindowHost, ShellSys, ui.desktop.DesktopSys } {
         let args = std.os.args()
+        // Info.plist sets this variable, so only Finder and the Dock start the app this way. The
+        // command without paths is an error, as before.
+        if args.is_empty() && std.sys.Env.var("HEMODIFF_APP") is .Some(_) { args.push("--start") }
         match run(args) {
             .Exit(code) => code
             .Window(o) => run_window(o, args)
@@ -29,12 +32,14 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
     }
 }
 
-fn run_window(o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, ui.WindowHost } {
+fn run_window(o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, ui.WindowHost, ShellSys, ui.desktop.DesktopSys } {
     try {
-        let a = load_desk(o)?
+        let a = if o.start { load_start(o) } else { load_desk(o)? }
         if o.screenshot.len > 0 { return if screenshot(a, o.screenshot) { SAME } else { TROUBLE } }
-        if o.wait { return show(move a) }
-        open_and_return(args)?
+        if o.wait { return provide { ui.desktop.Host.Live } { show(move a) } }
+        let own: Vec<str> = ["--wait"]
+        for arg in args { own.push(arg.clone()) }
+        open_window(own)?
         SAME
     } catch {
         BadUsage { message } => trouble(message)

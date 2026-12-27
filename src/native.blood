@@ -1,0 +1,41 @@
+/// The events of native/shell.h: the File menu, dropped files, and files from Finder.
+namespace hemodiff
+
+pub extern service ShellSys {
+    fn prepare() -> i32 = "hemodiff_shell_prepare"
+    fn install() = "hemodiff_shell_install"
+    fn next(mut x: f32, mut len: u64) -> u32 = "hemodiff_shell_next"
+    fn paths(mut out: [u8]) -> u64 = "hemodiff_shell_paths"
+}
+
+/// A request from outside of the picture. `x` is a place in the width of the window, from 0 to 1.
+pub enum Native {
+    Open, OpenGit, New, Save
+    Drag { x: f32 }, DragEnd, Drop { x: f32, paths: Vec<str> }
+    Files { paths: Vec<str> }
+}
+
+/// Take the next event. The numbers are in native/shell.h.
+fn next_native() -> Option<Native> needs { ShellSys } {
+    let x: f32 = 0.0
+    let len: u64 = 0
+    let kind = ShellSys.next(mut x, mut len)
+    let raw = std.bytes.Bytes.zeroed(len)
+    if len > 0 {
+        let out: [u8] = raw.slice_mut(0, len)
+        let _ = ShellSys.paths(mut out)
+    }
+    let paths: Vec<str> = []
+    for path in std.text.split(raw.into_str_lossy(), "\0") { if path != "" { paths.push(path.clone()) } }
+    match kind {
+        1 => .Some(.Open)
+        2 => .Some(.OpenGit)
+        3 => .Some(.New)
+        4 => .Some(.Save)
+        5 => .Some(.Drag { x })
+        6 => .Some(.DragEnd)
+        7 => .Some(.Drop { x, paths })
+        8 => .Some(.Files { paths })
+        _ => .None
+    }
+}

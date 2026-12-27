@@ -139,6 +139,11 @@ fn Files.copy_file(mut f: Files, entry: u64, from: Side) needs { std.sys.Fs, std
     }
 }
 
+/// The last name of a path.
+fn leaf_of(path: str) -> str {
+    try { std.path.file_name_in(.Posix, path)? } catch { std.NotFound => path.clone() }
+}
+
 fn parent_of(path: str) -> str {
     try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "." }
 }
