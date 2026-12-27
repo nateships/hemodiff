@@ -108,7 +108,7 @@ test "only --open asks for a window" {
     let (code, _, err) = ran(files, ["--open", "a", "b"])?
     if std.os.linux() {
         assert code == 2
-        assert err.contains("the window needs macOS")
+        assert err.contains("the GUI needs macOS")
     } else {
         assert code == 255
         assert err == "a window"

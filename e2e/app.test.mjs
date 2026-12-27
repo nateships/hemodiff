@@ -1,7 +1,7 @@
 // Use the real window: copy a change, save, and read the file from the disk.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
@@ -55,6 +55,13 @@ test("shows two images in each view, and closes", options, async (t) => {
   const images = ["before.png", "after.png"].map((name) => join(root, "docs/demo/images", name));
   const r = await run(hemodiff, ["--open", "--wait", ...images], { cwd, env, timeout });
   assert.deepEqual(r, { code: 0, out: "", err: "" });
+});
+
+test("the page for Git changes nothing without a click", options, async (t) => {
+  const { cwd, env } = setup(t, "esc cmd+w");
+  const r = await run(hemodiff, ["--start", "--setup-page"], { cwd, env, timeout });
+  assert.deepEqual(r, { code: 0, out: "", err: "" });
+  assert.ok(!existsSync(join(cwd, ".gitconfig")));
 });
 
 test("git mergetool resolves a conflict in the window", options, async (t) => {

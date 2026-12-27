@@ -85,6 +85,8 @@ pub enum Msg {
     Set { what: SetDo }
     /// An input of the start screen.
     Begin { what: StartDo }
+    /// An input of the page for the setup of Git.
+    Setup { what: SetupDo }
     /// A choice for the comparison of images.
     Pic { what: PicDo }
 }
@@ -582,7 +584,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
-        .Set { .. } | .Begin { .. } | .Pic { .. } => {}
+        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } => {}
     }
 }
 

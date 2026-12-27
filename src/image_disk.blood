@@ -11,7 +11,7 @@ fn pics_of(old: Vec<u8>, new: Vec<u8>, left: Picture, right: Picture) -> Option<
 priv fn decoded(bytes: Vec<u8>, p: Picture) -> Picture fails { BadUsage } {
     try { picture_of(bytes.view_of(), p.name, p.path)? } catch {
         image.Error.Malformed | image.Error.Unsupported => fail BadUsage { message: "${p.name} is a damaged image, or its format is not usual" }
-        image.Error.PixelLimit { w, h } => fail BadUsage { message: "${p.name} is too large for the window: ${w} x ${h} pixels" }
+        image.Error.PixelLimit { w, h } => fail BadUsage { message: "${p.name} is too large for the GUI: ${w} x ${h} pixels" }
     }
 }
 

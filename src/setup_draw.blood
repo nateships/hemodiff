@@ -1,0 +1,93 @@
+/// The page "Use hemodiff with Git". It shows each setting, its value now and its new value.
+namespace hemodiff
+
+priv const EDGE: f32 = 44.0
+priv const SETUP_TOP: f32 = 96.0
+priv const SETUP_LOW: f32 = 60.0
+priv const VALUE_ROW: f32 = 18.0
+
+fn draw_setup(d: Desk, w: f32, mut v: ui.View<Msg>) {
+    let t = d.theme()
+    let s = d.setup
+    let h = std.num.max<f32>(v.height() - HEADER_H - FOOTER_H - SETUP_TOP - SETUP_LOW, CELL_H)
+    let root = v.style(ui.Style { bg: .Some(t.ground()) })
+    let bar = v.style(ui.Style { bg: .Some(t.raised()) })
+    v.col("root", ui.Box { style: root, w: .Fixed { pt: w }, h: .Fill }) { mut v =>
+        v.stack("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { _ => }
+        let ash = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+        let pad = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: 24.0, right: EDGE, bottom: 0.0 } })
+        v.col("words", ui.Box { style: pad, w: .Fill, h: .Fixed { pt: SETUP_TOP }, gap: 6.0 }) { mut v =>
+            v.text_box("title", "Use hemodiff with Git", .Fill, .Fixed { pt: 26.0 }, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) }))
+            v.text_box("about", "git difftool and git mergetool print and exit, so scripts never wait. With --gui, they open this app.", .Fill, .Fixed { pt: CELL_H }, ash)
+        }
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: h } }) { mut v => setup_rows(t, s, w, h, mut v) }
+        let g = Geo { w, h }
+        area_input(g, false, mut v)
+        let low = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: 0.0, right: EDGE, bottom: 0.0 } })
+        v.row("actions", ui.Box { style: low, w: .Fill, h: .Fixed { pt: SETUP_LOW }, align: .Center, gap: 12.0 }) { mut v =>
+            if !s.done() { setup_button(t, "use", "Use hemodiff", 130.0, true, .Setup { what: .Use }, mut v) }
+            if s.saved { setup_button(t, "undo", "Undo the setup", 130.0, false, .Setup { what: .Undo }, mut v) }
+            setup_button(t, "copy", "Copy the settings", 150.0, false, .Setup { what: .Copy }, mut v)
+            setup_button(t, "close", if s.done() { "Done" } else { "Not now" }, 90.0, false, .Setup { what: .Close }, mut v)
+        }
+        let foot = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
+        v.row("footer", ui.Box { style: foot, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
+            let words = if s.note != "" { s.note.clone() } else if s.done() { "Git uses hemodiff." } else { "The settings go to ${home_path(d.start.home, s.file)}, only after you select “Use hemodiff”." }
+            v.text_box("note", words, .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        }
+    }
+    v.key(.Escape, ui.Mods {}, .Setup { what: .Close })
+    window_keys(mut v)
+}
+
+priv fn setup_button(t: Theme, key: str, label: str, width: f32, strong: bool, move msg: Msg, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style {
+        bg: .Some(if strong { t.arterial() } else { t.raised() }), hover_bg: .Some(if strong { t.signal() } else { t.signal().with_alpha(0.3) }), radius: 15.0
+        color: .Some(if strong { t.on_blood() } else { t.text() }), font: ui.Font.aligned(13.0, if strong { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+    })
+    v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: 30.0 }, style, move msg)
+}
+
+/// The largest scroll position of the rows.
+fn Setup.scroll(mut s: Setup, by: f32, h: f32) {
+    let tall: f32 = 0.0
+    for g in s.sets { tall += 28.0 + VALUE_ROW * 3.0 }
+    s.top = std.num.min<f32>(std.num.max<f32>(s.top + by, 0.0), std.num.max<f32>(tall - h, 0.0))
+}
+
+priv fn setup_rows(t: Theme, s: Setup, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(12.0, ui.FACE_MONO)
+    let left = EDGE + std.num.min<f32>(w * 0.27, 310.0)
+    let room = std.num.max<f32>(w - left - EDGE - 6.0, 80.0)
+    let columns = std.num.max((room / (v.measure_text(TEN, font) / 10.0)).to_u64(), 10)
+    let y: f32 = 8.0 - s.top
+    for g in s.sets {
+        let old = if g.done() { [] } else { pieces(std.text.join(g.now, ", "), columns) }
+        let new = pieces(g.value, columns)
+        let tall = (old.len() + new.len()).to_f32() * VALUE_ROW + 12.0
+        if y + tall > 0.0 && y < h {
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(EDGE, y + tall - 6.0, w - EDGE * 2.0, 1.0), fill: t.text().with_alpha(0.07) })
+            v.paint_text(g.key, ui.PaintText { at: ui.Rect.new(EDGE, y, left - EDGE - 8.0, VALUE_ROW), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: if g.done() { t.ash() } else { t.text() } })
+            let at = y
+            // The value that goes away is blue, and the new value is red, as in a comparison.
+            for line in old { value_line(t.venous(), line, left, at, room, font, t, mut v); at += VALUE_ROW }
+            for line in new { value_line(if g.done() { ui.Color.clear() } else { t.arterial() }, line, left, at, room, font, t, mut v); at += VALUE_ROW }
+        }
+        y += tall
+    }
+}
+
+priv fn value_line(ink: ui.Color, text: str, x: f32, y: f32, w: f32, font: ui.Font, t: Theme, mut v: ui.View<Msg>) {
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 6.0, y, w + 12.0, VALUE_ROW), fill: if ink == ui.Color.clear() { ink } else { ink.with_alpha(t.tint(false)) } })
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y, w, VALUE_ROW), font, color: t.text() })
+}
+
+/// Cut a value into lines of a number of columns, at a space if there is one.
+fn pieces(text: str, columns: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if text == "" { return out }
+    let at = breaks_of(text, columns, 4)
+    for i in 0..at.len() { out.push(text[at[i]..(if i + 1 < at.len() { at[i + 1] } else { text.len })].clone()) }
+    out
+}

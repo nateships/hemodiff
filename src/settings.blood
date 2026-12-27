@@ -21,6 +21,8 @@ pub struct Settings {
     pub space: diff.Space = .Exact
     pub blank: bool = false
     pub ignore_case: bool = false
+    /// Offer the setup of Git on the start screen.
+    pub card: bool = true
 }
 
 /// One change of the settings.
@@ -35,6 +37,7 @@ pub enum SetDo {
     Space { space: diff.Space }
     Blank { on: bool }
     Case { on: bool }
+    Card { on: bool }
     /// Use a font family. An empty name is the font of the system.
     Font { name: str }
     /// Show the menu of the fonts.
@@ -56,6 +59,7 @@ fn Settings.apply(mut s: Settings, what: SetDo) {
         .Space { space } => s.space = space
         .Blank { on } => s.blank = on
         .Case { on } => s.ignore_case = on
+        .Card { on } => s.card = on
         .Font { name } => s.font = name.clone()
         .Fonts | .Panel { .. } | .Read => {}
     }
@@ -79,7 +83,7 @@ fn Settings.add(mut s: Settings, o: diff.Options) {
 fn Settings.text(s: Settings) -> str {
     let look = match s.look { .System => "system", .Dark => "dark", .Light => "light" }
     let space = match s.space { .All => "all", .Change => "change", _ => "exact" }
-    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\n"
+    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n"
 }
 
 /// Read the text of a settings file. A line that is not correct keeps the normal value.
@@ -102,6 +106,7 @@ fn settings_of(text: str) -> Settings {
             "ignore-space" => s.space = if value == "all" { .All } else if value == "change" { .Change } else { .Exact }
             "ignore-blank-lines" => s.blank = on
             "ignore-case" => s.ignore_case = on
+            "git-card" => s.card = value != "false"
             _ => {}
         }
     }
@@ -111,7 +116,7 @@ fn settings_of(text: str) -> Settings {
 /// The folder of the files that hemodiff keeps. It is empty if there is no home folder.
 fn own_folder() -> str needs { std.sys.Env } {
     match std.sys.Env.var("HOME") {
-        .Some(home) => "${home}/Library/Application Support/hemodiff"
+        .Some(home) => if std.os.linux() { "${home}/.config/hemodiff" } else { "${home}/Library/Application Support/hemodiff" }
         .None => ""
     }
 }
@@ -152,6 +157,7 @@ fn Desk.dress(mut d: Desk) {
     d.app.dress(t, d.set.wrap, d.set.tab)
     d.files.theme = t
     d.start.theme = t
+    d.start.card = d.set.card
 }
 
 /// Change a setting in this window and in the file. Returns false if nothing changed.

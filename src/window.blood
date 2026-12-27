@@ -118,6 +118,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
             font = d.set.font.clone()
             if font != "" { r.font(ui.FACE_USER, font) }
         }
+        if d.set_up() { r.invalidate(ui.app.MAIN) }
         if d.begin_all() { r.invalidate(ui.app.MAIN) }
         for ask in d.take_asks() {
             match ask {

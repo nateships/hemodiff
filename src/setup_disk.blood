@@ -1,0 +1,168 @@
+/// Read and write the configuration of Git. `git config` does the work, on one file that the user
+/// sees before the change. The old values go to a file of hemodiff, so that an undo is possible.
+namespace hemodiff
+
+/// The file that `git config --global` uses.
+priv fn git_file() -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, BadUsage } {
+    if std.sys.Env.var("GIT_CONFIG_GLOBAL") is .Some(file) && file != "" { return file }
+    let .Some(home) = std.sys.Env.var("HOME") else { fail BadUsage { message: "there is no home folder" } }
+    let main = "${home}/.gitconfig"
+    if std.sys.Fs.exists(main)? { return main }
+    let folder = match std.sys.Env.var("XDG_CONFIG_HOME") { .Some(x) => if x == "" { "${home}/.config" } else { x }, .None => "${home}/.config" }
+    let other = "${folder}/git/config"
+    if std.sys.Fs.exists(other)? { other } else { main }
+}
+
+/// The file with the old values.
+priv fn saved_file() -> str needs { std.sys.Env } { "${own_folder()}/git" }
+
+priv fn config(file: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let all: Vec<str> = ["config", "--file", file.clone()]
+    for arg in args { all.push(arg.clone()) }
+    git_text("/", all)?
+}
+
+/// The values in one configuration file. `included` adds the files that it includes.
+priv fn values_in(file: str, included: bool) -> Vec<GitValue> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    if !std.sys.Fs.exists(file)? { return [] }
+    git_values(config(file, [if included { "--includes" } else { "--no-includes" }, "--null", "--list"])?)
+}
+
+/// Read the settings that Git has now.
+fn load_setup() -> Setup needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let program = std.sys.Process.self_path()?
+    if program.contains("/AppTranslocation/") || program.starts_with("/Volumes/") {
+        fail BadUsage { message: "Move hemodiff to the Applications folder first. Git needs a place that stays the same." }
+    }
+    let file = git_file()?
+    let sets = git_sets(program, !std.os.linux())
+    fill_sets(mut sets, values_in(file, false)?)
+    Setup { file, sets, saved: std.sys.Fs.exists(saved_file())? }
+}
+
+/// Make Git use hemodiff. Returns the number of settings that changed.
+fn Setup.use_git(mut s: Setup) -> u64 needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let saved = saved_file()
+    std.sys.Fs.make_dir_all(parent_of(saved))?
+    let old = values_in(saved, false)?
+    let n: u64 = 0
+    // Save all the old values before the first change.
+    config(saved, ["--replace-all", "hemodiff.file", s.file.clone()])?
+    for g in s.sets {
+        if g.done() { continue }
+        let ours = values_of(old, "after.${g.name()}")
+        // The value can be from an older setup. Then the first old value is the one to keep.
+        if ours.is_empty() || ours != g.now {
+            if !values_of(old, "before.${g.name()}").is_empty() { config(saved, ["--unset-all", "before.${g.key}"])? }
+            for v in g.now { config(saved, ["--add", "before.${g.key}", v.clone()])? }
+        }
+        config(saved, ["--replace-all", "after.${g.key}", g.value.clone()])?
+    }
+    for g in s.sets {
+        if g.done() { continue }
+        config(s.file, ["--replace-all", g.key.clone(), g.value.clone()])?
+        n += 1
+    }
+    s.saved = true
+    fill_sets(mut s.sets, values_in(s.file, false)?)
+    let seen = values_in(s.file, true)?
+    for g in s.sets {
+        let all = values_of(seen, g.name())
+        if all.is_empty() || all[all.len() - 1] != g.value {
+            fail BadUsage { message: "${s.file} includes a file that also sets ${g.key}. Remove it there." }
+        }
+    }
+    n
+}
+
+/// Give Git its old settings. A setting that a person changed after the setup stays. Returns the
+/// number of settings that changed.
+fn Setup.undo_git(mut s: Setup) -> u64 needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let saved = saved_file()
+    let old = values_in(saved, false)?
+    let files = values_of(old, "hemodiff.file")
+    if files.is_empty() { fail BadUsage { message: "hemodiff did not change the configuration of Git, so there is nothing to undo" } }
+    let file = files[0].clone()
+    let now = values_in(file, false)?
+    let n: u64 = 0
+    for v in old {
+        if !v.key.starts_with("after.") { continue }
+        let key = v.key["after.".len..v.key.len].clone()
+        if values_of(now, key) != [v.value.clone()] { continue }
+        let before = values_of(old, "before.${key}")
+        if before.is_empty() { config(file, ["--unset-all", key.clone()])? }
+        for i in 0..before.len() { config(file, [if i == 0 { "--replace-all" } else { "--add" }, key.clone(), before[i].clone()])? }
+        n += 1
+    }
+    std.sys.Fs.remove(saved)?
+    s.saved = false
+    fill_sets(mut s.sets, values_in(s.file, false)?)
+    n
+}
+
+/// Do `--git-setup` in the terminal.
+fn run_setup(what: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    try {
+        let s = load_setup()?
+        match what {
+            "on" => {
+                let n = s.use_git()?
+                std.sys.Stdio.write_out(if n == 0 { "Git already uses hemodiff.\n" } else { "${setup_words(n, s.file)}\nTo undo this, run 'hemodiff --git-setup off'.\n" })?
+                forget_card()?
+            }
+            "off" => {
+                let n = s.undo_git()?
+                std.sys.Stdio.write_out("${setup_words(n, s.file)}\n")?
+            }
+            _ => std.sys.Stdio.write_out("# For ${s.file}\n${git_text_of(s.sets, true)}")?
+        }
+        SAME
+    } catch {
+        BadUsage { message } => trouble(message)
+        std.sys.IoError { kind, path } => trouble("${path}: ${kind.message()}")
+    }
+}
+
+/// The start screen does not offer the setup again.
+priv fn forget_card() needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let set = read_settings()
+    if !set.card { return }
+    set.card = false
+    set.write()?
+}
+
+/// Do what the user selected on the page. Returns false if there was nothing to do.
+fn Desk.set_up(mut d: Desk) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let some = false
+    for what in std.mem.take(mut d.setup.asks) {
+        some = true
+        d.setup.note = ""
+        try {
+            match what {
+                .Show => { d.setup = load_setup()?; d.setup.open = true }
+                .Use => {
+                    let n = d.setup.use_git()?
+                    d.setup.note = setup_words(n, d.setup.file)
+                    d.set_asks.push(.Card { on: false })
+                }
+                .Undo => {
+                    let n = d.setup.undo_git()?
+                    d.setup.note = setup_words(n, d.setup.file)
+                }
+                .Copy => {
+                    let text = git_text_of(d.setup.sets, false)
+                    if d.listing && !d.starting { d.files.asks.push(.Copy { text }) } else { d.app.asks.push(.Copy { text }) }
+                    d.setup.note = "The settings are on the clipboard. Add them to the configuration file of Git."
+                }
+                .Close => d.setup.open = false
+                .Dismiss => d.set_asks.push(.Card { on: false })
+            }
+        } catch {
+            BadUsage { message } => d.report_setup(message)
+            std.sys.IoError { kind, path } => d.report_setup("${path}: ${kind.message()}")
+        }
+    }
+    some
+}
+
+priv fn Desk.report_setup(mut d: Desk, note: str) { if d.setup.open { d.setup.note = note.clone() } else { d.tell(note) } }
