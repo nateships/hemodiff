@@ -60,9 +60,9 @@ before the tool started.
 
 Blue is the left text and red is the right text. A vessel joins the two sides
 of each change, and stronger color marks the words that changed. Code has pale
-syntax colors that stay clear of the blue and the red. Both texts
-are editable, and the comparison follows each edit. The strip on the right
-shows all the changes in the files.
+syntax colors that stay clear of the blue and the red. Both texts are
+editable, and the comparison follows each edit. The strip on the right shows
+all the changes in the files.
 
 | Key | Action |
 | --- | --- |
