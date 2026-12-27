@@ -3,6 +3,8 @@
 // time. All the tubes end at LIMIT times the time of hemodiff. A tool that needs
 // more time fills its tube, and the tube is broken.
 import bench from "./bench.json";
+import Crossmatch from "./Crossmatch.astro";
+import Tabs from "./Tabs.astro";
 
 interface Props {
   script: string;
@@ -11,10 +13,10 @@ const { script } = Astro.props;
 const LIMIT = 12;
 
 const tests = [
-  { key: "large", name: "A file of 100,000 lines", change: "1% of the lines changed" },
-  { key: "rewrite", name: "A file of 20,000 lines", change: "40% of the lines changed" },
-  { key: "folders", name: "A folder of 5,000 files", change: "7% of the files changed, deleted or new" },
-  { key: "python", name: "The source of Python", change: "3.13.0 and 3.14.0, about 5,000 files each" },
+  { key: "large", name: "100,000 lines", change: "1% of the lines changed" },
+  { key: "rewrite", name: "20,000 lines", change: "40% of the lines changed" },
+  { key: "folders", name: "5,000 files", change: "7% of the files changed, deleted or new" },
+  { key: "python", name: "Python source", change: "3.13.0 and 3.14.0, about 5,000 files each" },
 ] as const;
 
 type Times = Partial<Record<(typeof tests)[number]["key"], number>>;
@@ -41,26 +43,30 @@ const versions = bench.tools
       <p>On large files and folders, hemodiff finishes first.</p>
     </div>
 
-    <div class="rack">
-      {panels.map(({ name, change, rows }) => (
-        <table>
-          <caption>{name} <small>{change}</small></caption>
-          <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Time</th></tr></thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr class:list={{ us: row.name === "hemodiff" }}>
-                <th scope="row">{row.name}</th>
-                <td>
-                  <span class:list={["tube", { broken: row.times > LIMIT }]} aria-hidden="true">
-                    <i style={`--part: ${Math.min(row.times / LIMIT, 1).toFixed(4)}`} />
-                  </span>
-                  <span>{ms(row.time)}{row.times > LIMIT && <small>{Math.round(row.times)} times as long</small>}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <Tabs label="Tests" tabs={{ ...Object.fromEntries(panels.map(({ key, name }) => [key, name])), merges: `${bench.merges.count.toLocaleString("en-US")} merges` }} />
+    <div class="panels rack">
+      {panels.map(({ key, name, change, rows }, i) => (
+        <div role="tabpanel" id={key} aria-labelledby={`tab-${key}`} hidden={i > 0}>
+          <table>
+            <caption><span class="status">{name}: </span>{change}</caption>
+            <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Time</th></tr></thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr class:list={{ us: row.name === "hemodiff" }}>
+                  <th scope="row">{row.name}</th>
+                  <td>
+                    <span class:list={["tube", { broken: row.times > LIMIT }]} aria-hidden="true">
+                      <i style={`--part: ${Math.min(row.times / LIMIT, 1).toFixed(4)}`} />
+                    </span>
+                    <span>{ms(row.time)}{row.times > LIMIT && <small>{Math.round(row.times)} times as long</small>}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ))}
+      <div role="tabpanel" id="merges" aria-labelledby="tab-merges" hidden><Crossmatch /></div>
     </div>
 
     <div class="method">
@@ -74,19 +80,15 @@ const versions = bench.tools
 </section>
 
 <script>
-  // Fill the tubes when they come on the screen.
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const { target, isIntersecting } of entries) {
-        if (!isIntersecting) continue;
-        target.classList.replace("empty", "filling");
-        observer.unobserve(target);
-      }
+  // Fill the tubes when they come on the screen. A new tab fills them again.
+  const rack = document.querySelector(".rack")!;
+  rack.classList.add("empty");
+  new IntersectionObserver(
+    ([entry], observer) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      rack.classList.replace("empty", "filling");
     },
     { threshold: 0.5 },
-  );
-  for (const table of document.querySelectorAll(".rack table")) {
-    table.classList.add("empty");
-    observer.observe(table);
-  }
+  ).observe(rack);
 </script>
