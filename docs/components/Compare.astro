@@ -1,12 +1,12 @@
 ---
 // The table of compare.ts. A phone shows hemodiff and one other tool.
-import { checked, rows, tools } from "./compare";
+import { checked, rows, tools, unlisted } from "./compare";
 ---
 
 <section class="compare" id="compare">
   <div class="wrap">
     <h2>What each tool compares</h2>
-    <p class="method">From the documentation and the source code of each tool, {checked}. A dash means no, or that we did not find it there. Extensions add more to VS Code. The macOS builds of Meld are unofficial.</p>
+    <p class="method">From the documentation and the source code of each tool, {checked}. A dash means no. “{unlisted}” means that the documentation does not mention it. Extensions add more to VS Code. The macOS builds of Meld are unofficial.</p>
     <label>hemodiff and <select>{tools.slice(1).map(({ name }, i) => <option value={i + 2}>{name}</option>)}</select></label>
     <table>
       <thead>
@@ -20,7 +20,7 @@ import { checked, rows, tools } from "./compare";
           <tr>
             <th scope="row">{feature}</th>
             {cells.map((cell, i) => (
-              <td class:list={{ us: i === 0, on: i === 1, no: cell === false }}>
+              <td class:list={{ us: i === 0, on: i === 1, no: cell === false, unlisted: cell === unlisted }}>
                 {typeof cell === "string" ? cell : <><span class="status">{cell ? "Yes" : "No"}</span><i aria-hidden="true" /></>}
               </td>
             ))}
