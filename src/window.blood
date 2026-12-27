@@ -99,6 +99,7 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Bad
 /// Show the window until the user closes it.
 fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.WindowHost, ui.desktop.Host, ShellSys, PdfSys, std.os.Libc, std.sys.Clock } {
     let d = move start
+    d.dialogs = std.os.linux()
     // The descriptor that wakes the loop for the events of the menu and Finder.
     let shell = ShellSys.prepare()
     let width = width_of(d.app)
@@ -109,6 +110,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
     let ticks: u64 = 0
     let ready = false
     let font = ""
+    let starting = d.starting
     while r.next(mut d,
         { d, mut sh =>
             // `tabbed` sends ⌘W to the program. Without it, ⌘W always closes the window.
@@ -132,7 +134,10 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
             ShellSys.install()
             let _ = r.send(mut d, ui.app.MAIN, .Start, desk_on)
         }
-        while next_native() is .Some(event) {
+        let events: Vec<Native> = []
+        for n in std.mem.take(mut d.menu_asks) { if d.menu_item(n) is .Some(event) { events.push(move event) } }
+        while next_native() is .Some(event) { events.push(move event) }
+        for event in events {
             match event {
                 .Press { key, mods } => { let _ = r.send(mut d, ui.app.MAIN, .Key { g: d.geo(), key, mods }, desk_on) }
                 .About => ShellSys.about(std.bytes.of_str(VERSION))
@@ -141,9 +146,14 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                     let n = update_notice(VERSION, status, tag, from_brew())
                     ShellSys.notice(std.bytes.of_str(n.title), std.bytes.of_str(n.text), std.bytes.of_str(n.button), std.bytes.of_str(n.value))
                 }
+                .Picked { paths, failed } => d.picked(paths, failed)
+                .Choices { of, names } => d.choose(of, names)
                 _ => d.native(event)
             }
             r.invalidate(ui.app.MAIN)
+        }
+        for p in std.mem.take(mut d.picks) {
+            if !ShellSys.pick(p.kind, std.bytes.of_str(p.title), std.bytes.of_str(p.folder), std.bytes.of_str(p.name)) { d.picked([], true) }
         }
         for what in std.mem.take(mut d.set_asks) {
             if what is .Fonts { let name = std.bytes.of_str(d.set.font); ShellSys.fonts(name); continue }
@@ -196,6 +206,9 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                 _ => { d.work(ask); r.invalidate(ui.app.MAIN) }
             }
         }
+        // A comparison that a dialog or a drop opened gets the keys.
+        if starting && !d.starting { let _ = r.send(mut d, ui.app.MAIN, .Start, desk_on) }
+        starting = d.starting
         if d.listing && !d.starting && live.update(mut d.files) { r.invalidate(ui.app.MAIN) }
         if d.sheets.wanted { d.show_pages(); r.invalidate(ui.app.MAIN) }
         if r.window(ui.app.MAIN) is .Some(info) {
@@ -410,7 +423,7 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
         .Edit => { d.edit(); return }
         .Editor { name } => { d.set_asks.push(.Editor { name: name.clone() }); return }
         // The window loop does these.
-        .Press { .. } | .About | .CheckUpdate | .Release { .. } => return
+        .Picked { .. } | .Choices { .. } | .Press { .. } | .About | .CheckUpdate | .Release { .. } => return
         .New => {}
     }
     let args: Vec<str> = ["--start", "--"]

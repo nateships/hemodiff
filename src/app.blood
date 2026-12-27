@@ -118,6 +118,11 @@ pub enum Msg {
     /// pattern, and field 1 is for a known name.
     HideField { field: u64, column: f32, clicks: u32 }
     AddHide { field: u64 }
+    /// An item of the list in the panel, or the end of the list.
+    Choose { n: u64 }
+    CloseList
+    /// A key of a menu item, on Linux.
+    Menu { n: u32 }
     /// An input of the start screen.
     Begin { what: StartDo }
     /// An input of the page for the setup of Git.
@@ -699,7 +704,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
-        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Show { .. } | .View { .. } | .Plan { .. } => {}
+        .Choose { .. } | .CloseList | .Menu { .. } | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Show { .. } | .View { .. } | .Plan { .. } => {}
     }
 }
 

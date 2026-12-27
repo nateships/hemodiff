@@ -1,0 +1,72 @@
+namespace hemodiff
+
+priv fn dialogs_desk() -> Desk needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/p")?
+    for (path, text) in [("/p/old.txt", "1\n2\n"), ("/p/base.txt", "1\n"), ("/p/new file.txt", "1\n3\n")] { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+    let d = load_start(Options { start: true })
+    d.dialogs = true
+    d
+}
+
+test "a dialog that does not wait opens a comparison with its answer" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        std.sys.Env.TestControl.set("HOME", "/me")
+        let d = dialogs_desk()?
+        d.start.asks.push(.Pick { slot: 1 })
+        let _ = d.begin_all()
+        assert d.picks.len() == 1 && d.picks[0].kind == 0 && d.starting
+        // A second click opens no second dialog.
+        assert d.pick(.PickFolder) && d.picks.len() == 1 && d.start.note != ""
+        d.picked([], false)
+        assert d.starting && d.start.note == "" && d.start.paths == ["", ""]
+        assert d.pick(.Pick { slot: 1 })
+        d.picked(["/p/new file.txt"], false)
+        assert d.start.paths == ["", "/p/new file.txt"]
+        assert d.pick(.Pick { slot: 0 })
+        d.picked(["/p/old.txt"], false)
+        let _ = d.begin_all()
+        assert !d.starting && d.title() == "/p/old.txt ⇄ /p/new file.txt"
+    }
+}
+
+test "a merge asks for the place of its result, and a desktop without dialogs gives a note" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
+        std.sys.Env.TestControl.set("HOME", "/me")
+        let d = dialogs_desk()?
+        d.start.put(0, ["/p/old.txt", "/p/base.txt", "/p/new file.txt"])
+        assert d.pick(.Go)
+        assert d.picks[0].kind == 2 && d.picks[0].folder == "/p" && d.picks[0].name == "base.txt"
+        d.picked([], true)
+        assert d.starting && std.text.contains(d.start.note, "xdg-desktop-portal")
+        assert d.pick(.Go)
+        d.picked(["/p/result.txt"], false)
+        assert !d.starting && d.app.merges()
+    }
+}
+
+test "copied files are paths or addresses, and other text stays text" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        let _ = dialogs_desk()?
+        assert copied_files("file:///p/new%20file.txt\r\nfile:///p/old.txt\r\n") == ["/p/new file.txt", "/p/old.txt"]
+        assert copied_files("/p/old.txt") == ["/p/old.txt"]
+        assert copied_files("/p/old.txt\nmore").is_empty()
+        assert copied_files("/p/missing.txt").is_empty()
+        assert copied_files("").is_empty()
+    }
+}
+
+test "a list shows the current choice, and an item changes the setting" {
+    let d = Desk.one(blank())
+    d.set.font = "B"
+    d.choose(0, ["A", "B"])
+    if d.chooser is .Some(c) { assert c.names == ["System", "A", "B"] && c.used == .Some(2) } else { assert false }
+    d.chosen(1)
+    assert d.chooser is .None && d.set_asks.len() == 1
+    if d.set_asks[0] is .Font { name } { assert name == "A" } else { assert false }
+    // A command from the settings file stays in the list.
+    d.set.editor = "/usr/local/bin/my-editor"
+    d.choose(1, [])
+    if d.chooser is .Some(c) { assert c.used == .Some(1) } else { assert false }
+    d.chosen(0)
+    if d.set_asks[1] is .Editor { name } { assert name == "" } else { assert false }
+}

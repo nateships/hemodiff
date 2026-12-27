@@ -37,7 +37,10 @@ pub fn draw_start(s: Start, w: f32, typing: bool, mut v: ui.View<Msg>) {
                 match e.kind {
                     // The window has its own bindings for these keys.
                     .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
-                    .Key { key, .. } => { let (key, mods) = key_in(key, e.mods); .Send(.Key { g, key, mods }) }
+                    .Key { key, .. } => {
+                        let (key, mods) = key_in(key, e.mods)
+                        match menu_of(key, mods) { .Some(n) => .Send(.Menu { n }), .None => .Send(.Key { g, key, mods }) }
+                    }
                     .Text { text } => .Send(.Text { g, text: text.clone() })
                     _ => .Pass
                 }
@@ -123,7 +126,7 @@ priv fn slot(s: Start, i: u64, w: f32, h: f32, mut v: ui.View<Msg>) {
             })
             let title = if full { s.name_of(path) } else { name.clone() }
             let small = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center)
-            let detail = if over { "Drop it here" } else if s.is_pasted(path) { "Copied text" } else if full { short_path(s, parent_of(path), small, w - 40.0, mut v) } else { "Drop a file or a folder, or click" }
+            let detail = if over { "Drop it here" } else if s.is_pasted(path) { "Copied text" } else if full { short_path(s, parent_of(path), small, w - 40.0, mut v) } else { if std.os.linux() { "Drop a file or a folder, or click for a file" } else { "Drop a file or a folder, or click" } }
             v.paint_text(title, ui.PaintText { at: ui.Rect.new(16.0, y + 52.0, w - 32.0, 24.0), font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center), color: s.theme.text() })
             v.paint_text(detail, ui.PaintText { at: ui.Rect.new(16.0, y + 80.0, w - 32.0, 20.0), font: small, color: s.theme.ash() })
             // The last child, because the box paints nothing after a canvas.
@@ -147,6 +150,8 @@ priv fn actions(s: Start, mut v: ui.View<Msg>) {
             bg: .Some(s.theme.raised()), hover_bg: .Some(s.theme.signal().with_alpha(0.3)), radius: 15.0, color: .Some(s.theme.text()), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center)
         })
         v.button_box("three", if s.merges() { "Compare two files" } else { "Merge three files" }, .Fixed { pt: 160.0 }, .Fill, plain, .Begin { what: .Three })
+        // A dialog on Linux shows files or folders, and not both.
+        if std.os.linux() { v.button_box("folder", "Folders…", .Fixed { pt: 110.0 }, .Fill, plain, .Begin { what: .Ask { ask: .PickFolder } }) }
         let label = if s.repo == "" { "Git repository…" } else { "Git changes in ${leaf_of(s.repo)}" }
         let width = v.measure_text(label, ui.Font.sized(13.0, ui.FACE_MEDIUM)) + 40.0
         v.button_box("git", label, .Fixed { pt: std.num.max<f32>(width, 160.0) }, .Fill, plain, .Begin { what: .Ask { ask: .PickGit } })

@@ -89,13 +89,18 @@ priv fn Desk.begin(mut d: Desk, ask: StartAsk) needs { std.sys.Fs, std.sys.Proce
 priv fn Desk.try_begin(mut d: Desk, ask: StartAsk)
     needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.desktop.Host } fails { std.sys.IoError, BadUsage, ui.desktop.Error }
 {
+    if d.dialogs && d.pick(ask) { return }
     match ask {
+        // Only the dialogs of Linux need this.
+        .PickFolder => {}
         .Pick { slot } => {
             if ui.desktop.Host.open_files(ui.desktop.OpenFileOptions {
                 title: .Some("Select a file or a folder"), prompt: .Some("Select"), can_choose_directories: true, allows_multiple: true
             })? is .Some(paths) { d.start.put(slot, paths) }
         }
         .PasteFiles => {
+            // On Linux, copied files are also text.
+            if d.dialogs { d.app.asks.push(.Paste); return }
             let paths = ui.desktop.Host.clipboard_read_files()?
             // Only the window loop can read text.
             if paths.is_empty() { d.app.asks.push(.Paste); return }
@@ -136,7 +141,7 @@ priv fn Desk.try_begin(mut d: Desk, ask: StartAsk)
 }
 
 /// Open a comparison from its paths in the recent list.
-priv fn Desk.enter(mut d: Desk, paths: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, BadUsage } {
+fn Desk.enter(mut d: Desk, paths: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, BadUsage } {
     let next = if paths.len() == 1 {
         Desk.list(load_git(paths[0], Options { left: "HEAD", compare: d.set.compare() })?)
     } else if paths.len() == 2 {

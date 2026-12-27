@@ -26,7 +26,7 @@ pub fn draw_desk(d: Desk, mut v: ui.View<Msg>) {
     let g = d.geo_in(v.width(), v.height(), v.measure_text(TEN, d.theme().mono(d.theme().size)) / 10.0)
     v.row("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         if d.setup.open { draw_setup(d, g.w, mut v) } else if d.starting { draw_start(d.start, g.w, d.hiding is .Some(_), mut v) } else if d.listing && d.files.plan.open { draw_plan(d.files, g, v.height(), mut v) } else if d.listing { draw_files(d.files, g, d.set.hides(), mut v) } else if d.viewing() { draw_pics(d, g, mut v) } else { draw(d.app, g, d.set.hides(), mut v) }
-        if d.panel { draw_settings(d, mut v) } else if d.ruling() { draw_rules(d, mut v) }
+        if d.chooser is .Some(c) { draw_chooser(d, c, mut v) } else if d.panel { draw_settings(d, mut v) } else if d.ruling() { draw_rules(d, mut v) }
     }
 }
 
@@ -39,7 +39,7 @@ fn Desk.geo_in(d: Desk, w: f32, h: f32, cell_w: f32) -> Geo {
     let used: f32 = (if texts || d.viewing() { DETAILS_H } else { 0.0 }) + (if d.listing || (texts && d.app.find.open) { FIND_H } else { 0.0 })
     let panes = if d.starting || d.listing { 2 } else { d.app.panes.len() }
     Geo {
-        w: if d.panel || d.ruling() { w - PANEL_W } else { w }, h: std.num.max<f32>(h - HEADER_H - FOOTER_H - used, CELL_H)
+        w: if d.panel || d.ruling() || d.chooser is .Some(_) { w - PANEL_W } else { w }, h: std.num.max<f32>(h - HEADER_H - FOOTER_H - used, CELL_H)
         cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, cell_h: d.theme().cell_h(), panes
     }
 }
@@ -78,7 +78,10 @@ fn area_input(g: Geo, drags: bool, mut v: ui.View<Msg>) {
             }
             // The window has its own bindings for these keys.
             .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
-            .Key { key, .. } => { let (key, mods) = key_in(key, e.mods); .Send(.Key { g, key, mods }) }
+            .Key { key, .. } => {
+                let (key, mods) = key_in(key, e.mods)
+                match menu_of(key, mods) { .Some(n) => .Send(.Menu { n }), .None => .Send(.Key { g, key, mods }) }
+            }
             .Text { text } => .Send(.Text { g, text: text.clone() })
             _ => .Pass
         }
@@ -86,6 +89,7 @@ fn area_input(g: Geo, drags: bool, mut v: ui.View<Msg>) {
 }
 
 fn window_keys(mut v: ui.View<Msg>) {
+    menu_keys(mut v)
     let close: u8 = 'w'
     let quit: u8 = 'q'
     v.key(.Char { ch: close.to_u32() }, ui.Mods { cmd: true }, .Back)

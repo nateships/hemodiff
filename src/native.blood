@@ -8,6 +8,7 @@ pub extern service ShellSys {
     fn next(mut x: f32, mut len: u64) -> u32 = "hemodiff_shell_next"
     fn paths(mut out: [u8]) -> u64 = "hemodiff_shell_paths"
     fn dark() -> bool = "hemodiff_shell_dark"
+    fn pick(kind: u32, title: [u8], folder: [u8], name: [u8]) -> bool = "hemodiff_shell_pick"
     fn state(wrap: bool, space: bool, collapse: bool, invisibles: bool) = "hemodiff_shell_state"
     fn fonts(name: [u8]) = "hemodiff_shell_fonts"
     fn languages(names: [u8], used: u32) = "hemodiff_shell_languages"
@@ -44,11 +45,15 @@ pub enum Native {
     About, CheckUpdate
     /// The newest release, from the check for updates. A status of 0 is no answer.
     Release { status: u64, tag: str }
+    /// The answer of a file dialog on Linux. `failed` is true if there is no dialog.
+    Picked { paths: Vec<str>, failed: bool }
+    /// A list to show in the window, on Linux.
+    Choices { of: u64, names: Vec<str> }
     /// Two fingers on the trackpad make the image this many times larger.
     Pinch { k: f32 }
 }
 
-/// Take the next event. The numbers are in native/shell.h.
+/// Take the next event.
 fn next_native() -> Option<Native> needs { ShellSys } {
     let x: f32 = 0.0
     let len: u64 = 0
@@ -60,6 +65,11 @@ fn next_native() -> Option<Native> needs { ShellSys } {
     }
     let paths: Vec<str> = []
     for path in std.text.split(raw.into_str_lossy(), "\0") { if path != "" { paths.push(path.clone()) } }
+    native_of(kind, x, paths)
+}
+
+/// The request of an event. The numbers are in native/shell.h.
+fn native_of(kind: u32, x: f32, move paths: Vec<str>) -> Option<Native> {
     match kind {
         1 => .Some(.Open)
         2 => .Some(.OpenGit)
@@ -98,6 +108,8 @@ fn next_native() -> Option<Native> needs { ShellSys } {
         35 => .Some(.About)
         36 => .Some(.CheckUpdate)
         37 => .Some(.Release { status: x.to_u64(), tag: if paths.is_empty() { "" } else { paths[0].clone() } })
+        38 => .Some(.Picked { paths, failed: x > 0.0 })
+        39 => .Some(.Choices { of: x.to_u64(), names: paths })
         _ => .None
     }
 }

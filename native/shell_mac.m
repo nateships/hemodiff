@@ -197,6 +197,11 @@ static void install_compare_menu(void) {
 
 uint32_t hemodiff_shell_window(void) { return 1; }
 
+bool hemodiff_shell_pick(uint32_t kind, const uint8_t *title, uint64_t title_len, const uint8_t *folder, uint64_t folder_len,
+                         const uint8_t *name, uint64_t name_len) {
+    return false;
+}
+
 int32_t hemodiff_shell_prepare(void) {
     if (pipe(g_pipe) != 0) return -1;
     for (int i = 0; i < 2; i++) {

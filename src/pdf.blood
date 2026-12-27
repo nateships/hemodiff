@@ -237,7 +237,7 @@ priv fn empty_byte(c: u8) -> bool { c == ' ' || c == '\n' || c == '\r' || c == '
 
 priv fn mark(c: u8) -> bool { c == '(' || c == ')' || c == '<' || c == '>' || c == '[' || c == ']' || c == '{' || c == '}' || c == '/' || c == '%' }
 
-priv fn hex_digit(c: u8) -> Option<u8> {
+fn hex_digit(c: u8) -> Option<u8> {
     if c >= '0' && c <= '9' { .Some(c - '0') } else if c >= 'a' && c <= 'f' { .Some(c - 'a' + 10) } else if c >= 'A' && c <= 'F' { .Some(c - 'A' + 10) } else { .None }
 }
 

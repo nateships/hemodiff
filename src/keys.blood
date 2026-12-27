@@ -34,3 +34,37 @@ fn linux_names(text: str) -> str {
     }
     out
 }
+
+/// The keys of the menu items of macOS. Linux has no menu bar, so the window takes these keys. The
+/// numbers are in native/shell.h.
+priv const MENU: [(u8, bool, bool, u32); 15] = [
+    // The letter, Alt, Shift, and the event. All of them also need Ctrl.
+    ('o', false, false, 1), ('o', false, true, 2), ('n', false, false, 3), (',', false, false, 9), ('=', false, false, 10)
+    ('+', false, true, 10), ('-', false, false, 11), ('0', false, false, 12), ('l', true, false, 13), ('i', true, false, 14)
+    ('u', true, false, 28), ('s', true, false, 29), ('p', true, false, 30), ('c', true, false, 31), ('o', true, false, 33)
+]
+
+/// The event of a key of the menus.
+fn menu_of(key: ui.KeyIn, mods: ui.Mods) -> Option<u32> {
+    if !std.os.linux() || !mods.cmd || mods.ctrl { return .None }
+    let c: u8 = 'c'
+    if mods.opt && mods.shift { return if letter(key, c) { .Some(32) } else { .None } }
+    for (ch, opt, shift, event) in MENU {
+        if mods.opt != opt || mods.shift != shift { continue }
+        let same = match key { .Char { ch: k } => k == ch.to_u32(), _ => false }
+        if same || (ch >= 'a' && letter(key, ch)) { return .Some(event) }
+    }
+    .None
+}
+
+/// Take the keys of the menus also when no part of the window has the keys.
+fn menu_keys(mut v: ui.View<Msg>) {
+    if !std.os.linux() { return }
+    for (ch, opt, shift, event) in MENU { v.key(.Char { ch: ch.to_u32() }, ui.Mods { cmd: true, opt, shift }, .Menu { n: event }) }
+}
+
+/// The request of a menu item. An item with a mark turns its option on or off.
+fn Desk.menu_item(d: Desk, n: u32) -> Option<Native> {
+    let on = match n { 13 => d.set.wrap, 14 => !(d.set.space is .Exact), 28 => d.set.collapse, 30 => !(d.set.invisibles is .Off), _ => false }
+    native_of(n, if on { 0.0 } else { 1.0 }, [])
+}

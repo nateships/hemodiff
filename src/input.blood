@@ -82,7 +82,11 @@ fn Start.name_of(s: Start, path: str) -> str { if s.is_pasted(path) { "Clipboard
 
 /// Put copied text in the first free slot.
 fn Desk.paste_text(mut d: Desk, text: str) needs { std.sys.Fs, std.sys.Env } {
-    if text == "" { d.start.note = "Copy text, or files in Finder, first."; return }
+    if text == "" { d.start.note = if d.dialogs { "Copy text, or files in your file manager, first." } else { "Copy text, or files in Finder, first." }; return }
+    if d.dialogs {
+        let files = copied_files(text)
+        if !files.is_empty() { let slot = d.start.free_slot(); d.start.put(slot, files); d.start.find_repo(); return }
+    }
     try {
         let path = store(std.bytes.of_str(text), "")?
         d.start.pasted.push(path.clone())
