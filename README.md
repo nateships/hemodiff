@@ -39,6 +39,8 @@ hemodiff --by-meaning a.json b.yml # print the values that changed
 hemodiff --key id old.csv new.csv # find the partner of each row by its id
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --html report.html old/ new/ # write the changes to a web page
+git show HEAD:a.txt | hemodiff - a.txt # compare standard input with a file
+hemodiff <(sort a.txt) <(sort b.txt) # compare the output of two commands
 hemodiff --open old.txt new.txt   # open the GUI and return immediately
 hemodiff --open old/ new/         # browse two directories in the GUI
 hemodiff --open                    # select what to compare in the GUI
@@ -59,6 +61,9 @@ Images old.png and new.png differ: 960x640, 3.6% of the pixels changed
 The exit status is 0 for no differences, 1 for differences, and 2 for an
 error, the same as `diff`. For a merge, 0 is a complete merge and 1 is a merge
 with conflicts. `hemodiff --help` lists every option.
+
+Use `-` for one of two files to read it from standard input. With `--open`, the
+GUI shows this text as "Standard input", and you cannot edit that side.
 
 ### File types
 
@@ -388,7 +393,7 @@ The comparison starts when both sides have something.
 | --- | --- |
 | ⌘O | Select files or folders (select two to compare them immediately) |
 | ⇧⌘O | Select a Git repository |
-| ⌘V | Use the files that you copied in Finder |
+| ⌘V | Use the files that you copied in Finder, or the text that you copied |
 | ↑ / ↓, ⏎ | Open a recent comparison |
 | Esc | Empty the slots |
 | ⌘N | Open a new window |

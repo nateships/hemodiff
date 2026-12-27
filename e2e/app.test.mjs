@@ -1,7 +1,7 @@
 // Use the real window: copy a change, save, and read the file from the disk.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -122,6 +122,25 @@ test("--open returns while the window is open", options, async (t) => {
   assert.equal(read("new.txt"), text("three"));
   // Give the window time to close before its folder goes away.
   await wait(1000);
+});
+
+test("shows standard input after the command returns, and removes its copy", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+right cmd+s cmd+w");
+  const store = join(cwd, "store");
+  mkdirSync(store);
+  const r = await run(hemodiff, ["--open", "-", "new.txt"], { cwd, env: { ...env, TMPDIR: store }, input: text("three") });
+  assert.deepEqual(r, { code: 0, out: "", err: "" });
+  for (let i = 0; i < 100 && read("new.txt") !== text("three"); i += 1) await wait(200);
+  assert.equal(read("new.txt"), text("three"));
+  await wait(1000);
+  assert.deepEqual(readdirSync(store).filter((name) => name.includes("hemodiff")), []);
+});
+
+test("shows the output of two commands", options, async (t) => {
+  // Nobody can save these texts, so the keys change nothing.
+  const { cwd, env } = setup(t, "x alt+cmd+down alt+cmd+right cmd+s cmd+w");
+  const r = await run("bash", ["-c", `DYLD_INSERT_LIBRARIES='${driver}' '${hemodiff}' --open --wait <(cat old.txt) <(cat new.txt)`], { cwd, env: { ...env, DYLD_INSERT_LIBRARIES: "" }, timeout });
+  assert.deepEqual(r, { code: 0, out: "", err: "" });
 });
 
 test("shows two images in each view, and closes", options, async (t) => {

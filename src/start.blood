@@ -10,7 +10,7 @@ pub enum StartAsk {
     /// Select the file or the folder of a slot.
     Pick { slot: u64 }
     PickGit
-    /// Use the files that the user copied in Finder.
+    /// Use the files that the user copied in Finder, or the text that the user copied.
     PasteFiles
     /// Compare or merge what is in the slots.
     Go
@@ -37,6 +37,8 @@ pub struct Start {
     /// repository, two are a comparison, and four are a merge and its output.
     pub recent: Vec<Vec<str>> = []
     pub at: Option<u64> = .None
+    /// The files with the text that the user pasted here. They go away with the window.
+    pub pasted: Vec<str> = []
     /// The slot below the files that the user drags.
     pub over: Option<u64> = .None
     /// A folder in a slot that is a Git repository.

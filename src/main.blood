@@ -38,8 +38,13 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
     }
 }
 
+/// Read the input, and open the window here or in a separate process.
 fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, ui.WindowHost, ShellSys, PdfSys, ui.desktop.DesktopSys } {
+    let kept = false
+    defer { if !kept { o.drop_stored() } }
     try {
+        o.store()?
+        o.use_stored()
         let set = read_settings()
         let start = set.clone()
         start.add(o.compare)
@@ -63,8 +68,10 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         if o.screenshot.len > 0 { return if screenshot(mut a, o.screenshot, o.pointer) { SAME } else { TROUBLE } }
         if o.wait { return provide { ui.desktop.Host.Live } { show(move a) } }
         let own: Vec<str> = ["--wait"]
+        for i in 0u64..2 { if o.stored[i] != "" { own.push(if i == 0 { "--stored-left" } else { "--stored-right" }); own.push(o.stored[i].clone()) } }
         for arg in args { own.push(arg.clone()) }
         open_window(own)?
+        kept = true
         SAME
     } catch {
         BadUsage { message } => trouble(message)

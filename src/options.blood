@@ -15,6 +15,7 @@ changes from BASE to LEFT and from BASE to RIGHT, and prints the result.
 For images, it prints their sizes and how many of their pixels changed.
 A zip or tar archive is the same as a directory. An SQLite database is a
 directory with a file for each table. hemodiff never changes them.
+One of two files can be -, which reads standard input.
 It opens the GUI only when you use --open, so a script or an agent never
 waits for a person.
 
@@ -88,6 +89,9 @@ pub struct Options {
     /// The common ancestor of `left` and `right`. It is empty for a comparison.
     pub base: str = ""
     pub right: str = ""
+    /// The hidden options --stored-left and --stored-right give the process of the GUI the files with
+    /// the texts from standard input or a pipe. The process removes these files.
+    pub stored: [str; 2] = ["", ""]
     pub output: str = ""
     pub diff3: bool = false
     pub context: u64 = 3
@@ -181,6 +185,8 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--diff3" => o.diff3 = true
             "--html" => { o.html = value(args, mut i, arg)?; compares = true }
             "--label" => o.labels.push(value(args, mut i, arg)?)
+            "--stored-left" => o.stored[0] = value(args, mut i, arg)?
+            "--stored-right" => o.stored[1] = value(args, mut i, arg)?
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
             "--settings" => o.settings = true
             "--pointer" => o.pointer = .Some((count(arg, value(args, mut i, arg)?)?.to_f32(), count(arg, value(args, mut i, arg)?)?.to_f32()))
@@ -230,6 +236,8 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
         fail BadUsage { message: "give two paths to compare or three to merge, not ${paths.len()}" }
     }
     let merge = paths.len() == 3
+    if merge && paths.contains("-") { fail BadUsage { message: "a merge cannot read standard input. Give three files" } }
+    if !merge && paths[0] == "-" && paths[1] == "-" { fail BadUsage { message: "only one side can be standard input" } }
     if o.labels.len() > paths.len() { fail BadUsage { message: "use --label one time for each path at most" } }
     if o.wait && !o.open { fail BadUsage { message: "--wait needs --open" } }
     if !merge && (o.output != "" || o.diff3) { fail BadUsage { message: "--output and --diff3 are for a merge of three files" } }

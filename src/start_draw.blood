@@ -98,7 +98,7 @@ priv fn slot(s: Start, i: u64, w: f32, h: f32, mut v: ui.View<Msg>) {
             fill: blood.with_alpha((if over { 0.3 } else if full { 0.16 } else { 0.07 }) * strength(s, i))
             border_w: if over { 2.5 } else { 1.5 }, border_color: blood.with_alpha((if full || over { 0.9 } else { 0.4 }) * strength(s, i))
         })
-        v.button_box("pick", "${name}: ${if full { path.clone() } else { "select a file or a folder" }}", .Fill, .Fill, clear, .Begin { what: .Ask { ask: .Pick { slot: i } } })
+        v.button_box("pick", "${name}: ${if full { if s.is_pasted(path) { "copied text" } else { path.clone() } } else { "select a file or a folder" }}", .Fill, .Fill, clear, .Begin { what: .Ask { ask: .Pick { slot: i } } })
         // A box paints below its children, so the words need a box after the button.
         v.stack("words", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             // The drop is the same as in the title of a comparison: hollow, or full with a file.
@@ -107,9 +107,9 @@ priv fn slot(s: Start, i: u64, w: f32, h: f32, mut v: ui.View<Msg>) {
                 at: ui.Rect.new(w / 2.0 - 17.0, y, 34.0, 34.0), radius: 17.0
                 fill: if full { blood } else { blood.with_alpha(0.18) }, border_w: 2.0, border_color: blood
             })
-            let title = if full { leaf_of(path) } else { name.clone() }
+            let title = if full { s.name_of(path) } else { name.clone() }
             let small = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center)
-            let detail = if over { "Drop it here" } else if full { short_path(s, parent_of(path), small, w - 40.0, mut v) } else { "Drop a file or a folder, or click" }
+            let detail = if over { "Drop it here" } else if s.is_pasted(path) { "Copied text" } else if full { short_path(s, parent_of(path), small, w - 40.0, mut v) } else { "Drop a file or a folder, or click" }
             v.paint_text(title, ui.PaintText { at: ui.Rect.new(16.0, y + 52.0, w - 32.0, 24.0), font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center), color: s.theme.text() })
             v.paint_text(detail, ui.PaintText { at: ui.Rect.new(16.0, y + 80.0, w - 32.0, 20.0), font: small, color: s.theme.ash() })
             // The last child, because the box paints nothing after a canvas.
@@ -210,7 +210,7 @@ priv fn start_foot(s: Start, w: f32, mut v: ui.View<Msg>) {
     let keys = v.style(ui.Style { color: .Some(s.theme.ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center, gap: 8.0 }) { mut v =>
         v.text_box("note", s.note, .Fill, .Hug, note)
-        v.text_box("keys", if w < 1000.0 && s.note != "" { "" } else { "⌘O open   ⌘V paste files   ↑↓ recent   Esc clear" }, .Fixed { pt: 330.0 }, .Hug, keys)
+        v.text_box("keys", if w < 1000.0 && s.note != "" { "" } else { "⌘O open   ⌘V paste   ↑↓ recent   Esc clear" }, .Fixed { pt: 330.0 }, .Hug, keys)
         settings_button(s.theme, mut v)
     }
 }

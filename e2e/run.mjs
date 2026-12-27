@@ -30,10 +30,12 @@ export const clean = (home, more = {}) => ({
 /**
  * Run a command and wait for it. Its input stays open and empty, the same as
  * for an agent, so a command that waits for an answer fails after the timeout.
+ * With `input`, the command reads this text and then the end.
  */
-export function run(command, args, { cwd = root, env, timeout = 10_000 }) {
+export function run(command, args, { cwd = root, env, timeout = 10_000, input }) {
   return new Promise((done, fail) => {
     const child = spawn(command, args, { cwd, env });
+    if (input !== undefined) child.stdin.end(input);
     let out = "";
     let err = "";
     child.stdout.setEncoding("utf8").on("data", (text) => (out += text));
