@@ -7,6 +7,14 @@ priv const HEIGHT: f32 = 820.0
 
 priv fn width_of(a: App) -> f32 { if a.merges() { MERGE_WIDTH } else { WIDTH } }
 
+/// Read what the window shows: two folders, or the texts of a comparison or a merge.
+fn load_desk(o: Options) -> Desk needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    if o.base == "" && std.sys.Fs.stat(o.left)?.kind is .Dir && std.sys.Fs.stat(o.right)?.kind is .Dir {
+        return Desk.list(load_files(o)?)
+    }
+    Desk.one(load(o)?)
+}
+
 /// Read the texts. An unreadable file or a file that is not UTF-8 text is an error here,
 /// before a window opens.
 fn load(o: Options) -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
@@ -35,7 +43,7 @@ priv fn read_output(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoErr
 
 priv fn load_pane(path: str, name: str) -> Pane needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     let kind = std.sys.Fs.stat(path)?.kind
-    if kind is .Dir { fail BadUsage { message: "--open needs files, and ${path} is a directory" } }
+    if kind is .Dir { fail BadUsage { message: "--open needs two files or two directories" } }
     let p = Pane.new(name, read(path)?)
     p.path = path.clone()
     p.read_colors()
@@ -53,46 +61,86 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Bad
 }
 
 /// Show the window until the user closes it.
-fn show(move start: App) -> u8 needs { std.sys.Fs, ui.WindowHost } {
-    let a = move start
-    let title = if a.merges() { "Merge ${a.panes[1].name}" } else { "${a.panes[0].name} ⇄ ${a.panes[1].name}" }
-    let width = width_of(a)
+fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, ui.WindowHost } {
+    let d = move start
+    let width = width_of(d.app)
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let ready = false
-    while r.next(mut a,
-        { _, mut sh =>
-            sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec {
+    while r.next(mut d,
+        { d, mut sh =>
+            sh.window_with(ui.app.MAIN, d.title(), ui.app.WindowSpec {
                 kind: .Standard { initial_size: ui.app.Size.new(width, HEIGHT), min: .Some(ui.app.Size.new(720.0, 320.0)), close: .Ask }
             })
             sh.on_close(.Close)
             sh.every("poll", std.time.millis(1000), .Tick)
         },
-        { _, a, mut v => draw(a, mut v) },
-        { mut a, move msg, mut cmds => on(mut a, move msg, mut cmds) })
+        { _, d, mut v => draw_desk(d, mut v) },
+        { mut d, move msg, mut cmds => desk_on(mut d, move msg, mut cmds) })
     {
         if !ready {
             if !r.is_open(ui.app.MAIN) { return TROUBLE }
             ready = true
-            let _ = r.send(mut a, ui.app.MAIN, .Start, on)
+            let _ = r.send(mut d, ui.app.MAIN, .Start, desk_on)
         }
-        let asks = move a.asks
-        a.asks = []
-        for ask in asks {
+        for ask in d.take_asks() {
             match ask {
                 .Quit => r.request_quit()
                 .Copy { text } => { let _ = ui.engine.host_clipboard_write(r.window_handle(ui.app.MAIN), text) }
                 .Paste => {
                     if ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) is .Some(text) {
-                        let _ = r.send(mut a, ui.app.MAIN, .Text { g: a.geo, text }, on)
+                        let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.app.geo, text }, desk_on)
                     }
                 }
-                .Save => { a.save(); r.invalidate(ui.app.MAIN) }
-                .Poll => if a.poll() { r.invalidate(ui.app.MAIN) }
+                .Poll => if d.app.poll() { r.invalidate(ui.app.MAIN) }
+                _ => { d.work(ask); r.invalidate(ui.app.MAIN) }
             }
         }
     }
-    if ready { a.status } else { TROUBLE }
+    if ready { d.app.status } else { TROUBLE }
+}
+
+/// Take the requests of the visible part.
+fn Desk.take_asks(mut d: Desk) -> Vec<Ask> {
+    if d.listing { std.mem.take(mut d.files.asks) } else { std.mem.take(mut d.app.asks) }
+}
+
+fn Desk.title(d: Desk) -> str {
+    if d.app.merges() { return "Merge ${d.app.panes[1].name}" }
+    if d.listing { "${d.files.left} ⇄ ${d.files.right}" } else { "${d.app.panes[0].name} ⇄ ${d.app.panes[1].name}" }
+}
+
+/// Do the work that needs the disk and changes the texts or the list.
+fn Desk.work(mut d: Desk, ask: Ask) needs { std.sys.Fs, std.sys.Process } {
+    match ask {
+        .Save => d.app.save()
+        .Open { entry } => d.open(entry)
+        .CopyFile { entry, from } => d.files.copy_file(entry, from)
+        .Refresh => { d.files.refresh(); if d.files.note == "" { d.files.note = "The list is up to date." } }
+        .Back => { d.listing = true; d.files.refresh() }
+        .NextFile { n } => {
+            // Find the file before the list changes, because a save can remove a row.
+            let from = d.files.at
+            d.files.step(n)
+            let end = d.files.at == from
+            d.files.refresh()
+            if end { d.listing = true; d.files.note = "There are no more files." }
+            else if d.files.selected() is .Some(entry) { d.open(entry) }
+        }
+        _ => {}
+    }
+}
+
+/// Show a file of the list. If hemodiff cannot open it, the list stays with a message.
+priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs } {
+    d.listing = true
+    try {
+        d.app = d.files.open(entry)?
+        d.listing = false
+    } catch {
+        std.sys.IoError { kind, path } => d.files.note = "${path}: ${kind.message()}"
+        BadUsage { message } => d.files.note = move message
+    }
 }
 
 /// The text that a save writes. An open conflict gets conflict markers, so the file never looks
@@ -123,13 +171,15 @@ fn App.save(mut a: App) needs { std.sys.Fs } {
         if !a.panes[i].modified() { continue }
         let path = a.panes[i].path.clone()
         try {
-            let disk = if a.merges() { read_output(path)? } else { read(path)? }
+            let disk = read_output(path)?
             if disk != a.panes[i].disk {
                 a.panes[i].disk = move disk
                 a.note = "${a.panes[i].name} changed on disk. Save again to replace it."
                 return
             }
             let text = a.file_text(i)
+            // A file of the list can be new on this side, with its folder.
+            if a.child { std.sys.Fs.make_dir_all(parent_of(path))? }
             std.sys.Fs.write(path, std.bytes.of_str(text))?
             a.panes[i].disk = move text
             a.panes[i].saved = a.panes[i].doc.to_str()
@@ -183,12 +233,12 @@ fn open_and_return(args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoE
 }
 
 /// Draw one frame to a file, without a window on the screen.
-fn screenshot(a: App, path: str) -> bool needs { ui.WindowHost } {
-    let w = ui.Window.open(width_of(a), HEIGHT, "hemodiff", .Dark, .Headless { scale: .Retina2x })
+fn screenshot(a: Desk, path: str) -> bool needs { ui.WindowHost } {
+    let w = ui.Window.open(width_of(a.app), HEIGHT, "hemodiff", .Dark, .Headless { scale: .Retina2x })
     if !w.is_open() { return false }
-    let scene = ui.Scene.open<Msg>(256, width_of(a), HEIGHT)
+    let scene = ui.Scene.open<Msg>(256, width_of(a.app), HEIGHT)
     scene.prefer(.Instant)
-    let kind = scene.step_host_with(a, mut w, draw)
+    let kind = scene.step_host_with(a, mut w, draw_desk)
     if !(kind is .Idle) { let _ = w.present_offscreen(mut scene, kind, false) }
     let ok = w.screenshot(path)
     scene.close()

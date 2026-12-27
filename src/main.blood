@@ -31,7 +31,7 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
 
 fn run_window(o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, ui.WindowHost } {
     try {
-        let a = load(o)?
+        let a = load_desk(o)?
         if o.screenshot.len > 0 { return if screenshot(a, o.screenshot) { SAME } else { TROUBLE } }
         if o.wait { return show(move a) }
         open_and_return(args)?

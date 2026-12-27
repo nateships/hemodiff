@@ -17,6 +17,7 @@ hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open a window and return immediately
+hemodiff --open old/ new/         # browse two directories in a window
 
 hemodiff mine.txt base.txt theirs.txt                       # print a three-way merge
 hemodiff -o out.txt mine.txt base.txt theirs.txt            # write the merge to a file
@@ -84,6 +85,28 @@ In a comparison, if another program changes a file, the window shows the new tex
 have unsaved text in that file, hemodiff keeps your text and warns you before
 it replaces the file.
 
+### Folders
+
+![The list of files: two folders side by side, with the changed files in color](docs/folders.png)
+
+The list shows each file that is different, in the same colors. A file that
+only one side has becomes a thin line on the other side. Open a file to compare
+or edit it, and go on to the next file without a return to the list.
+
+| Key | Action |
+| --- | --- |
+| ↑ / ↓ | Select a row |
+| ← / → | Close or open a folder |
+| ⏎ | Open the file |
+| ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous file with a change |
+| ⌥⌘→ / ⌥⌘← | Copy the file to the right or to the left |
+| = | Show or hide the files that are the same |
+| ⌘R | Read the folders again |
+
+In an open file, ⌘W or Esc goes back to the list. After the last change, a
+second ⌥⌘↓ goes to the next file. When a copy replaces or removes a file, the
+old file goes to the Trash.
+
 ### Merge
 
 ![The merge window: two conflicts in amber between the left and right versions](docs/merge.png)
@@ -107,7 +130,6 @@ the usual conflict markers there.
 ## Limits
 
 - macOS only.
-- The window compares two files. Directories have text output only.
 - There is no version control view yet.
 
 ## Develop

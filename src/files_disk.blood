@@ -1,0 +1,142 @@
+/// The work of the list that needs the disk.
+namespace hemodiff
+
+/// Compare two folders and make the list.
+fn load_files(o: Options) -> Files needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = Files { left: o.left.clone(), right: o.right.clone(), compare: o.compare }
+    f.scan()?
+    f.step_first()
+    f
+}
+
+/// Select the first file that is not the same.
+priv fn Files.step_first(mut f: Files) {
+    for i in 0..f.rows.len() {
+        if f.rows[i].entry is .Some(_) { f.at = i; return }
+    }
+}
+
+/// Read the list again after a change on disk.
+fn Files.refresh(mut f: Files) needs { std.sys.Fs } {
+    f.note = ""
+    try { f.scan()? } catch { std.sys.IoError { kind, path } => f.note = "${path}: ${kind.message()}" }
+}
+
+/// Read the two folders again.
+fn Files.scan(mut f: Files) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Entry> = []
+    scan_folder(f, "", true, true, mut out)?
+    f.entries = move out
+    f.arrange()
+}
+
+/// Add the files of one folder. `left` and `right` are true if that side has the folder.
+priv fn scan_folder(f: Files, dir: str, left: bool, right: bool, mut out: Vec<Entry>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let a: Vec<std.sys.DirEntry> = if left { entries(std.path.join(f.left, dir))? } else { [] }
+    let b: Vec<std.sys.DirEntry> = if right { entries(std.path.join(f.right, dir))? } else { [] }
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() || j < b.len() {
+        let order = if i == a.len() { Ordering.Greater }
+                    else if j == b.len() { Ordering.Less }
+                    else { std.text.cmp(a[i].name, b[j].name) }
+        let name = if order is .Greater { b[j].name.clone() } else { a[i].name.clone() }
+        let path = if dir == "" { move name } else { "${dir}/${name}" }
+        let old: Option<std.sys.FileKind> = if order is .Greater { .None } else { .Some(a[i].kind) }
+        let new: Option<std.sys.FileKind> = if order is .Less { .None } else { .Some(b[j].kind) }
+        // One entry that hemodiff cannot read does not stop the list.
+        try { scan_entry(f, path, old, new, mut out)? } catch {
+            std.sys.IoError { kind, .. } => out.push(Entry { path: path.clone(), state: .Odd, note: kind.message() })
+        }
+        if !(order is .Greater) { i += 1 }
+        if !(order is .Less) { j += 1 }
+    }
+}
+
+priv fn scan_entry(f: Files, path: str, old: Option<std.sys.FileKind>, new: Option<std.sys.FileKind>, mut out: Vec<Entry>)
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    let left = std.path.join(f.left, path)
+    let right = std.path.join(f.right, path)
+    match (old, new) {
+        (.Some(.Dir), .Some(.Dir)) => scan_folder(f, path, true, true, mut out)?
+        (.Some(.Dir), .None) => scan_folder(f, path, true, false, mut out)?
+        (.None, .Some(.Dir)) => scan_folder(f, path, false, true, mut out)?
+        (.Some(.File), .Some(.File)) => out.push(entry_of(path, .Changed, std.sys.Fs.read(left)?, std.sys.Fs.read(right)?, f.compare))
+        (.Some(.File), .None) => out.push(entry_of(path, .LeftOnly, std.sys.Fs.read(left)?, [], f.compare))
+        (.None, .Some(.File)) => out.push(entry_of(path, .RightOnly, [], std.sys.Fs.read(right)?, f.compare))
+        (.Some(.Symlink), .Some(.Symlink)) => {
+            let same = std.sys.Fs.read_link(left)? == std.sys.Fs.read_link(right)?
+            out.push(Entry { path: path.clone(), state: if same { .Same } else { .Odd }, note: "a link to a different path" })
+        }
+        (.Some(a), .Some(b)) => out.push(Entry { path: path.clone(), state: .Odd, note: "a ${a} on the left and a ${b} on the right" })
+        (.Some(a), .None) => out.push(Entry { path: path.clone(), state: .Odd, note: "a ${a} only on the left" })
+        (.None, .Some(b)) => out.push(Entry { path: path.clone(), state: .Odd, note: "a ${b} only on the right" })
+        (.None, .None) => {}
+    }
+}
+
+/// Compare the content of a file. `state` is the state if the content is different.
+priv fn entry_of(path: str, state: FileState, old: Vec<u8>, new: Vec<u8>, compare: diff.Options) -> Entry {
+    let a = old.view_of()
+    let b = new.view_of()
+    let e = Entry { path: path.clone(), state }
+    if state is .Changed && a.eq(b) { e.state = .Same; return e }
+    if binary(a) || binary(b) { e.note = "binary"; return e }
+    let c = diff.compare(a, b, compare, 0)
+    if state is .Changed && !c.changed(a, b) { e.state = .Same; return e }
+    let s = c.visible_stats(a, b)
+    e.added = s.added
+    e.deleted = s.deleted
+    e
+}
+
+/// Open a file of the list as a comparison. A side that has no file is an empty text, and a save
+/// makes the file.
+fn Files.open(f: Files, entry: u64) -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    let e = f.entries[entry].clone()
+    let left = std.path.join(f.left, e.path)
+    let right = std.path.join(f.right, e.path)
+    let a = App.new(
+        if e.has(.Left) { load_pane(left, left)? } else { Pane.new(left, "") }
+        if e.has(.Right) { load_pane(right, right)? } else { Pane.new(right, "") }
+        f.compare)
+    a.child = true
+    a
+}
+
+/// Copy a file over the other side, or remove it there if the side `from` does not have it. The
+/// old file goes to the Trash, so the user can get it back.
+fn Files.copy_file(mut f: Files, entry: u64, from: Side) needs { std.sys.Fs, std.sys.Process } {
+    let e = f.entries[entry].clone()
+    let left = std.path.join(f.left, e.path)
+    let right = std.path.join(f.right, e.path)
+    let (source, target) = match from { .Left => (left, right), .Right => (right, left) }
+    try {
+        // The disk can be newer than the list, so look again before the old file goes.
+        if e.has(from) { let _ = std.sys.Fs.stat(source)? }
+        if std.sys.Fs.exists(target)? { trash(target)? }
+        if e.has(from) {
+            std.sys.Fs.make_dir_all(parent_of(target))?
+            let _ = std.sys.Fs.copy_file_with(source, target, std.sys.CopyOptions {})?
+        }
+        f.scan()?
+        f.note = if e.has(from) { "Copied ${e.path}." } else { "Moved ${e.path} to the Trash." }
+    } catch {
+        std.sys.IoError { kind, path } => f.note = "${path}: ${kind.message()}"
+        BadUsage { message } => f.note = move message
+    }
+}
+
+fn parent_of(path: str) -> str {
+    try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "." }
+}
+
+priv fn trash(path: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let cmd = std.sys.command("/usr/bin/trash")
+    // A full path cannot look like an option.
+    std.sys.arg(mut cmd, std.sys.Fs.resolve(path)?)
+    if !(std.sys.Process.run_status(cmd)?.status is .Code(0)) {
+        fail BadUsage { message: "macOS could not move ${path} to the Trash, so nothing changed." }
+    }
+}
