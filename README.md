@@ -90,3 +90,7 @@ builds the same image and publishes nothing.
 
 The [brand kit](brand/README.md) includes the logo, macOS icon, interface
 icons and release artwork.
+
+## License
+
+[GPL-3.0](LICENSE)
