@@ -22,7 +22,7 @@ static void press(NSString *name) {
     NSDictionary<NSString *, NSArray *> *keys = @{
         @"left": @[@"\uF702", @123], @"right": @[@"\uF703", @124], @"down": @[@"\uF701", @125], @"up": @[@"\uF700", @126],
         @"1": @[@"1", @18], @"2": @[@"2", @19], @"3": @[@"3", @20], @"esc": @[@"\x1b", @53], @"plus": @[@"=", @24],
-        @"s": @[@"s", @1], @"w": @[@"w", @13], @"x": @[@"x", @7], @"z": @[@"z", @6],
+        @"enter": @[@"\r", @36], @"l": @[@"l", @37], @"s": @[@"s", @1], @"w": @[@"w", @13], @"x": @[@"x", @7], @"z": @[@"z", @6],
     };
     NSArray *k = keys[key];
     if (!k) { fprintf(stderr, "driver: unknown key %s\n", key.UTF8String); exit(99); }
