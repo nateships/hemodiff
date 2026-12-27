@@ -11,6 +11,8 @@ pub enum FileState {
     RightOnly
     /// The two sides are not two files that hemodiff can compare. The note tells why.
     Odd
+    /// A merge in Git has open conflicts in this file.
+    Conflict
 }
 
 /// One file of the two folders.
@@ -20,6 +22,12 @@ pub struct Entry {
     pub added: u64 = 0
     pub deleted: u64 = 0
     pub note: str = ""
+    /// The old path of a file that Git found under a new name.
+    pub from: str = ""
+    /// The Git objects of the two sides, and of the base version of a conflict.
+    pub old: str = ""
+    pub new: str = ""
+    pub base: str = ""
 }
 
 /// One line of the list: a file, or a folder if `entry` is `.None`.
@@ -33,11 +41,12 @@ pub struct Row {
     pub changes: u64 = 0
 }
 
-/// The two folders of the list. It is empty when the window shows only one comparison.
+/// The two folders of the list, or two versions of a Git repository. It is empty when the window shows only one comparison.
 pub struct Files {
     pub left: str = ""
     pub right: str = ""
     pub compare: diff.Options = diff.Options {}
+    pub git: Git = Git {}
     /// The files in the order of their paths, so the files of a folder are together.
     pub entries: Vec<Entry> = []
     pub rows: Vec<Row> = []
@@ -130,15 +139,19 @@ fn Files.step(mut f: Files, n: i64) {
     f.note = if n > 0 { "This is the last file." } else { "This is the first file." }
 }
 
+pub fn Files.in_git(f: Files) -> bool { f.git.root != "" }
+
 /// True if the row has a button that copies from this side.
 pub fn Files.offers(f: Files, row: u64, from: Side) -> bool {
     let .Some(i) = f.rows[row].entry else { return false }
+    // A revision never changes, so only the working tree has a button.
+    if f.in_git() && (from is .Right || f.git.new != "") { return false }
     f.entries[i].state is .Changed | .LeftOnly | .RightOnly
 }
 
 /// The center of a button, relative to the gutter.
 pub fn Files.badge_at(f: Files, b: Badge) -> (f32, f32) {
-    let half = BUTTON_W / 2.0
+    let half: f32 = if f.in_git() { 0.0 } else { BUTTON_W / 2.0 }
     (f.geo.gutter_w() / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), f.row_y(b.chunk) + ROW_H / 2.0)
 }
 
@@ -157,6 +170,11 @@ priv fn Files.badge_under(f: Files, x: f32, y: f32) -> Option<Badge> {
 pub fn Files.describe(f: Files, b: Badge) -> str {
     let .Some(i) = f.rows[b.chunk].entry else { return "" }
     let e = f.entries[i].clone()
+    if f.in_git() {
+        if !e.has(.Left) { return "Move ${e.path} to the Trash" }
+        if !e.has(.Right) { return "Restore ${e.path} from ${f.left}" }
+        return "Restore ${e.path} from ${f.left}. The file with the changes goes to the Trash"
+    }
     let place = match b.from { .Left => "right", .Right => "left" }
     if !e.has(b.from) { return "Move ${e.path} on the ${place} to the Trash" }
     if e.has(b.from.other()) { "Copy ${e.path} to the ${place}. The old file goes to the Trash" } else { "Copy ${e.path} to the ${place}" }
@@ -191,7 +209,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Key { g, key, mods } => { f.geo = g; f.note = ""; f.press_key(key, mods) }
         .Text { g, text } => {
             f.geo = g
-            if text == "=" { f.all = !f.all; f.arrange() }
+            if text == "=" && !f.in_git() { f.all = !f.all; f.arrange() }
         }
         .Step { n } => { f.note = ""; f.step(n) }
         .Close | .Back => f.asks.push(.Quit)
@@ -217,7 +235,10 @@ priv fn Files.press(mut f: Files, x: f32, y: f32, clicks: u32) {
 }
 
 priv fn Files.send(mut f: Files, row: u64, from: Side) {
-    if row >= f.rows.len() || !f.offers(row, from) { f.note = "Select a file with a change first."; return }
+    if row >= f.rows.len() || !f.offers(row, from) {
+        f.note = if f.in_git() && (from is .Right || f.git.new != "") { "A revision in Git is read-only." } else { "Select a file with a change first." }
+        return
+    }
     if f.rows[row].entry is .Some(entry) { f.asks.push(.CopyFile { entry, from }) }
 }
 

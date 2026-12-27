@@ -28,6 +28,7 @@ const versions = bench.tools
 
 const install = "brew install --cask nateships/tap/hemodiff";
 const git = `git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'`;
+const gitView = "hemodiff --open --git";
 const gitUse = "git difftool --tool=hemodiff";
 const mergetool = `git config --global mergetool.hemodiff.cmd 'hemodiff --open --wait --label Ours --label Base --label Theirs -o "$MERGED" "$LOCAL" "$BASE" "$REMOTE"'
 git config --global mergetool.hemodiff.trustExitCode true`;
@@ -161,8 +162,9 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
             <tr><th scope="row"><code>hemodiff old new</code></th><td>A unified diff of two files or two directories</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --stat old new</code></th><td>The number of changed lines for each file</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff ours base theirs</code></th><td>A three-way merge, with the usual markers at each conflict</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff --open old new</code></th><td>The window, for two files</td><td>Immediately</td></tr>
-            <tr><th scope="row"><code>hemodiff --open --wait old new</code></th><td>The window, for two files</td><td>When you close the window</td></tr>
+            <tr><th scope="row"><code>hemodiff --open old new</code></th><td>The window, for two files or two directories</td><td>Immediately</td></tr>
+            <tr><th scope="row"><code>hemodiff --open --git</code></th><td>The window, for every change in a Git repository</td><td>Immediately</td></tr>
+            <tr><th scope="row"><code>hemodiff --open --wait old new</code></th><td>The window, for two files or two directories</td><td>When you close the window</td></tr>
           </tbody>
         </table>
       </div>
@@ -211,7 +213,9 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
       <div class="wrap">
         <div>
           <h2>Use it with Git</h2>
-          <p>Add hemodiff as a difftool. Git deletes its temporary files when the tool returns, so the Git commands need <code>--wait</code>.</p>
+          <p>See every change in a repository, open each file, and restore the ones that you do not want:</p>
+          <Command text={gitView} label="Copy the hemodiff command for Git" />
+          <p>You can also add hemodiff as a difftool. Git deletes its temporary files when the tool returns, so the Git commands need <code>--wait</code>.</p>
           <Command text={git} label="Copy the Git configuration command" />
           <p>Then look at your changes in the window:</p>
           <Command text={gitUse} label="Copy the git difftool command" />

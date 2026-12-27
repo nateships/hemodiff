@@ -25,9 +25,15 @@ pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
         }
         area_input(g, f.on_map, mut v)
         let text = if f.hover is .Some(b) && b.chunk < f.rows.len() { f.describe(b) } else { f.note.clone() }
-        foot(g, Foot { note: text, count: files_counter(f), step: "file", keys: "⏎ open   ⌥⌘↑↓ next   ⌥⌘←→ copy   = ${if f.all { "hide" } else { "show" }} equal files" }, mut v)
+        foot(g, Foot { note: text, count: files_counter(f), step: "file", keys: files_keys(f) }, mut v)
     }
     window_keys(mut v)
+}
+
+priv fn files_keys(f: Files) -> str {
+    if f.git.new != "" { return "⏎ open   ⌥⌘↑↓ next" }
+    if f.in_git() { return "⏎ open   ⌥⌘↑↓ next   ⌥⌘→ restore   ⌘R refresh" }
+    "⏎ open   ⌥⌘↑↓ next   ⌥⌘←→ copy   = ${if f.all { "hide" } else { "show" }} equal files"
 }
 
 fn files_counter(f: Files) -> str {
@@ -46,7 +52,7 @@ priv fn side_ink(s: Side) -> ui.Color { match s { .Left => venous(), .Right => a
 /// The color of a file on one side. A file that only the other side has shows the color of that
 /// side.
 priv fn entry_ink(e: Entry, s: Side) -> ui.Color {
-    if e.state is .Odd { return plasma() }
+    if e.state is .Odd | .Conflict { return plasma() }
     side_ink(if e.has(s) { s } else { s.other() })
 }
 
@@ -55,7 +61,7 @@ priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
     let width = g.pane_w()
     v.stack(match s { .Left => "left", .Right => "right" }, ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
         if f.rows.is_empty() && s is .Left {
-            v.paint_text("The two folders have the same files.", ui.PaintText { at: ui.Rect.new(18.0, 14.0, width, CELL_H), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: ash() })
+            v.paint_text(if f.in_git() { "There are no changes." } else { "The two folders have the same files." }, ui.PaintText { at: ui.Rect.new(18.0, 14.0, width, CELL_H), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: ash() })
         }
         for i in first..last {
             let r = f.rows[i].clone()
@@ -79,7 +85,8 @@ priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
             let color = if e.differs() { ivory() } else { ash() }
             // Keep space for the detail on the right. A long name ends with an ellipsis.
             let space = width - x - INDENT - (if e.note == "" { 70.0 } else { width / 2.0 })
-            v.paint_text(r.name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + (ROW_H - CELL_H) / 2.0, std.num.max<f32>(space, 24.0), CELL_H), font: mono(13.0), color })
+            let name = if s is .Left && e.from != "" { e.from.clone() } else { r.name.clone() }
+            v.paint_text(name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + (ROW_H - CELL_H) / 2.0, std.num.max<f32>(space, 24.0), CELL_H), font: mono(13.0), color })
             detail(e, s, y, width, mut v)
         }
     }
@@ -141,7 +148,9 @@ priv fn differs_at(f: Files, row: u64) -> bool { f.rows[row].entry is .Some(at) 
 
 priv fn capsule(f: Files, g: Geo, row: u64, e: Entry, mut v: ui.View<Msg>) {
     let top = f.row_y(row) + (ROW_H - BUTTON_H) / 2.0
-    let whole = ui.Rect.new(g.gutter_w() / 2.0 - BUTTON_W, top, BUTTON_W * 2.0, BUTTON_H)
+    // The two buttons are one capsule. A list of Git has only one button.
+    let half = if f.in_git() { BUTTON_W / 2.0 } else { BUTTON_W }
+    let whole = ui.Rect.new(g.gutter_w() / 2.0 - half, top, half * 2.0, BUTTON_H)
     v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ink() })
     if f.hover is .Some(b) && b.chunk == row {
         let (x, _) = f.badge_at(b)

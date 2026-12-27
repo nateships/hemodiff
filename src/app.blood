@@ -104,6 +104,8 @@ fn Side.ix(s: Side) -> u64 { match s { .Left => 0, .Right => 1 } }
 
 pub fn App.new(move left: Pane, move right: Pane, compare: diff.Options) -> App {
     let a = App { panes: [move left, move right], compare }
+    // Start in the text that the user can edit.
+    if a.panes[0].read_only && !a.panes[1].read_only { a.active = 1 }
     a.rediff()
     a.go(0)
     a
@@ -366,9 +368,15 @@ fn open_conflicts(n: u64) -> str { if n == 1 { "1 conflict is" } else { "${n} co
 
 // Places.
 
-/// True if a link has buttons that copy from this side. A merge copies only into the result.
+/// True if a link has buttons that copy from this side. A read-only text never changes, so a
+/// merge copies only into the result.
 pub fn App.offers(a: App, link: u64, from: Side) -> bool {
-    !a.merges() || (link == 0) == (from is .Left)
+    !a.panes[link + from.other().ix()].read_only
+}
+
+/// The number of buttons for each change.
+pub fn App.buttons(a: App, link: u64) -> u64 {
+    (if a.offers(link, .Left) { 1 } else { 0 }) + (if a.offers(link, .Right) { 1 } else { 0 })
 }
 
 /// The center of a button, relative to its gutter. The buttons of a change are in the middle of
@@ -383,7 +391,7 @@ pub fn App.badge_at(a: App, b: Badge) -> (f32, f32) {
     let bottom = std.num.max<f32>(std.num.min<f32>(y1, a.geo.h), y0)
     // A change with no height on the first line still shows its full button.
     let first = (a.line_y(b.link, 0) + a.line_y(b.link + 1, 0)) / 2.0 + BUTTON_H / 2.0 + 2.0
-    let half = if a.merges() { 0.0 } else { BUTTON_W / 2.0 }
+    let half: f32 = if a.buttons(b.link) == 2 { BUTTON_W / 2.0 } else { 0.0 }
     (a.geo.gutter_w() / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), std.num.max<f32>((top + bottom) / 2.0, first))
 }
 

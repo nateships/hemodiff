@@ -37,6 +37,8 @@ test "a read-only text refuses a change" {
     a.put(Badge { chunk: 0, from: .Left }, false)
     assert a.panes[1].doc.text() == RIGHT
     assert a.note == "r is read-only."
+    // The only button copies to the left.
+    assert !a.offers(0, .Left) && a.offers(0, .Right) && a.buttons(0) == 1
 }
 
 test "a step stops at the last change and at the first change" {

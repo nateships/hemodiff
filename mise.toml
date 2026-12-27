@@ -57,7 +57,7 @@ depends = ["build"]
 run = [
   "../../build/hemodiff --screenshot \"$PWD/../../build/window.png\" old/transfusion.py new/transfusion.py",
   "cwebp -quiet -q 90 ../../build/window.png -o ../public/window.webp",
-  "../../build/hemodiff --screenshot \"$PWD/../../build/merge.png\" merge/ours/bank.toml merge/base/bank.toml merge/theirs/bank.toml",
+  "../../build/hemodiff --screenshot \"$PWD/../../build/merge.png\" -o bank.toml merge/ours/bank.toml merge/base/bank.toml merge/theirs/bank.toml",
   "cwebp -quiet -q 90 ../../build/merge.png -o ../public/merge.webp",
 ]
 dir = "docs/demo"

@@ -18,6 +18,8 @@ hemodiff old/ new/                # compare two directories
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open a window and return immediately
 hemodiff --open old/ new/         # browse two directories in a window
+hemodiff --open --git              # browse your changes in a Git repository
+hemodiff --open --git main topic  # browse the changes between two revisions
 
 hemodiff mine.txt base.txt theirs.txt                       # print a three-way merge
 hemodiff -o out.txt mine.txt base.txt theirs.txt            # write the merge to a file
@@ -37,8 +39,11 @@ immediately. Only `--open --wait` waits for the window to close.
 
 ### Git
 
-Git deletes its temporary files when the tool returns, so this configuration
-needs `--wait`:
+`hemodiff --open --git` lists every change in the repository, and needs no
+configuration. See [Git changes](#git-changes).
+
+hemodiff is also a tool for `git difftool` and `git mergetool`. Git deletes its
+temporary files when the tool returns, so this configuration needs `--wait`:
 
 ```sh
 git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'
@@ -107,6 +112,19 @@ In an open file, ⌘W or Esc goes back to the list. After the last change, a
 second ⌥⌘↓ goes to the next file. When a copy replaces or removes a file, the
 old file goes to the Trash.
 
+### Git changes
+
+`hemodiff --open --git [REV [REV]]` shows the same list for a Git repository. The
+left side is a revision, `HEAD` if you do not name one. The right side is your
+files on disk, which you can edit, or a second revision. New files are in the
+list, and ignored files are not.
+
+- ⌥⌘→ restores a file from the left revision. The file with your changes goes to
+  the Trash, and so does a new file that you remove.
+- A file with merge conflicts is amber and opens as a merge. If you save it with no
+  open conflict, hemodiff marks it as resolved with `git add`.
+- hemodiff does not commit or stage any other change.
+
 ### Merge
 
 ![The merge window: two conflicts in amber between the left and right versions](docs/merge.png)
@@ -130,7 +148,8 @@ the usual conflict markers there.
 ## Limits
 
 - macOS only.
-- There is no version control view yet.
+- The Git list shows links, submodules and deleted files in a conflict, but it does
+  not open them.
 
 ## Develop
 

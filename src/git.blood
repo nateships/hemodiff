@@ -1,0 +1,210 @@
+/// The Git view: the list of files with a revision on the left, and the working tree or a second
+/// revision on the right. The `git` command does all the work on the repository.
+namespace hemodiff
+
+/// The largest file that the window reads from Git.
+priv const BLOB_LIMIT: u64 = 64_000_000
+
+/// The two versions of a repository. `root` is empty if the list compares two folders.
+pub struct Git {
+    pub root: str = ""
+    /// The object name of the left revision.
+    pub old: str = ""
+    /// The object name of the right revision. It is empty for the working tree.
+    pub new: str = ""
+}
+
+/// Run git and return its output.
+priv fn git(dir: str, args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let cmd = std.sys.command("git")
+    // The pathspecs are names of files, not patterns.
+    for arg in ["-C", dir.clone(), "--literal-pathspecs", "--no-optional-locks"] { std.sys.arg(mut cmd, arg) }
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    let out = std.sys.run_bytes(cmd, BLOB_LIMIT)?
+    if out.truncated { fail BadUsage { message: "the file in Git is too large for the window" } }
+    if !(out.status is .Code(0)) { fail BadUsage { message: std.text.trim(std.text.from_utf8_lossy(out.stderr.view_of())).clone() } }
+    out.stdout
+}
+
+priv fn git_line(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    std.text.trim(git_text(dir, args)?).clone()
+}
+
+priv fn git_text(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    std.text.from_utf8_lossy(git(dir, args)?.view_of())
+}
+
+priv fn split(text: str, by: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in std.text.split(text, by) { out.push(part.clone()) }
+    out
+}
+
+/// Read the changes in the repository that contains `dir`.
+fn load_git(dir: str, o: Options) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let root = git_line(dir, ["rev-parse", "--show-toplevel"])?
+    let g = Git { root, old: tree_of(dir, o.left)?, new: if o.right == "" { "" } else { tree_of(dir, o.right)? } }
+    let f = Files { left: o.left.clone(), right: if o.right == "" { "Working tree" } else { o.right.clone() }, compare: o.compare, git: g }
+    f.scan()?
+    f.step_first()
+    f
+}
+
+/// The object name of the files of a revision. A new repository has no HEAD, so its left side is
+/// empty.
+priv fn tree_of(dir: str, rev: str) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    try { git_line(dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", "${rev}^{tree}"])? } catch {
+        BadUsage { .. } => {
+            if rev != "HEAD" { fail BadUsage { message: "git does not know the revision '${rev}'" } }
+            git_line(dir, ["hash-object", "-t", "tree", "/dev/null"])?
+        }
+        _ => ?
+    }
+}
+
+/// List the files that are different, in the order of their paths.
+fn scan_git(g: Git, compare: diff.Options) -> Vec<Entry> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let args: Vec<str> = ["diff", "--raw", "--numstat", "-z", "-M", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", g.old.clone()]
+    if g.new != "" { args.push(g.new.clone()) }
+    args.push("--")
+    let changed = read_changes(git_text(g.root, args)?)?
+    let out: Vec<Entry> = []
+    if g.new == "" {
+        out = read_conflicts(git_text(g.root, ["ls-files", "--unmerged", "-z"])?)
+        for path in split(git_text(g.root, ["ls-files", "--others", "--exclude-standard", "-z"])?, "\0") {
+            // A path that ends with a slash is a different repository in this one.
+            if path == "" || path.ends_with("/") { continue }
+            out.push(untracked(g.root, path, compare))
+        }
+    }
+    let conflicts = out.clone()
+    for e in changed { if !conflicts.any({ c => c.path == e.path }) { out.push(e.clone()) } }
+    out.sort_by { a, b => std.text.cmp(a.path, b.path) }
+    out
+}
+
+priv fn untracked(root: str, path: str, compare: diff.Options) -> Entry needs { std.sys.Fs } {
+    let full = std.path.join(root, path)
+    try {
+        if std.sys.Fs.lstat(full)?.kind is .Symlink { return Entry { path: path.clone(), state: .Odd, note: "a new link" } }
+        entry_of(path, .RightOnly, [], std.sys.Fs.read(full)?, compare)
+    } catch { std.sys.IoError { kind, .. } => Entry { path: path.clone(), state: .Odd, note: kind.message() } }
+}
+
+/// Read the output of `git diff --raw --numstat -z`: a record for each file, then the number of
+/// lines for each file in the same order.
+fn read_changes(text: str) -> Vec<Entry> fails { BadUsage } {
+    let out: Vec<Entry> = []
+    let words = split(text, "\0")
+    let i: u64 = 0
+    let next: u64 = 0
+    while i + 1 < words.len() {
+        let head = words[i].clone()
+        i += 1
+        if head.starts_with(":") {
+            let field = split(head[1..head.len].clone(), " ")
+            if field.len() < 5 { continue }
+            let e = Entry { path: words[i].clone(), state: .Changed, old: field[2].clone(), new: field[3].clone() }
+            i += 1
+            if field[4].starts_with("R") && i < words.len() { e.from = e.path.clone(); e.path = words[i].clone(); i += 1 }
+            if field[4].starts_with("U") { continue }
+            if field[4] == "A" { e.state = .RightOnly }
+            if field[4] == "D" { e.state = .LeftOnly }
+            for mode in [field[0].clone(), field[1].clone()] {
+                if mode == "120000" { e.state = .Odd; e.note = "a link" }
+                if mode == "160000" { e.state = .Odd; e.note = "a submodule" }
+            }
+            if e.note == "" && e.state is .Changed && field[0] != field[1] { e.note = "file mode" }
+            out.push(e)
+            continue
+        }
+        let line = split(head, "\t")
+        if line.len() < 3 { continue }
+        // A name can contain a tab. A renamed file has its two names after the counts.
+        let path = head[line[0].len + line[1].len + 2..head.len].clone()
+        if path == "" && i + 1 < words.len() { path = words[i + 1].clone(); i += 2 }
+        while next < out.len() && out[next].path != path { next += 1 }
+        if next >= out.len() { break }
+        if out[next].state is .Odd { continue }
+        if line[0] == "-" { out[next].note = "binary"; continue }
+        out[next].added = count("git diff", line[0])?
+        out[next].deleted = count("git diff", line[1])?
+        if out[next].added + out[next].deleted > 0 { out[next].note = "" }
+    }
+    out
+}
+
+/// Read the output of `git ls-files --unmerged -z`: a mode, an object, a stage and a path for
+/// each version. Stage 1 is the base, 2 is the version of this branch and 3 is the other one.
+fn read_conflicts(text: str) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    for line in split(text, "\0") {
+        let tab = std.text.find_byte_in(line, 0, line.len, '\t')
+        if tab >= line.len { continue }
+        let path = line[tab + 1..line.len].clone()
+        let field = split(line[0..tab].clone(), " ")
+        if field.len() < 3 { continue }
+        if out.is_empty() || out[out.len() - 1].path != path { out.push(Entry { path, state: .Conflict, note: "conflict" }) }
+        let at = out.len() - 1
+        if field[0] == "120000" || field[0] == "160000" { out[at].state = .Odd; out[at].note = "a conflict that is not in a text" }
+        match field[2] {
+            "1" => out[at].base = field[1].clone()
+            "2" => out[at].old = field[1].clone()
+            _ => out[at].new = field[1].clone()
+        }
+    }
+    for i in 0..out.len() {
+        if out[i].state is .Conflict && (out[i].old == "" || out[i].new == "") {
+            out[i].state = .Odd
+            out[i].note = "a conflict: one side deleted this file"
+        }
+    }
+    out
+}
+
+/// The content of a file in Git, as the working tree would have it.
+priv fn blob(g: Git, id: str, path: str, name: str) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    if id == "" { return "" }
+    utf8_of(git(g.root, ["cat-file", "--filters", "--path=${path}", id.clone()])?, name)?
+}
+
+priv fn blob_pane(g: Git, id: str, path: str, name: str) -> Pane needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let p = Pane.new(name, blob(g, id, path, name)?)
+    // The path gives the language. A read-only text is never saved.
+    p.path = path.clone()
+    p.read_colors()
+    p.read_only = true
+    p
+}
+
+/// Open a file of the list. Only the version in the working tree is editable.
+fn Files.open_git(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let e = f.entries[entry].clone()
+    let g = f.git.clone()
+    let full = std.path.join(g.root, e.path)
+    if e.state is .Conflict {
+        let base = blob(g, e.base, e.path, e.path)?
+        return merge_app(blob_pane(g, e.old, e.path, "Ours")?, blob_pane(g, e.new, e.path, "Theirs")?, base, full, e.path)?
+    }
+    let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+    let left = blob_pane(g, if e.has(.Left) { e.old.clone() } else { "" }, from, "${f.left}:${from}")?
+    let right = if g.new != "" { blob_pane(g, if e.has(.Right) { e.new.clone() } else { "" }, e.path, "${f.right}:${e.path}")? }
+        else if e.has(.Right) { load_pane(full, e.path)? }
+        else { let p = Pane.new(e.path, ""); p.path = full.clone(); p }
+    App.new(move left, move right, f.compare)
+}
+
+/// Put the left version of a file back in the working tree. The file with the changes goes to
+/// the Trash. The index of Git does not change.
+fn Files.restore(f: Files, e: Entry) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let full = std.path.join(f.git.root, e.path)
+    if std.sys.Fs.exists(full)? { trash(full)? }
+    if !e.has(.Left) { return }
+    let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+    let _ = git(f.git.root, ["restore", "--source=${f.git.old}", "--worktree", "--", from])?
+}
+
+/// Tell Git that the user resolved the conflicts of a file.
+fn Files.resolved(f: Files, path: str) needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let _ = git(f.git.root, ["add", "--", path.clone()])?
+}

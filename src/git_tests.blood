@@ -1,0 +1,127 @@
+namespace hemodiff
+
+test "the output of git diff gives the state, the names and the number of lines" {
+    let a = "1111111111"
+    let text = "${":100644 100644 "}${a} 0 M\0src/a.txt\0:100644 100644 ${a} ${a} R090\0old name.txt\0new\tname.txt\0:000000 100644 0 ${a} A\0logo.png\0:100644 000000 ${a} 0 D\0gone\0:120000 120000 ${a} 0 M\0link\0:100644 100755 ${a} ${a} M\0run.sh\0"
+    let counts = "3\t1\tsrc/a.txt\0${"2\t0\t"}\0old name.txt\0new\tname.txt\0-\t-\tlogo.png\0${"0\t9\tgone"}\0${"1\t1\tlink"}\0${"0\t0\trun.sh"}\0"
+    let e = read_changes("${text}${counts}")?
+    assert e.len() == 6
+    assert e[0].path == "src/a.txt" && e[0].state is .Changed && e[0].added == 3 && e[0].deleted == 1 && e[0].old == a
+    assert e[1].path == "new\tname.txt" && e[1].from == "old name.txt" && e[1].added == 2
+    assert e[2].state is .RightOnly && e[2].note == "binary"
+    assert e[3].state is .LeftOnly && e[3].deleted == 9
+    assert e[4].state is .Odd && e[4].note == "a link" && e[4].added == 0
+    assert e[5].note == "file mode"
+}
+
+test "a conflict needs the two versions, and the base can be missing" {
+    let e = read_conflicts("100644 a 1\tx\0${"100644 b 2\tx"}\0${"100644 c 3\tx"}\0${"100644 d 2\ty"}\0${"100644 e 3\ty"}\0${"100644 f 1\tz"}\0${"100644 g 2\tz"}\0")
+    assert e.len() == 3
+    assert e[0].state is .Conflict && e[0].base == "a" && e[0].old == "b" && e[0].new == "c"
+    assert e[1].state is .Conflict && e[1].base == ""
+    assert e[2].state is .Odd
+}
+
+priv fn sh(dir: str, script: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("/bin/sh")
+    let setup = "export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null; cd '${dir}'"
+    for arg in ["-ec", "${setup}; ${script}"] { std.sys.arg(mut cmd, arg) }
+    let out = std.sys.run_bytes(cmd, 0)?
+    assert out.status is .Code(0)
+}
+
+priv fn go(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) needs { std.sys.Fs, std.sys.Process } {
+    let cmds = ui.Cmds<Msg>.new()
+    desk_on(mut d, .Key { g: Geo { w: 1000.0, h: 480.0, cell_w: 8.0, panes: 2 }, key, mods }, mut cmds)
+    for ask in d.take_asks() { d.work(ask) }
+}
+
+priv const BOTH: ui.Mods = ui.Mods { cmd: true, opt: true }
+
+priv fn status(f: Files) -> str {
+    let out = ""
+    for e in f.entries {
+        let mark = match e.state { .Same => "=", .Changed => "M", .LeftOnly => "D", .RightOnly => "A", .Odd => "?", .Conflict => "C" }
+        out = "${out}${mark}:${e.path} "
+    }
+    out
+}
+
+test "the list shows a repository, opens a file and restores a deleted file" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "git init -q -b main; mkdir src; printf 'a\\nb\\n' > src/a.txt; echo gone > gone.txt; echo ignored > .gitignore; git add .; git commit -qm one; printf 'a\\nc\\n' > src/a.txt; rm gone.txt; echo x > 'new file.txt'; echo x > ignored")?
+        // The list has the whole repository, also from one of its folders.
+        let d = Desk.list(load_git("${root}/src", Options { left: "HEAD" })?)
+        assert status(d.files) == "D:gone.txt A:new file.txt M:src/a.txt "
+        assert d.files.at == 0
+        go(mut d, .Right, BOTH)
+        assert read("${root}/gone.txt")? == "gone\n"
+        assert status(d.files) == "A:new file.txt M:src/a.txt "
+        d.files.select(d.files.rows.len().to_i64() - 1)
+        go(mut d, .Enter, ui.Mods {})
+        assert !d.listing
+        assert d.app.panes[0].doc.text() == "a\nb\n" && d.app.panes[0].read_only
+        assert d.app.panes[0].name == "HEAD:src/a.txt" && d.app.panes[0].path == "src/a.txt"
+        assert d.app.active == 1
+        // Copy the change to the right, save it, and the file is not in the list now.
+        go(mut d, .Right, BOTH)
+        d.work(.Save)
+        d.work(.Back)
+        assert status(d.files) == "A:new file.txt "
+    }
+}
+
+test "two revisions are read-only, and a repository without a commit has an empty left side" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "git init -q -b main; echo a > a; git add a")?
+        assert status(load_git(root, Options { left: "HEAD" })?) == "A:a "
+        sh(root, "git commit -qm one; echo b > a; git commit -qam two; echo c > a")?
+        let d = Desk.list(load_git(root, Options { left: "HEAD~1", right: "HEAD" })?)
+        go(mut d, .Right, BOTH)
+        assert d.files.note == "A revision in Git is read-only."
+        go(mut d, .Enter, ui.Mods {})
+        assert d.app.panes[1].doc.text() == "b\n" && d.app.panes[1].read_only
+        let refused = try { let _ = load_git(root, Options { left: "nope" })?; false } catch { BadUsage { .. } => true, _ => ? }
+        assert refused
+    }
+}
+
+test "a conflict opens as a merge, and a save without open conflicts resolves it in Git" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "git init -q -b main; echo base > a; git add a; git commit -qm one; git checkout -qb other; echo theirs > a; git commit -qam two; git checkout -q main; echo ours > a; git commit -qam three; git merge -q other || true")?
+        let d = Desk.list(load_git(root, Options { left: "HEAD" })?)
+        assert status(d.files) == "C:a "
+        go(mut d, .Enter, ui.Mods {})
+        assert d.app.merges() && d.app.conflicts_left() == 1
+        d.work(.Save)
+        d.files.refresh()
+        assert status(d.files) == "C:a "
+        go(mut d, .Left, BOTH)
+        d.work(.Save)
+        assert d.app.note == "Saved, and marked as resolved in Git."
+        assert read("${root}/a")? == "theirs\n"
+        d.work(.Back)
+        assert status(d.files) == "M:a "
+    }
+}
+
+test "--git takes at most two revisions and needs a window" {
+    let one = parse(["--open", "--git"])?
+    assert one.git && one.left == "HEAD" && one.right == ""
+    let two = parse(["--open", "--git", "main", "topic"])?
+    assert two.left == "main" && two.right == "topic"
+    let bad: Vec<Vec<str>> = [["--git"], ["--open", "--git", "a", "b", "c"], ["--open", "--git", "--stat"]]
+    for args in bad {
+        let refused = try { let _ = parse(args)?; false } catch { BadUsage { .. } => true }
+        assert refused
+    }
+}
