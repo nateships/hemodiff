@@ -2,6 +2,8 @@
 "github:anomalyco/blood" = "0.0.24"
 hk = "2.18.0"         # git hooks (hk.pkl), also run in CI
 arbitre = "3.0.0"     # workflow correctness, security and policy
+node = "26"           # the site in docs/
+aube = "2.11.3"       # packages of the site
 
 [tasks.setup]
 description = "Get the packages and install the git hooks. Run once for each clone"
@@ -32,3 +34,22 @@ run = "hk check --all"
 [tasks.check]
 description = "Run lint and the tests, the same as CI"
 depends = ["lint", "test"]
+
+[tasks.docs]
+description = "Run the site locally"
+run = ["aube install", "aube run dev"]
+dir = "docs"
+
+[tasks."docs:build"]
+description = "Build the site"
+run = ["aube ci", "aube run build"]
+dir = "docs"
+
+[tasks."docs:screenshot"]
+description = "Draw docs/public/window.webp again. It needs cwebp (brew install webp)"
+depends = ["build"]
+run = [
+  "../../build/hemodiff --screenshot \"$PWD/../../build/window.png\" old/transfusion.py new/transfusion.py",
+  "cwebp -quiet -q 90 ../../build/window.png -o ../public/window.webp",
+]
+dir = "docs/demo"

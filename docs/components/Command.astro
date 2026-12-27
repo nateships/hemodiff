@@ -1,0 +1,13 @@
+---
+// One command or text to copy. The script in pages/index.astro runs the button.
+interface Props {
+  text: string;
+  label: string;
+}
+const { text, label } = Astro.props;
+---
+
+<div class="command">
+  <pre tabindex="0"><code>{text}</code></pre>
+  <button type="button" data-copy={text} aria-label={label}>Copy</button>
+</div>

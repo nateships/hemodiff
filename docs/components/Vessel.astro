@@ -1,0 +1,17 @@
+---
+// The edge between two sections. It has the curve that joins two changes in the
+// hemodiff window. `fill` is the color of the section below.
+interface Props {
+  fill: string;
+  line: string;
+  flip?: boolean;
+}
+const { fill, line, flip = false } = Astro.props;
+const curve = (y: number) => `M0 ${y}H300C720 ${y} 720 ${y + 170} 1140 ${y + 170}H1440`;
+const lines = Array.from({ length: 7 }, (_, i) => 10 + i * 13);
+---
+
+<svg class:list={["vessel", { flip }]} viewBox="0 0 1440 280" preserveAspectRatio="none" aria-hidden="true">
+  <path d={`${curve(102)}V281H0Z`} fill={fill} />
+  {lines.map((y) => <path d={curve(y)} fill="none" stroke={line} stroke-width="3" vector-effect="non-scaling-stroke" />)}
+</svg>
