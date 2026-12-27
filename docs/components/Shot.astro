@@ -1,6 +1,5 @@
 ---
-// A picture of the hemodiff window, in the dark and the light look. The switch
-// in pages/index.astro selects the look.
+// A picture of the hemodiff window, in the look of the system.
 interface Props {
   name: string;
   alt: string;
@@ -12,7 +11,9 @@ const size = { width: wide ? 3120 : 2560, height: 1640 };
 ---
 
 <figure class:list={["window", { wide }]}>
-  <img class="dark" src={`/${name}.webp`} {...size} alt={alt} loading={first ? "eager" : "lazy"} />
-  <img class="light" src={`/${name}-light.webp`} {...size} alt={alt} loading="lazy" />
+  <picture>
+    <source srcset={`/${name}-light.webp`} media="(prefers-color-scheme: light)" />
+    <img src={`/${name}.webp`} {...size} alt={alt} loading={first ? "eager" : "lazy"} />
+  </picture>
   <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
 </figure>

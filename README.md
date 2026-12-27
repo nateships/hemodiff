@@ -9,7 +9,7 @@
 
 hemodiff compares text, folders, Git changes and images, and it merges text
 files. It never makes a script or an agent wait for a person. It is written in
-[Blood](https://blood-lang.org), a compiled programming language.
+[Blood](https://blood-lang.org).
 
 ![The hemodiff window: blue changes on the left join red changes on the right](docs/window.png)
 

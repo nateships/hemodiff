@@ -12,5 +12,5 @@ const step = 128 / layers.length;
 ---
 
 <svg class:list={["vessel", { flip }]} viewBox="0 0 1440 280" preserveAspectRatio="none" aria-hidden="true">
-  {layers.map((color, i) => <path d={`${curve(i * step)}V281H0Z`} fill={color} />)}
+  {layers.map((color, i) => <path d={`${curve(i * step)}V281H0Z`} style={`fill: ${color}`} />)}
 </svg>

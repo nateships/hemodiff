@@ -52,7 +52,9 @@ The window uses blue for the left file and red for the right.
 
 ## Release artwork
 
-- [Social preview](media/social-preview.png) · 1280 × 640, with an
+- [Social card](media/social-card.png) · 1280 × 640, with an
+  [editable SVG](media/social-card.svg). The site uses it.
+- [First social card](media/social-preview.png) · 1280 × 640, with an
   [editable SVG](media/social-preview.svg).
 - [Keyboard mockup](media/keyboard.jpg) · Launch artwork made with image
   generation using the dark-background logo as a reference.
