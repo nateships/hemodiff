@@ -1,0 +1,23 @@
+namespace hemodiff
+
+test "the name of a file or the first line gives the language" {
+    assert language_of("/a/b.RS", "") == "rs"
+    assert language_of("a.pyi", "") == "python"
+    assert language_of("Dockerfile", "") == "generic"
+    assert language_of("notes.txt", "") == ""
+    assert language_of("run", "#!/usr/bin/env python3\nx\n") == "python"
+    assert language_of("run", "#!/bin/bash") == "sh"
+}
+
+test "a line knows that it is in a comment that started before it" {
+    let p = Pane.new("a.c", "/* one\ntwo\n*/ int x;\n")
+    let two = p.colors_of(1)
+    assert two.len() == 1 && two[0].tone is .Comment
+    // Without the first line, the second line is code.
+    assert p.replace(0, 7, "", false)
+    for s in p.colors_of(0) { assert !(s.tone is .Comment) }
+}
+
+test "a text with no language has no colors" {
+    assert Pane.new("a.txt", "if return 1\n").colors_of(0).is_empty()
+}

@@ -1,0 +1,50 @@
+/// Syntax colors. Blue, red and amber mark the changes, so the code uses only pale colors.
+namespace hemodiff
+
+/// The text of a larger file has one color, because each edit reads the file again.
+priv const COLOR_LIMIT: u64 = 4_000_000
+
+/// The language of a file, as a name for `syntax.start`. The name of the file decides, and then
+/// the first line of a script.
+fn language_of(path: str, text: str) -> str {
+    let leaf = std.text.ascii_lower_str(try { std.path.file_name_in(.Posix, path)? } catch { std.NotFound => path.clone() })
+    let dot = try { std.text.rfind(leaf, ".")? + 1 } catch { std.NotFound => 0 }
+    let ext = leaf[dot..leaf.len].clone()
+    if !(syntax.lang_from_name(ext) is .Plain) { return ext }
+    match ext {
+        "pyi" => return "python"
+        "hh" | "metal" => return "cpp"
+        "ini" | "cfg" | "conf" | "env" | "properties" | "tf" | "hcl" | "lock" => return "toml"
+        "go" | "java" | "cs" | "php" | "rb" | "zig" | "scala" | "groovy" | "gradle" | "dart" | "ex" | "exs" | "r" | "pl" | "proto" | "dockerfile" | "makefile" | "mk" => return "generic"
+        _ => {}
+    }
+    if !text.starts_with("#!") { return "" }
+    let first = text[0..std.text.find_byte_in(text, 0, text.len, '\n')]
+    if first.contains("python") { "python" } else if first.contains("node") || first.contains("bun") || first.contains("deno") { "js" } else if first.contains("sh") { "sh" } else { "generic" }
+}
+
+/// Read the text again, and keep the state of the lexer at the start of each line. Then a frame
+/// reads only the lines that it shows.
+fn Pane.read_colors(mut p: Pane) {
+    p.lexers.clear()
+    let text = p.doc.text()
+    if text.len > COLOR_LIMIT { return }
+    let lexer = syntax.start(language_of(p.path, text))
+    if lexer.language is .Plain { return }
+    let spans: Vec<syntax.Span> = []
+    for line in 0..p.starts.len() {
+        p.lexers.push(lexer)
+        spans.clear()
+        syntax.lex_line(mut lexer, p.line_text(line), mut spans)
+    }
+}
+
+/// The colored parts of a line, in order. A text with no language has none.
+fn Pane.colors_of(p: Pane, line: u64) -> Vec<syntax.Span> {
+    let spans: Vec<syntax.Span> = []
+    if line < p.lexers.len() {
+        let lexer = p.lexers[line]
+        syntax.lex_line(mut lexer, p.line_text(line), mut spans)
+    }
+    spans
+}
