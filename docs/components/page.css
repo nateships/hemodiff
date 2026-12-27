@@ -1,7 +1,8 @@
-/* The colors and the type of brand/palette.css. The page follows the look of the
-   system: these are the dark colors, and the light colors are below. */
+/* The colors and the type of brand/palette.css. The page is
+   dark. The light colors are only for a person who has a light system and asks
+   for more contrast. `lightLook` in look.ts is the same condition. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --ink: #141318;
   --signal: #ff3448;
   --ivory: #fff4e9;
@@ -26,8 +27,10 @@
   --drop: 1.5rem 1.5rem 1.5rem 0;
 }
 
-@media (prefers-color-scheme: light) {
+@media (prefers-color-scheme: light) and (prefers-contrast: more),
+  (prefers-color-scheme: light) and (forced-colors: active) {
   :root {
+    color-scheme: light;
     --page: var(--ivory);
     --text: var(--ink);
     --quiet: #655a57;
@@ -722,6 +725,25 @@ footer nav {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --quiet: var(--text);
+  }
+}
+
+/* The system selects the colors, but the length of a tube and the selected tab
+   must stay visible. */
+@media (forced-colors: active) {
+  .tube,
+  .tube i {
+    forced-color-adjust: none;
+  }
+
+  .tabs [aria-selected="true"] {
+    outline: 3px solid Highlight;
+  }
 }
 
 @media (max-width: 64rem) {

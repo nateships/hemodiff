@@ -1,5 +1,7 @@
 ---
-// A picture of the hemodiff window, in the look of the system.
+// A picture of the hemodiff window, in the look of the page.
+import { lightLook } from "./look";
+
 interface Props {
   name: string;
   alt: string;
@@ -12,7 +14,7 @@ const size = { width: wide ? 3120 : 2560, height: 1640 };
 
 <figure class:list={["window", { wide }]}>
   <picture>
-    <source srcset={`/${name}-light.webp`} media="(prefers-color-scheme: light)" />
+    <source srcset={`/${name}-light.webp`} media={lightLook} />
     <img src={`/${name}.webp`} {...size} alt={alt} loading={first ? "eager" : "lazy"} />
   </picture>
   <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
