@@ -60,7 +60,19 @@ static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
 }
 @end
 
+// The service in the context menu of Finder. scripts/bundle.sh has its name.
+@interface HemoService : NSObject
+@end
+@implementation HemoService
+- (void)compareFiles:(NSPasteboard *)board userData:(NSString *)data error:(NSString **)error {
+    post(HEMO_FILES, 0, [board readObjectsForClasses:@[ NSURL.class ] options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}]);
+    // Finder stays in front after a service, but not after Open With.
+    [NSApp activateIgnoringOtherApps:YES];
+}
+@end
+
 static HemoMenu *g_menu;
+static HemoService *g_service;
 static NSMenuItem *g_wrap, *g_space, *g_collapse, *g_invisibles;
 
 static NSArray<NSURL *> *dropped(id<NSDraggingInfo> info) {
@@ -209,6 +221,9 @@ void hemodiff_shell_install(void) {
         post(HEMO_PINCH, (float)event.magnification, nil);
         return event;
     }];
+    // macOS starts the app for a service, and waits until this is set.
+    g_service = [HemoService new];
+    NSApp.servicesProvider = g_service;
     [NSApp addObserver:g_menu forKeyPath:@"effectiveAppearance" options:0 context:nil];
     for (NSWindow *window in NSApp.windows) {
         if (window.delegate == nil) continue;

@@ -4,6 +4,7 @@
 //
 // HEMODIFF_KEYS has the keys, with a space between them: "alt+cmd+right cmd+s".
 // The item "@name" waits until the current folder has a file with this name.
+// The item "service:old.txt,new.txt" gives files to the service of Finder.
 // The item "menu:N" selects item N of the app menu. The item ">name" waits for a
 // message or the About panel, and writes its texts to a file.
 //
@@ -53,6 +54,26 @@ static NSString *other_texts(void) {
     NSMutableArray<NSString *> *texts = [NSMutableArray array];
     add_texts(other.contentView, texts);
     return [texts componentsJoinedByString:@"\n"];
+}
+
+@protocol Service
+- (void)compareFiles:(NSPasteboard *)board userData:(NSString *)data error:(NSString **)error;
+@end
+
+// Do what macOS does when a person selects the service in Finder.
+static void serve(NSArray<NSString *> *files) {
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    NSMutableArray<NSPasteboardItem *> *items = [NSMutableArray array];
+    for (NSString *file in files) {
+        NSPasteboardItem *item = [NSPasteboardItem new];
+        [item setString:[NSURL fileURLWithPath:file].absoluteString forType:NSPasteboardTypeFileURL];
+        [items addObject:item];
+    }
+    [board clearContents];
+    [board writeObjects:items];
+    NSString *error = nil;
+    [(id<Service>)NSApp.servicesProvider compareFiles:board userData:nil error:&error];
+    [board releaseGlobally];
 }
 
 static void press(NSString *name) {
@@ -107,6 +128,7 @@ static void step(NSMutableArray<NSString *> *left) {
             ready = 0;
         } else if (w && NSApp.mainMenu.numberOfItems > 3 && ready++ > 1) {
             if ([left.firstObject hasPrefix:@"menu:"]) [[NSApp.mainMenu itemAtIndex:0].submenu performActionForItemAtIndex:[left.firstObject substringFromIndex:5].integerValue];
+            else if ([left.firstObject hasPrefix:@"service:"]) serve([[left.firstObject substringFromIndex:8] componentsSeparatedByString:@","]);
             else press(left.firstObject);
             [left removeObjectAtIndex:0];
         }

@@ -53,6 +53,16 @@ cat > "$app/Contents/Info.plist" <<PLIST
       </array>
     </dict>
   </array>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Compare with hemodiff</string></dict>
+      <key>NSMessage</key><string>compareFiles</string>
+      <key>NSPortName</key><string>hemodiff</string>
+      <key>NSSendFileTypes</key><array><string>public.item</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST
