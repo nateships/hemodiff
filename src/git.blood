@@ -23,7 +23,9 @@ pub fn Git.fixed(g: Git) -> bool { g.new != "" || g.staged }
 priv fn git(dir: str, args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
     let cmd = std.sys.command("git")
     // The pathspecs are names of files, not patterns.
-    for arg in ["-C", dir.clone(), "--literal-pathspecs", "--no-optional-locks"] { std.sys.arg(mut cmd, arg) }
+    for arg in ["-C", dir.clone(), "--no-optional-locks"] { std.sys.arg(mut cmd, arg) }
+    // git check-ignore reads its paths as names, and refuses this option.
+    if args[0] != "check-ignore" { std.sys.arg(mut cmd, "--literal-pathspecs") }
     for arg in args { std.sys.arg(mut cmd, arg) }
     let out = std.sys.run_bytes(cmd, BLOB_LIMIT)?
     if out.truncated { fail BadUsage { message: "the file in Git is too large for the GUI" } }

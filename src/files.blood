@@ -59,6 +59,8 @@ pub struct Files {
     pub exclude: Vec<str> = []
     pub gitignore: bool = false
     pub excluded: u64 = 0
+    /// The rules of the last scan.
+    pub sieve: Sieve = Sieve.new([], false)
     /// The files in the order of their paths, so the files of a folder are together.
     pub entries: Vec<Entry> = []
     pub rows: Vec<Row> = []

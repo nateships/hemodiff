@@ -468,6 +468,11 @@ difference. The bar at the bottom counts the files that a filter hides, so a sho
 list never looks like two equal folders. A folder that `-x` or `--gitignore`
 leaves out counts as one.
 
+The list follows the disk. When another program changes, adds or removes a file, the
+list shows it in about a second. Your selection and your closed folders stay, and
+text that you did not save stays too. Changes in the folders that `-x` or
+`--gitignore` leaves out do not cause a new read.
+
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Select a row |
@@ -495,6 +500,8 @@ range such as `main...topic` starts at the last common commit, the same as
 `git diff main...topic`. The bar above the list changes between all changes, the
 staged changes and the commits since your main branch. Revisions and staged
 versions are read-only.
+
+The list also follows your edits, `git add` and new commits.
 
 - ⌥⌘→ restores a file from the left revision. The file with your changes goes to
   the Trash, and so does a new file that you remove.

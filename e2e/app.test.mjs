@@ -191,6 +191,23 @@ test("the staged changes are read-only in the window", options, async (t) => {
   assert.match(await git(cwd, env, "diff", "--cached"), /^\+staged$/m);
 });
 
+test("the list shows an edit of another program within a second", options, async (t) => {
+  const { cwd, env, read } = setup(t, "@go alt+cmd+right cmd+w");
+  for (const side of ["a", "b"]) {
+    mkdirSync(join(cwd, side));
+    writeFileSync(join(cwd, side, "x.txt"), text("three"));
+  }
+  const done = run(hemodiff, ["--open", "--wait", "a", "b"], { cwd, env, timeout });
+  await wait(3000);
+  writeFileSync(join(cwd, "b/x.txt"), text("agent"));
+  await wait(1000);
+  writeFileSync(join(cwd, "go"), "");
+  const r = await done;
+  assert.equal(r.code, 0, r.err);
+  // The key copies the file only if the list has it.
+  assert.equal(read("b/x.txt"), text("three"));
+});
+
 test("git mergetool resolves a conflict in the window", options, async (t) => {
   const { cwd, read } = setup(t, "");
   const env = clean(cwd);

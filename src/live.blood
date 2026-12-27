@@ -1,0 +1,151 @@
+/// The lists that read their files again when another program changes them.
+namespace hemodiff
+
+/// The time from the first change to the read, so one save is one read.
+priv const QUIET_MS: u64 = 150
+/// After a read, the watcher rests for this many times its duration. A build in a large folder thus
+/// cannot stop the window.
+priv const REST: u64 = 4
+/// The number of paths that one call of git checks.
+priv const PATHS: u64 = 400
+
+linear struct Live {
+    watch: Option<watch.Watch>
+    /// What the watcher looks at now.
+    key: str
+    /// The folders of the list, or the working tree.
+    folders: Vec<str>
+    /// The Git folder of the working tree, and the Git folder that all working trees share.
+    own: str
+    shared: str
+    /// True if the list is older than the disk.
+    due: bool
+    /// The time of the earliest next read.
+    after: u64
+    /// True if the last read had an error.
+    failed: bool
+}
+
+fn Live.new() -> Live { Live { watch: .None, key: "", folders: [], own: "", shared: "", due: false, after: 0, failed: false } }
+
+fn Live.close(move l: Live) needs { std.sys.Fs } {
+    let Live { watch, key: _, folders: _, own: _, shared: _, due: _, after: _, failed: _ } = move l
+    match move watch { .Some(w) => w.close(), .None => {} }
+}
+
+/// Use this watcher, and close the one before it.
+priv fn Live.put(mut l: Live, move next: Option<watch.Watch>) needs { std.sys.Fs } {
+    match move std.mem.replace(mut l.watch, move next) { .Some(w) => w.close(), .None => {} }
+}
+
+/// Read the list again if a file of it changed. Returns true if the window has to draw it.
+fn Live.update(mut l: Live, mut f: Files) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    l.follow(mut f)
+    if l.changed(f) { l.due = true }
+    let start = std.sys.Clock.now()
+    if !l.due || start < l.after { return false }
+    l.due = false
+    // A message of the last action stays, but not the error of the last read.
+    let note = if l.failed { "" } else { f.note.clone() }
+    f.refresh()
+    l.failed = f.note != ""
+    if !l.failed { f.note = move note }
+    let end = std.sys.Clock.now()
+    l.after = end + (end - start) * REST
+    true
+}
+
+/// Watch the folders of this list.
+priv fn Live.follow(mut l: Live, mut f: Files) needs { std.sys.Fs, std.sys.Process } {
+    let folders: Vec<str> = if f.in_git() { [f.git.root.clone()] } else { [] }
+    for t in f.trees { if !t.packed() { folders.push(t.root.clone()) } }
+    let key = std.text.join(folders, "\n")
+    if key == l.key { return }
+    l.key = move key
+    l.put(.None)
+    l.folders = []
+    l.own = ""
+    l.shared = ""
+    if folders.len() == 0 { return }
+    try {
+        for path in folders { l.folders.push(std.sys.Fs.resolve(path)?) }
+        if f.in_git() {
+            l.own = std.sys.Fs.resolve(git_line(f.git.root, ["rev-parse", "--path-format=absolute", "--git-dir"])?)?
+            l.shared = std.sys.Fs.resolve(git_line(f.git.root, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?)?
+        }
+        let w = watch.Watch.open(watch.Config { ignore: f.exclude.clone(), coalesce_ms: QUIET_MS, gitignore: false })?
+        for path in l.folders { let _ = w.attach(path) }
+        // The Git folder of a second working tree is in a different place.
+        if l.shared != "" && inside(l.shared, l.folders[0]) is .None { let _ = w.attach(l.shared) }
+        l.put(.Some(move w))
+        // A file can change between the first read and this moment.
+        l.due = true
+    } catch {
+        std.sys.IoError { .. } | BadUsage { .. } => f.note = "hemodiff cannot see changes in these folders. ⌘R reads the list again."
+    }
+}
+
+/// True if a file that the list shows can be different now.
+priv fn Live.changed(mut l: Live, f: Files) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    for t in f.trees { if try { !t.fresh()? } catch { std.sys.IoError { .. } => false } { return true } }
+    let events: Vec<watch.Event> = []
+    let lost: Vec<watch.Overflow> = []
+    match move std.mem.replace(mut l.watch, .None) {
+        .Some(w) => {
+            // If macOS lost some events, all the files can be different.
+            let ok = try { let _ = w.next_batch(mut events, 0)?; true } catch { std.sys.IoError { .. } => false }
+            let _ = w.take_overflow(mut lost)
+            if ok { l.put(.Some(move w)) } else { w.close() }
+        }
+        .None => {}
+    }
+    if lost.len() > 0 { return true }
+    if events.len() == 0 { return false }
+    let paths: Vec<str> = []
+    for e in events { paths.push(e.path.clone()) }
+    if f.in_git() { l.git_changed(f, paths) } else { l.folder_changed(f, paths) }
+}
+
+priv fn Live.folder_changed(l: Live, f: Files, paths: Vec<str>) -> bool {
+    for path in paths {
+        let known = false
+        for folder in l.folders {
+            let .Some(rel) = inside(path, folder) else { continue }
+            known = true
+            if rel != "" && !f.sieve.drops(rel) { return true }
+        }
+        if !known { return true }
+    }
+    false
+}
+
+priv fn Live.git_changed(l: Live, f: Files, paths: Vec<str>) -> bool needs { std.sys.Process } {
+    let files: Vec<str> = []
+    for path in paths {
+        if inside(path, l.shared) is .Some(rel) {
+            if path.ends_with(".lock") { continue }
+            if rel.starts_with("refs/") || rel == "packed-refs" { return true }
+            if inside(path, l.own) is .Some(name) && (name == "index" || name == "HEAD") { return true }
+            continue
+        }
+        // Only the view of the working tree depends on the files.
+        if !f.git.fixed() && path != l.folders[0] { files.push(path.clone()) }
+    }
+    let at: u64 = 0
+    while at < files.len() {
+        let args: Vec<str> = ["check-ignore", "--"]
+        let end = std.num.min<u64>(at + PATHS, files.len())
+        for i in at..end { args.push(files[i].clone()) }
+        // Git prints one line for each ignored path, and has an error if there is none.
+        let ignored = try { git_text(f.git.root, args)? } catch { std.sys.IoError { .. } | BadUsage { .. } => return true }
+        if std.text.split(std.text.trim(ignored), "\n").len() < end - at { return true }
+        at = end
+    }
+    false
+}
+
+/// The path in a folder, or `.None` if it is not there.
+priv fn inside(path: str, folder: str) -> Option<str> {
+    if path == folder { return .Some("") }
+    if path.starts_with("${folder}/") { .Some(path[folder.len + 1..path.len].clone()) } else { .None }
+}
