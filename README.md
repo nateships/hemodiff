@@ -46,7 +46,9 @@ hemodiff --open old.txt new.txt   # open the GUI and return immediately
 hemodiff --open old/ new/         # browse two directories in the GUI
 hemodiff --open                    # select what to compare in the GUI
 hemodiff --open --git              # browse your changes in a Git repository
+hemodiff --open --git --staged     # browse what the next commit gets
 hemodiff --open --git main topic  # browse the changes between two revisions
+hemodiff --open --git main...topic # browse the changes in topic since it left main
 
 hemodiff mine.txt base.txt theirs.txt                       # print a three-way merge
 hemodiff -o out.txt mine.txt base.txt theirs.txt            # write the merge to a file
@@ -487,6 +489,12 @@ old file goes to the Trash.
 left side is a revision, `HEAD` if you do not name one. The right side is your
 files on disk, which you can edit, or a second revision. New files are in the
 list, and ignored files are not.
+
+`--staged` compares `HEAD` with the index, the same as `git diff --cached`. A
+range such as `main...topic` starts at the last common commit, the same as
+`git diff main...topic`. The bar above the list changes between all changes, the
+staged changes and the commits since your main branch. Revisions and staged
+versions are read-only.
 
 - ⌥⌘→ restores a file from the left revision. The file with your changes goes to
   the Trash, and so does a new file that you remove.

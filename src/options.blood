@@ -7,7 +7,7 @@ files.
 
 Usage: hemodiff [options] LEFT RIGHT
        hemodiff [options] LEFT BASE RIGHT
-       hemodiff --open --git [REV [REV]]
+       hemodiff --open --git [--staged] [REV [REV]]
        hemodiff --open
 
 hemodiff prints the differences and exits. With three files, it merges the
@@ -72,7 +72,9 @@ GUI (macOS)
       --open             open the comparison in the GUI and return immediately.
                          Without paths, select what to compare in the GUI
       --git              with --open, list the changes in the Git repository from
-                         REV (default HEAD) to the files on disk or to a second REV
+                         REV (default HEAD) to the files on disk or to a second REV.
+                         MAIN...TOPIC lists the changes in TOPIC since it left MAIN
+      --staged           with --git, list the changes from REV to the index
       --wait             with --open, return when the window closes
 
 Git
@@ -123,6 +125,8 @@ pub struct Options {
     pub wait: bool = false
     /// `left` and `right` are revisions. An empty `right` is the working tree.
     pub git: bool = false
+    /// Compare with the index and not with the working tree.
+    pub staged: bool = false
     /// Show the start screen, with `slots` in it.
     pub start: bool = false
     pub slots: Vec<str> = []
@@ -196,6 +200,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--open" => o.open = true
             "--wait" => o.wait = true
             "--git" => o.git = true
+            "--staged" => o.staged = true
             // The app uses this option for a new window of its own.
             "--start" => { o.start = true; o.open = true; o.wait = true }
             "-U" | "--context" => { o.context = count(arg, value(args, mut i, arg)?)?; compares = true }
@@ -237,12 +242,16 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
         if o.stat || o.brief { fail BadUsage { message: "--html shows the changes, so it does not go with --stat or --brief" } }
     }
     if o.rules.any() && o.kind != "" && !table_kind(o.kind) { fail BadUsage { message: "--key, --skip-column and --number-tolerance are for tables, not for --as ${o.kind}" } }
+    if o.staged && !o.git { fail BadUsage { message: "--staged needs --git" } }
     if o.git {
         if !o.open && o.screenshot == "" { fail BadUsage { message: "--git needs --open. For text output, use 'git diff'" } }
         if paths.len() > 2 { fail BadUsage { message: "give two revisions at most, not ${paths.len()}" } }
         if o.stat || o.brief || o.diff3 || o.output != "" || !o.labels.is_empty() { fail BadUsage { message: "--git has only comparison and GUI options" } }
         if o.gitignore || !o.exclude.is_empty() { fail BadUsage { message: "--exclude and --gitignore are for two directories" } }
         o.left = if paths.is_empty() { "HEAD" } else { paths[0].clone() }
+        let range = o.left.contains("..")
+        if o.staged && (range || paths.len() == 2) { fail BadUsage { message: "--staged compares one revision with the index" } }
+        if range && paths.len() == 2 { fail BadUsage { message: "give a range such as main...topic or two revisions, not both" } }
         if paths.len() == 2 { o.right = paths[1].clone() }
         return o
     }

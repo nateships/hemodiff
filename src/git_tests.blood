@@ -119,7 +119,7 @@ test "--git takes at most two revisions and needs a window" {
     assert one.git && one.left == "HEAD" && one.right == ""
     let two = parse(["--open", "--git", "main", "topic"])?
     assert two.left == "main" && two.right == "topic"
-    let bad: Vec<Vec<str>> = [["--git"], ["--open", "--git", "a", "b", "c"], ["--open", "--git", "--stat"]]
+    let bad: Vec<Vec<str>> = [["--git"], ["--open", "--git", "a", "b", "c"], ["--open", "--git", "--stat"], ["--staged", "a", "b"], ["--open", "--git", "--staged", "a", "b"], ["--open", "--git", "--staged", "a...b"], ["--open", "--git", "a...b", "c"]]
     for args in bad {
         let refused = try { let _ = parse(args)?; false } catch { BadUsage { .. } => true }
         assert refused

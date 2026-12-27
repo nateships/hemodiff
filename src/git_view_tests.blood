@@ -1,0 +1,106 @@
+namespace hemodiff
+
+/// A repository with a branch, staged changes and changes on disk.
+priv const BRANCHES: str = "git init -q -b main; printf '1\\n2\\n3\\n4\\n5\\n' > a; echo b > b; echo old > gone; git add .; git commit -qm one; git checkout -qb topic; echo c > c; git mv a moved; git add .; git commit -qm two; git checkout -q main; echo later > b; git commit -qam three; git checkout -q topic; echo staged > c; git rm -q gone; echo n > new; git add c new; echo disk > c; echo x > extra"
+
+/// The same list from Git itself, in the form of `status`.
+priv fn from_git(root: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let all: Vec<str> = ["diff", "--name-status", "--no-renames"]
+    for a in args { all.push(a.clone()) }
+    let out = ""
+    for line in split(git_text(root, all)?, "\n") {
+        let part = split(line, "\t")
+        if part.len() == 2 { out = "${out}${part[0]}:${part[1]} " }
+    }
+    out
+}
+
+/// The list with a renamed file as its two paths.
+priv fn unnamed(f: Files) -> str {
+    let marks: Vec<(str, str)> = []
+    for e in f.entries {
+        if e.from != "" { marks.push((e.from.clone(), "D")); marks.push((e.path.clone(), "A")); continue }
+        marks.push((e.path.clone(), match e.state { .LeftOnly => "D", .RightOnly => "A", .Changed => "M", _ => "?" }))
+    }
+    marks.sort_by { a, b => std.text.cmp(a.0, b.0) }
+    let out = ""
+    for m in marks { out = "${out}${m.1}:${m.0} " }
+    out
+}
+
+test "the staged changes and the changes since a branch are the same as in git diff" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, BRANCHES)?
+        let staged = load_git(root, Options { left: "HEAD", staged: true })?
+        assert unnamed(staged) == from_git(root, ["--cached"])?
+        assert unnamed(staged) == "M:c D:gone A:new "
+        for range in ["main...topic", "main..topic", "main...", "topic...main"] {
+            let f = load_git(root, Options { left: range.clone() })?
+            assert unnamed(f) == from_git(root, [range.clone()])?
+        }
+        // The change of b on main is not a change of the branch.
+        assert unnamed(load_git(root, Options { left: "main...topic" })?) == "D:a A:c A:moved "
+        let refused = try { let _ = load_git(root, Options { left: "main...nope" })?; "" } catch { BadUsage { message } => message, _ => ? }
+        assert refused == "git does not know the revision 'nope'"
+    }
+}
+
+test "the bar changes the view, and the staged side is read-only" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, BRANCHES)?
+        let d = Desk.list(load_git(root, Options { left: "HEAD" })?)
+        let names = ""
+        for w in d.files.views { names = "${names}${w.label()}, " }
+        assert names == "All changes, Staged, Since main, "
+        assert status(d.files) == "M:c A:extra D:gone A:new "
+        tell(mut d, .View { n: 1 })
+        assert status(d.files) == "M:c D:gone A:new " && d.files.right == "Staged"
+        go(mut d, .Right, BOTH)
+        assert d.files.note == "The staged version of a file is read-only."
+        go(mut d, .Home, ui.Mods {})
+        go(mut d, .Enter, ui.Mods {})
+        // The index has a different text from the file on disk.
+        assert d.app.panes[0].doc.text() == "c\n" && d.app.panes[1].doc.text() == "staged\n"
+        assert d.app.panes[0].read_only && d.app.panes[1].read_only
+        d.work(.Back)
+        tell(mut d, .View { n: 2 })
+        assert d.files.left == "main (merge base)" && d.files.git.fixed()
+        // A new commit is in the list after the next read.
+        sh(root, "git commit -qm four")?
+        d.files.refresh()
+        assert unnamed(d.files) == from_git(root, ["main...HEAD"])?
+        tell(mut d, .View { n: 0 })
+        assert status(d.files) == "M:c A:extra "
+    }
+}
+
+test "a view from the command line is one more choice" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, BRANCHES)?
+        let f = load_git(root, Options { left: "main", right: "topic" })?
+        assert f.view == 3 && f.views[3].label() == "main to topic"
+        assert load_git(root, Options { left: "main..." })?.view == 2
+    }
+}
+
+test "a staged conflict is in the list, but does not open" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "git init -q -b main; echo base > a; git add a; git commit -qm one; git checkout -qb other; echo theirs > a; git commit -qam two; git checkout -q main; echo ours > a; git commit -qam three; git merge -q other || true")?
+        let d = Desk.list(load_git(root, Options { left: "HEAD", staged: true })?)
+        assert status(d.files) == "?:a "
+        go(mut d, .Enter, ui.Mods {})
+        assert d.listing && d.files.note == "a: a conflict"
+    }
+}

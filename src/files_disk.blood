@@ -27,7 +27,17 @@ fn Files.refresh(mut f: Files) needs { std.sys.Fs, std.sys.Process } {
 
 /// Read the two folders or the repository again.
 fn Files.scan(mut f: Files) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    if f.in_git() { f.entries = scan_git(f.git, f.compare)?; f.arrange(); return }
+    if f.in_git() {
+        let view = f.views[f.view].clone()
+        let g = view.git(f.git.root)?
+        f.entries = scan_git(g, f.compare)?
+        f.git = move g
+        let (left, right) = view.names()
+        f.left = left
+        f.right = right
+        f.arrange()
+        return
+    }
     if !f.trees[0].fresh()? || !f.trees[1].fresh()? {
         let .Some(trees) = open_trees(Options { left: f.left.clone(), right: f.right.clone() })? else { fail BadUsage { message: "One of the files has a different type now." } }
         f.trees = move trees

@@ -53,8 +53,14 @@ fn draw_filter(f: Files, g: Geo, mut v: ui.View<Msg>) {
     v.row("filter", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FIND_H }, align: .Center, gap: 4.0 }) { mut v =>
         line_field(f.theme, "field0", f.name, f.typing, std.num.min<f32>(std.num.max<f32>(g.w - 440.0, 100.0), 280.0), 0, false, mut v)
         v.stack("space", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fill }) { _ => }
-        // Git has no files that are the same.
-        if f.in_git() { return }
+        if f.in_git() {
+            for i in 0..f.views.len() {
+                let label = f.views[i].label()
+                let width = std.num.min<f32>(v.measure_text(label, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 24.0, 240.0)
+                chip_button(f.theme, Chip { label, width, on: i == f.view, msg: .View { n: i } }, mut v)
+            }
+            return
+        }
         for (label, width, show) in [("Differences", 88.0f32, Kinds.Differences), ("Changed", 68.0f32, Kinds.Changed), ("Only left", 70.0f32, Kinds.LeftOnly), ("Only right", 76.0f32, Kinds.RightOnly), ("All", 40.0f32, Kinds.All)] {
             chip_button(f.theme, Chip { label: label.clone(), width, on: f.show == show, msg: .Show { what: show } }, mut v)
         }

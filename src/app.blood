@@ -58,6 +58,8 @@ pub enum Ask {
     Save, Copy { text: str }, Paste, Poll, Quit
     /// The list of files: open a file, copy a file from one side to the other, or read the folders.
     Open { entry: u64 }, CopyFile { entry: u64, from: Side }, Refresh
+    /// Compare a different pair of versions in the Git list.
+    View { n: u64 }
     /// Go to what is behind this: the list, the start screen, or no window.
     Back
     /// From a file of the list, go to the next (1) or the previous (-1) file.
@@ -111,6 +113,8 @@ pub enum Msg {
     Rule { what: RuleDo }
     /// Select which files the list shows.
     Show { what: Kinds }
+    /// Select what the Git list compares.
+    View { n: u64 }
     /// A choice for the comparison of images.
     Pic { what: PicDo }
 }
@@ -675,7 +679,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
-        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Show { .. } => {}
+        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Show { .. } | .View { .. } => {}
     }
 }
 

@@ -553,6 +553,7 @@ fn space_chip(on: bool) -> Chip {
 
 /// The switch for the presets and the patterns of the settings.
 fn hide_chip(on: bool) -> Chip { Chip { label: "Ignore text", width: 84.0, on, msg: .Set { what: .Hide { on: !on } } } }
+
 fn chip_button(t: Theme, c: Chip, mut v: ui.View<Msg>) {
     let chip = v.style(ui.Style {
         bg: .Some(if c.on { t.text().with_alpha(0.14) } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 11.0

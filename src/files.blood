@@ -52,6 +52,9 @@ pub struct Files {
     /// The tolerance for the pixels of images.
     pub pixels: u8 = 0
     pub git: Git = Git {}
+    /// The choices above the Git list, and the current one.
+    pub views: Vec<GitView> = []
+    pub view: u64 = 0
     /// What the scan leaves out, from the command line, and the number of names it left out.
     pub exclude: Vec<str> = []
     pub gitignore: bool = false
@@ -164,7 +167,7 @@ pub fn Files.packed(f: Files) -> bool { f.trees.len() == 2 && (f.trees[0].packed
 pub fn Files.offers(f: Files, row: u64, from: Side) -> bool {
     let .Some(i) = f.rows[row].entry else { return false }
     // A revision never changes, so only the working tree has a button.
-    if (f.in_git() && (from is .Right || f.git.new != "")) || f.packed() { return false }
+    if (f.in_git() && (from is .Right || f.git.fixed())) || f.packed() { return false }
     f.entries[i].state is .Changed | .LeftOnly | .RightOnly
 }
 
@@ -236,6 +239,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Back => f.asks.push(.Back)
         .Show { what } => f.choose(what)
         .Field { column, clicks, .. } => { f.typing = true; f.name.press_column(column, clicks) }
+        .View { n } => { f.note = ""; f.asks.push(.View { n }) }
         .Start | .Find { .. } | .Detail { .. } | .Meaning | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } => {}
     }
 }
@@ -260,7 +264,7 @@ priv fn Files.press(mut f: Files, x: f32, y: f32, clicks: u32) {
 
 fn Files.send(mut f: Files, row: u64, from: Side) {
     if row >= f.rows.len() || !f.offers(row, from) {
-        f.note = if f.in_git() && (from is .Right || f.git.new != "") { "A revision in Git is read-only." } else if f.packed() { "A comparison with ${if f.trees[0].database() || f.trees[1].database() { "a database" } else { "an archive" }} is read-only." } else { "Select a file with a change first." }
+        f.note = if f.in_git() && (from is .Right || f.git.fixed()) { (if f.git.staged { "The staged version of a file is read-only." } else { "A revision in Git is read-only." }) } else if f.packed() { "A comparison with ${if f.trees[0].database() || f.trees[1].database() { "a database" } else { "an archive" }} is read-only." } else { "Select a file with a change first." }
         return
     }
     if f.rows[row].entry is .Some(entry) { f.asks.push(.CopyFile { entry, from }) }
@@ -391,7 +395,7 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     if d.viewing() { if msg is .Start | .Step { .. } | .Pic { .. } { cmds.focus(area_id()) }; d.view_on(move msg); return }
     if !d.listing { on(mut d.app, move msg, mut cmds); return }
-    if msg is .Start | .Step { .. } | .Show { .. } | .Field { .. } { cmds.focus(area_id()) }
+    if msg is .Start | .Step { .. } | .Show { .. } | .View { .. } | .Field { .. } { cmds.focus(area_id()) }
     d.files.on(move msg)
 }
 

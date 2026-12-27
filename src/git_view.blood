@@ -1,0 +1,93 @@
+/// The pairs of versions that the Git list can compare. The bar above the list has a choice for
+/// each one.
+namespace hemodiff
+
+@derive(Eq)
+pub struct GitView {
+    /// The left revision.
+    pub from: str = "HEAD"
+    /// The right revision. It is empty for the files on disk and for the index.
+    pub to: str = ""
+    /// True if the right side is the index: what the next commit gets.
+    pub staged: bool = false
+    /// True if the left side is the last common commit of the two revisions.
+    pub since: bool = false
+}
+
+/// The view that the command line asks for. `A...B` and `A..B` have the same meaning as in git diff.
+priv fn view_of(o: Options) -> GitView {
+    for (dots, since) in [("...", true), ("..", false)] {
+        let at = try { std.text.find(o.left, dots)? } catch { std.NotFound => continue }
+        let from = o.left[0..at].clone()
+        let to = o.left[at + dots.len..o.left.len].clone()
+        return GitView { from: if from == "" { "HEAD" } else { from }, to: if to == "" { "HEAD" } else { to }, since }
+    }
+    GitView { from: o.left.clone(), to: o.right.clone(), staged: o.staged }
+}
+
+/// The choices of the bar: the changes that are not committed, the staged changes, and the commits since the
+/// main branch. A different view from the command line is the last one.
+fn views_of(dir: str, o: Options) -> (Vec<GitView>, u64) needs { std.sys.Process } fails { std.sys.IoError } {
+    let views: Vec<GitView> = [GitView {}, GitView { staged: true }]
+    let main = main_branch(dir)?
+    if main != "" { views.push(GitView { from: main, to: "HEAD", since: true }) }
+    let first = view_of(o)
+    for i in 0..views.len() { if views[i] == first { return (views, i) } }
+    views.push(first)
+    (views, views.len() - 1)
+}
+
+/// The branch that other branches start from, or an empty text.
+priv fn main_branch(dir: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let here = answer(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"])?
+    let remote = answer(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"])?
+    let names: Vec<Option<str>> = [.Some("main"), .Some("master"), remote]
+    for name in names {
+        // A branch has no commits since itself.
+        if name == here { continue }
+        if name is .Some(n) && answer(dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", "${n}^{commit}"])? is .Some(_) { return n.clone() }
+    }
+    ""
+}
+
+/// The line that Git prints, or `.None` if Git has no answer.
+priv fn answer(dir: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } fails { std.sys.IoError } {
+    try { .Some(git_line(dir, args)?) } catch { BadUsage { .. } => .None, _ => ? }
+}
+
+/// Find the objects of a view. A commit or a new branch can change them.
+fn GitView.git(w: GitView, root: str) -> Git needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    let old = if w.since { tree_of(root, merge_base(root, w.from, w.to)?)? } else { tree_of(root, w.from)? }
+    Git { root: root.clone(), old, new: if w.to == "" { "" } else { tree_of(root, w.to)? }, staged: w.staged }
+}
+
+priv fn merge_base(root: str, a: str, b: str) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    // These calls report a revision that Git does not know.
+    let _ = tree_of(root, a)?
+    let _ = tree_of(root, b)?
+    try { git_line(root, ["merge-base", "--end-of-options", a.clone(), b.clone()])? } catch {
+        BadUsage { .. } => fail BadUsage { message: "${a} and ${b} have no common commit" }
+        _ => ?
+    }
+}
+
+/// The names of the two sides.
+fn GitView.names(w: GitView) -> (str, str) {
+    let left = if w.since { "${w.from} (merge base)" } else { w.from.clone() }
+    (left, if w.staged { "Staged" } else if w.to == "" { "Working tree" } else { w.to.clone() })
+}
+
+pub fn GitView.label(w: GitView) -> str {
+    if w.staged { return if w.from == "HEAD" { "Staged" } else { "Staged since ${w.from}" } }
+    if w.since { return if w.to == "HEAD" { "Since ${w.from}" } else { "${w.from}...${w.to}" } }
+    if w.to != "" { return "${w.from} to ${w.to}" }
+    if w.from == "HEAD" { "All changes" } else { "${w.from} to files" }
+}
+
+/// Show a different view. If Git cannot read it, the list stays.
+fn Files.turn_to(mut f: Files, view: u64) needs { std.sys.Fs, std.sys.Process } {
+    let before = f.view
+    f.view = view
+    f.refresh()
+    if f.note != "" { f.view = before }
+}

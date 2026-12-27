@@ -34,7 +34,7 @@ pub fn draw_files(f: Files, g: Geo, hides: bool, mut v: ui.View<Msg>) {
 priv fn pack_note(f: Files, side: u64) -> str { if f.packed() && f.trees[side].packed() { "read-only" } else { "" } }
 
 priv fn files_keys(f: Files) -> str {
-    if f.git.new != "" { return "⏎ open   ⌥⌘↑↓ next" }
+    if f.git.fixed() { return "⏎ open   ⌥⌘↑↓ next" }
     if f.in_git() { return "⏎ open   ⌥⌘↑↓ next   ⌥⌘→ restore   ⌘R refresh" }
     "⏎ open   ⌥⌘↑↓ next   ${if f.packed() { "" } else { "⌥⌘←→ copy   " }}⌘F name   = ${if f.show is .All { "hide" } else { "show" }} equal files"
 }
