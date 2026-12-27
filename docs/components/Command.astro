@@ -5,9 +5,11 @@ interface Props {
   label: string;
 }
 const { text, label } = Astro.props;
+// A line can end only at a space, so an option such as --open stays whole.
+const words = text.split(/(\s+)/);
 ---
 
 <div class="command">
-  <pre tabindex="0"><code>{text}</code></pre>
+  <pre tabindex="0"><code>{words.map((word) => (word.trim() ? <span>{word}</span> : word))}</code></pre>
   <button type="button" data-copy={text} aria-label={label}>Copy</button>
 </div>

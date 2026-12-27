@@ -1,0 +1,89 @@
+---
+// The times of scripts/bench.mjs. Each bar is a tube, and the blood in it is the
+// time. All the tubes end at LIMIT times the time of hemodiff. A tool that needs
+// more time fills its tube, and the tube is broken.
+import bench from "./bench.json";
+
+interface Props {
+  script: string;
+}
+const { script } = Astro.props;
+const LIMIT = 12;
+
+const tests = [
+  { key: "large", name: "A file of 100,000 lines", change: "1% of the lines changed" },
+  { key: "rewrite", name: "A file of 20,000 lines", change: "40% of the lines changed" },
+  { key: "folders", name: "A folder of 5,000 files", change: "7% of the files changed, deleted or new" },
+  { key: "python", name: "The source of Python", change: "3.13.0 and 3.14.0, about 5,000 files each" },
+] as const;
+
+type Times = Partial<Record<(typeof tests)[number]["key"], number>>;
+const ms = (value: number) =>
+  `${value.toLocaleString("en-US", value < 100 ? { minimumFractionDigits: 1 } : { maximumFractionDigits: 0 })} ms`;
+const panels = tests.map((test) => {
+  const base = (bench.tools[0].ms as Times)[test.key]!;
+  const rows = bench.tools.flatMap(({ name, ms }) => {
+    const time = (ms as Times)[test.key];
+    return time === undefined ? [] : [{ name, time, times: time / base }];
+  });
+  return { ...test, rows };
+});
+const versions = bench.tools
+  .filter((tool) => tool.name !== "Apple diff")
+  .map((tool) => `${tool.name} ${tool.version}`)
+  .join(", ");
+---
+
+<section class="speed" id="speed">
+  <div class="wrap">
+    <div class="lead">
+      <h2>100,000 lines in {ms(panels[0].rows[0].time)}</h2>
+      <p>On large files and folders, hemodiff prints the diff before the other tools do.</p>
+    </div>
+
+    <div class="rack">
+      {panels.map(({ name, change, rows }) => (
+        <table>
+          <caption>{name} <small>{change}</small></caption>
+          <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Time</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr class:list={{ us: row.name === "hemodiff" }}>
+                <th scope="row">{row.name}</th>
+                <td>
+                  <span class:list={["tube", { broken: row.times > LIMIT }]} aria-hidden="true">
+                    <i style={`--part: ${Math.min(row.times / LIMIT, 1).toFixed(4)}`} />
+                  </span>
+                  <span>{ms(row.time)}{row.times > LIMIT && <small>{Math.round(row.times)} times as long</small>}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </div>
+
+    <div class="method">
+      <p>Each tube ends at {LIMIT} times the time of hemodiff. A broken tube continues past that, so its length is not to scale. The first four tools are line diffs and print the same format. delta adds color to the output of git diff. difftastic compares syntax, which is more work, and changes to a line diff here because both files are above its limits.</p>
+      <p>Median times for large inputs on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. To repeat the tests, run <code>mise run bench</code>. <a href={script}>Read the script</a></p>
+    </div>
+  </div>
+</section>
+
+<script>
+  // Fill the tubes when they come on the screen.
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        target.classList.replace("empty", "filling");
+        observer.unobserve(target);
+      }
+    },
+    { threshold: 0.5 },
+  );
+  for (const table of document.querySelectorAll(".rack table")) {
+    table.classList.add("empty");
+    observer.observe(table);
+  }
+</script>
