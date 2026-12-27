@@ -187,7 +187,7 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
     <p class="status" role="status"></p>
 
     <script>
-      const status = document.querySelector(".status")!;
+      const status = document.querySelector("[role=status]")!;
       for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
         button.addEventListener("click", async () => {
           try {

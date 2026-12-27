@@ -22,7 +22,10 @@ static const Editor EDITORS[] = {
     {@"Zed", @"dev.zed.Zed", COLON, @"Contents/MacOS/cli", nil},
     {@"Sublime Text", @"com.sublimetext.4", COLON, @"Contents/SharedSupport/bin/subl", nil},
     {@"BBEdit", @"com.barebones.bbedit", LINK, @"x-bbedit", nil},
-    {@"TextMate", @"com.macromates.TextMate", LINK, @"txmt", nil},
+    // TextMate does not decode the file URL in a txmt link. Thus it opens a
+    // wrong path if the path has a space, %, #, + or a letter that is not
+    // ASCII. The command of the app gets the path as it is.
+    {@"TextMate", @"com.macromates.TextMate", OPTION, @"Contents/MacOS/mate", @"--line"},
     {@"CotEditor", @"com.coteditor.CotEditor", OPTION, @"Contents/SharedSupport/bin/cot", @"--line"},
     {@"MacVim", @"org.vim.MacVim", PLUS, @"Contents/bin/mvim", nil},
     {@"IntelliJ IDEA", @"com.jetbrains.intellij", LAUNCH, nil, nil},
@@ -67,6 +70,11 @@ static bool start(NSString *tool, NSArray<NSString *> *args) {
     NSTask *task = [NSTask new];
     task.executableURL = [NSURL fileURLWithPath:tool];
     task.arguments = args;
+    // The editor must not get HEMODIFF_APP. If it does, hemodiff with no paths
+    // in a terminal of the editor opens the start screen and waits.
+    NSMutableDictionary<NSString *, NSString *> *env = [NSProcessInfo.processInfo.environment mutableCopy];
+    [env removeObjectForKey:@"HEMODIFF_APP"];
+    task.environment = env;
     task.standardInput = NSFileHandle.fileHandleWithNullDevice;
     task.standardOutput = NSFileHandle.fileHandleWithNullDevice;
     task.standardError = NSFileHandle.fileHandleWithNullDevice;
