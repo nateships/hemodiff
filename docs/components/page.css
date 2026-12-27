@@ -309,6 +309,14 @@ h1 {
   mask: linear-gradient(#000 80%, transparent);
 }
 
+.exits .feature {
+  padding-top: clamp(4rem, 8vw, 7rem);
+}
+
+.exits .cut {
+  box-shadow: 0 0 0 1px rgb(20 19 24 / 0.14);
+}
+
 .cut img {
   aspect-ratio: 2560 / var(--shown);
   object-fit: cover;
@@ -400,7 +408,7 @@ h1 {
   grid-column: 1 / -1;
 }
 
-.exits .wrap {
+.exits > .wrap {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   gap: clamp(2.5rem, 6vw, 5.5rem);
@@ -718,7 +726,7 @@ footer nav {
   .feature > div,
   .rack,
   .crossmatch,
-  .exits .wrap,
+  .exits > .wrap,
   .setup .wrap,
   .method {
     grid-template-columns: minmax(0, 1fr);

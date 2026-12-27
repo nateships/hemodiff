@@ -31,6 +31,6 @@ draw start --start
 printf 'look = light\n' >"$own/settings"
 draw settings --settings old/transfusion.py new/transfusion.py
 
-for name in window folders merge start; do
+for name in window folders merge start settings; do
 	cwebp -quiet -q 90 "../$name.png" -o "../public/$name.webp"
 done
