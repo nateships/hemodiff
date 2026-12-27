@@ -39,7 +39,27 @@ test "a request to close shows unsaved edits first" {
     d.app.edited()
     d.turn()
     d.app.leave(.Quit)
-    assert d.app.asks.len() == 1 && d.app.asks[0] is .Meaning { leave: true }
+    assert d.app.asks.len() == 1 && d.app.asks[0] is .Meaning { leave: true, quit: true }
+}
+
+test "a second close in the values goes back to the texts and then goes back" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = pair("{\"a\": 1}", "a: 2\n")
+        let cmds = ui.Cmds<Msg>.new()
+        let _ = d.app.panes[1].insert("\n")
+        d.app.edited()
+        // Command-W warns about the unsaved text. Then Option-Command-E shows the values.
+        desk_on(mut d, .Back, mut cmds)
+        assert d.app.note.contains("unsaved")
+        desk_on(mut d, .Key { g: d.app.geo, key: .Char { ch: 'e' }, mods: ui.Mods { cmd: true, opt: true } }, mut cmds)
+        for ask in d.take_asks() { d.work(ask) }
+        assert d.app.meaning && d.app.behind
+        // The second Command-W shows the texts, and then asks to go back. It does not ask to quit.
+        desk_on(mut d, .Back, mut cmds)
+        for ask in d.take_asks() { d.work(ask) }
+        assert !d.app.meaning
+        assert d.app.asks.len() == 1 && d.app.asks[0] is .Back
+    }
 }
 
 test "a change on disk shows in the values" {

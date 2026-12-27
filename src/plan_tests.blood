@@ -124,6 +124,30 @@ test "a change on disk makes a new list before the copy" {
     }
 }
 
+test "a change on disk with the same numbers of lines makes a new list before the copy" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = copy_folders()?
+        d.files.select(row_of_path(d, "src").to_i64())
+        stroke(mut d, .Right, SEND)
+        // The new text has the same size, and the same numbers of added and removed lines.
+        put("/b/src/edit.py", "1\n4\n")?
+        stroke(mut d, .Enter, ui.Mods {})
+        assert d.files.plan.open && d.files.plan.note == "The files changed, so this is a new list."
+        assert read("/b/src/edit.py")? == "1\n4\n" && !std.sys.Fs.exists("/trash")?
+    }
+}
+
+test "a click with Command removes a path from the selection, also when two rows have it" {
+    // A file that became a folder gives two rows with the same path.
+    let f = Files { entries: [Entry { path: "x", state: .LeftOnly }, Entry { path: "x/y", state: .RightOnly }] }
+    f.arrange()
+    f.select(1)
+    f.extend(0)
+    assert f.picked.len() == 2 && f.rows[0].path == "x" && f.rows[1].path == "x"
+    f.toggle(0)
+    assert f.picked.is_empty() && f.at == 0
+}
+
 /// A Trash that always has an error.
 layer FullTrash: std.sys.Process {
     fn run_status(_cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { std.sys.Output { status: .Code(1), stdout: "", stderr: "" } }

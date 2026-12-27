@@ -56,3 +56,22 @@ test "the window shows the pages, and goes to each page that changed" {
         assert d.sheets.pairs.len() == 3 && d.sheets.at == 1 && d.pics.sides[1].missing()
     }
 }
+
+test "the pages stay in the window when another program empties the files" {
+    // Only macOS draws the pages.
+    if std.os.linux() { return }
+    provide { std.sys.MemFs, FakeTrash, PdfSys } {
+        // A side with no file is empty, as for a new file in a folder.
+        let none: Vec<u8> = []
+        std.sys.Fs.write("/a.pdf", none)?
+        std.sys.Fs.write("/b.pdf", paper([boxed("one", "9 9 90 90"), boxed("two", "9 9 90 95")]))?
+        let d = load_desk(Options { left: "/a.pdf", right: "/b.pdf" })?
+        d.turn()
+        d.show_pages()
+        assert d.paged() && d.sheets.pairs.len() == 2
+        std.sys.Fs.write("/b.pdf", none)?
+        assert d.poll()
+        d.show_pages()
+        assert d.paged() && d.app.note == "The two files are empty."
+    }
+}

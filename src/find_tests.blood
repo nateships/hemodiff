@@ -94,3 +94,40 @@ test "a replacement does not change a read-only text" {
     assert a.panes[0].doc.text() == "a\n"
     assert a.note == "l is read-only."
 }
+
+test "a step to a change in the other text finds the matches of that text" {
+    // The second change has lines only in the right text.
+    let right = "first\nkeep\nadded\n"
+    let a = found("first target line\nkeep\n", right)
+    press_key(mut a, .Char { ch: 'f' }, ui.Mods { cmd: true })
+    typed(mut a, "target")
+    assert a.match_count() == "1 of 1"
+    press_key(mut a, .Down, ui.Mods { cmd: true, opt: true })
+    assert a.active == 1
+    assert a.match_count() == "Not found"
+    // The right text has no match, so a replacement of all matches changes nothing.
+    press_key(mut a, .Tab, ui.Mods {})
+    typed(mut a, "X")
+    press_key(mut a, .Enter, ui.Mods { cmd: true })
+    assert a.panes[1].doc.text() == right
+}
+
+test "a replacement of a part of a visible character keeps the conflicts of a merge" {
+    // The letter and the accent are one visible character, so the replacement takes both.
+    let base = "e\u{301}\nx\nend\n"
+    let m = merge_texts(base, "e\u{301}\nl\nend\n", "e\u{301}\nr\nend\n")?
+    let result = Pane.new("out", m.text.clone())
+    result.marks = m.spans.clone()
+    let a = App.merge(Pane.new("l", "e\u{301}\nl\nend\n"), move result, Pane.new("r", "e\u{301}\nr\nend\n"), m.conflicts.clone())
+    assert a.conflicts_left() == 1
+    a.panes[1].place(0, false)
+    a.open_find()
+    typed(mut a, "e")
+    assert a.panes[1].selected() == "e"
+    press_key(mut a, .Tab, ui.Mods {})
+    typed(mut a, "E")
+    press_key(mut a, .Enter, ui.Mods {})
+    assert a.panes[1].doc.text() == "E\nx\nend\n"
+    assert a.conflicts_left() == 1
+    assert a.panes[1].lines_of(a.panes[1].marks[0]) == (1, 2)
+}

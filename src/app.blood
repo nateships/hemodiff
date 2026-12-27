@@ -73,8 +73,9 @@ pub enum Ask {
     Languages
     /// Open a file in the editor of the user. The first line is 1.
     Edit { path: str, line: u64 }
-    /// Change between the texts and their meaning. `leave` closes the texts after that.
-    Meaning { leave: bool }
+    /// Change between the texts and their meaning. `leave` closes the texts after that, with
+    /// `.Quit` if `quit` is true and with `.Back` if not.
+    Meaning { leave: bool, quit: bool }
 }
 
 /// A click in the details below a text.
@@ -224,6 +225,9 @@ pub fn App.conflicts_left(a: App) -> u64 {
 }
 
 fn App.rediff(mut a: App) {
+    // The button under the pointer can go away with the old changes. The next move of the pointer
+    // finds the button again.
+    a.hover = .None
     let links: Vec<Link> = []
     let seen = lines_in(a.rows.seen)
     for k in 0..a.panes.len() - 1 {
@@ -467,8 +471,13 @@ fn App.follow_caret(mut a: App) {
 fn App.go(mut a: App, ix: u64) {
     if ix >= a.bands.len() { return }
     let b = a.bands[ix]
+    let was = a.active
+    // If the change has no lines in this text, go to the other text. But stay in a text that the
+    // user can edit if the other text is read-only.
     if a.merges() { a.active = 1 }
-    else if b.len(a.active) == 0 { a.active = 1 - a.active }
+    else if b.len(a.active) == 0 && (!a.panes[1 - a.active].read_only || a.panes[a.active].read_only) { a.active = 1 - a.active }
+    // The matches of the search are places in the active text.
+    if a.active != was { a.search() }
     let p = a.active
     a.panes[p].place(a.panes[p].line_start(b.from[p]), false)
     a.current = .Some(ix)
@@ -535,6 +544,7 @@ fn App.put(mut a: App, b: Badge, after: bool) {
     let (d0, d1) = a.panes[to].bytes_of(c.start(b.from.other()), c.end(b.from.other()))
     let text = a.panes[source].doc.text()[s0..s1].clone()
     if after && !a.links[b.link].open[b.chunk] {
+        if s0 == s1 { a.note = "This version has no lines to add."; return }
         if d1 > 0 && a.panes[to].doc.text().byte(d1 - 1) != '\n' { text = "\n${text}" }
         d0 = d1
     }
@@ -549,7 +559,6 @@ fn App.put(mut a: App, b: Badge, after: bool) {
     a.active = to
     a.edited()
     a.row = row_at(a.flow, source, row)
-    a.hover = .None
 }
 
 /// Accept the base version of the conflict at the caret, or open the conflict again.
@@ -679,7 +688,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Find { what } => { a.jump = .None; a.find_do(what); cmds.focus(area_id()) }
         .Field { field, column, clicks } => { a.press_field(field, column, clicks); cmds.focus(area_id()) }
-        .Meaning => { a.asks.push(.Meaning { leave: false }); cmds.focus(area_id()) }
+        .Meaning => { a.asks.push(.Meaning { leave: false, quit: false }); cmds.focus(area_id()) }
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
@@ -690,7 +699,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 /// Close the window or go back to the list. Unsaved text or an open conflict needs a second
 /// request.
 fn App.leave(mut a: App, move how: Ask) {
-    if a.behind { a.asks.push(.Meaning { leave: true }); return }
+    if a.behind { a.asks.push(.Meaning { leave: true, quit: how is .Quit }); return }
     let left = a.conflicts_left()
     if a.leaving || (!a.unsaved() && left == 0) { a.asks.push(move how); return }
     a.leaving = true
@@ -794,7 +803,7 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
             .Right => a.copy_current(.Left, mods.shift)
             .Left => a.copy_current(.Right, mods.shift)
             .Enter if a.merges() => a.keep()
-            .Char { .. } if letter(key, 'e') => a.asks.push(.Meaning { leave: false })
+            .Char { .. } if letter(key, 'e') => a.asks.push(.Meaning { leave: false, quit: false })
             _ => {}
         }
         return

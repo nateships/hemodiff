@@ -214,7 +214,7 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
         .Tick => d.app.asks.push(.Poll)
         .Close => d.app.asks.push(.Quit)
         .Back => d.app.asks.push(.Back)
-        .Meaning => if d.paged() { d.app.asks.push(.Meaning { leave: false }) }
+        .Meaning => if d.paged() { d.app.asks.push(.Meaning { leave: false, quit: false }) }
         .Leave => d.pics.over = false
         .Start | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Show { .. } | .View { .. } | .Plan { .. } => {}
     }
@@ -235,7 +235,7 @@ priv fn Desk.view_key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) {
             .Down => d.view_step(1)
             .Up => d.view_step(-1)
             .Left | .Right => d.app.note = "hemodiff copies images in the list of files only."
-            .Char { .. } if d.paged() && letter(key, 'e') => d.app.asks.push(.Meaning { leave: false })
+            .Char { .. } if d.paged() && letter(key, 'e') => d.app.asks.push(.Meaning { leave: false, quit: false })
             _ => {}
         }
         return

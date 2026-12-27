@@ -23,7 +23,7 @@ fn Desk.ruling(d: Desk) -> bool {
 
 fn Desk.rule_on(mut d: Desk, what: RuleDo) {
     match what {
-        .Show => { d.columns = !d.ruling(); d.panel = false; return }
+        .Show => { d.columns = !d.ruling(); d.panel = false; d.hiding = .None; return }
         .Key { column } => d.rules.toggle(d.app.rows.columns[column], true)
         .Skip { column } => d.rules.toggle(d.app.rows.columns[column], false)
         .Near { near } => d.rules.near = near

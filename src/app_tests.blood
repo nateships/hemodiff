@@ -41,6 +41,54 @@ test "a read-only text refuses a change" {
     assert !a.offers(0, .Left) && a.offers(0, .Right) && a.buttons(0) == 1
 }
 
+test "a copy that keeps the other side adds nothing from a side without lines" {
+    let a = small_app()
+    let cmds = ui.Cmds<Msg>.new()
+    // A click with Shift on the button that removes the added line.
+    let (x, y) = a.badge_at(Badge { chunk: 1, from: .Left })
+    on(mut a, .Down { g: a.geo, x: a.geo.pane_x(0) + a.geo.pane_w() + x, y, clicks: 1, mods: ui.Mods { shift: true } }, mut cmds)
+    assert a.panes[1].doc.text() == RIGHT
+    assert a.note == "This version has no lines to add."
+    // A text without a line break at its end also stays the same.
+    let c = App.new(Pane.new("l", "a\n"), Pane.new("r", "a\nX"), Compare {})
+    let (cx, cy) = c.badge_at(Badge { chunk: 0, from: .Left })
+    on(mut c, .Down { g: c.geo, x: c.geo.pane_x(0) + c.geo.pane_w() + cx, y: cy, clicks: 1, mods: ui.Mods { shift: true } }, mut cmds)
+    assert c.panes[1].doc.text() == "a\nX"
+}
+
+test "the caret stays in the text that the user can edit" {
+    // The left text is an old version that the user cannot edit. The first change removes a line.
+    let old = Pane.new("HEAD:a", "a\nb\nc\n")
+    old.read_only = true
+    let a = App.new(old, Pane.new("a", "a\nc\n"), Compare {})
+    assert a.active == 1 && a.current == .Some(0)
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, .Text { g: a.geo, text: "b\n" }, mut cmds)
+    assert a.panes[1].doc.text() == "a\nb\nc\n" && a.bands.is_empty()
+    // A step to a removed line also keeps the caret in the text that the user can edit.
+    let older = Pane.new("HEAD:a", "a\nb\nc\nd\n")
+    older.read_only = true
+    let s = App.new(older, Pane.new("a", "a\nB\nc\n"), Compare {})
+    on(mut s, .Key { g: s.geo, key: .Down, mods: ui.Mods { cmd: true, opt: true } }, mut cmds)
+    assert s.current == .Some(1) && s.active == 1
+}
+
+test "the button under the pointer goes away with its change" {
+    let a = small_app()
+    let cmds = ui.Cmds<Msg>.new()
+    // Three clicks select the added line of the right text.
+    on(mut a, .Down { g: a.geo, x: a.geo.pane_x(1) + 100.0, y: a.line_y(1, 4) + 5.0, clicks: 3, mods: ui.Mods {} }, mut cmds)
+    on(mut a, .Up, mut cmds)
+    assert a.panes[1].selected() == "five\n"
+    // The pointer stays on the button of that change, and Backspace removes the line.
+    let (x, y) = a.badge_at(Badge { chunk: 1, from: .Left })
+    on(mut a, .Hover { g: a.geo, x: a.geo.pane_x(0) + a.geo.pane_w() + x, y }, mut cmds)
+    assert a.hover == .Some(Badge { chunk: 1, from: .Left })
+    on(mut a, .Key { g: a.geo, key: .Backspace, mods: ui.Mods {} }, mut cmds)
+    assert a.links[0].chunks.len() == 1
+    assert a.hover is .None
+}
+
 test "a step stops at the last change and at the first change" {
     let a = small_app()
     a.step(1)

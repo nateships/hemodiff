@@ -79,7 +79,7 @@ fn Files.propose(mut f: Files, move roots: Vec<str>, from: Side) {
 fn same_items(a: Vec<Entry>, b: Vec<Entry>) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
-        if a[i].path != b[i].path || a[i].from != b[i].from || a[i].state != b[i].state || a[i].added != b[i].added || a[i].deleted != b[i].deleted || a[i].old != b[i].old { return false }
+        if a[i].path != b[i].path || a[i].from != b[i].from || a[i].state != b[i].state || a[i].added != b[i].added || a[i].deleted != b[i].deleted || a[i].old != b[i].old || a[i].sum != b[i].sum { return false }
     }
     true
 }
@@ -128,7 +128,8 @@ fn Files.toggle(mut f: Files, row: u64) {
     let to = row
     if picked.contains(path) && picked.len() > 1 {
         picked.retain({ p => p != path })
-        for i in 0..f.rows.len() { if f.rows[i].path == picked[picked.len() - 1] { to = i } }
+        // Two rows can have the same path, so the selection can be empty now.
+        if !picked.is_empty() { for i in 0..f.rows.len() { if f.rows[i].path == picked[picked.len() - 1] { to = i } } }
     } else if !picked.contains(path) { picked.push(move path) }
     f.select(to.to_i64())
     f.picked = move picked

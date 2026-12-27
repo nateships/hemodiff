@@ -7,7 +7,8 @@ priv const SLOT_TOP: f32 = 40.0
 priv const RECENT_ROW: f32 = 34.0
 priv const CARD_H: f32 = 48.0
 
-pub fn draw_start(s: Start, w: f32, mut v: ui.View<Msg>) {
+/// `typing` is true while a field of the settings has the keys.
+pub fn draw_start(s: Start, w: f32, typing: bool, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(s.theme.ground()) })
     let area = v.height() - HEADER_H - FOOTER_H
     let slot_h = std.num.min<f32>(std.num.max<f32>(area * 0.42, 150.0), 300.0)
@@ -28,6 +29,19 @@ pub fn draw_start(s: Start, w: f32, mut v: ui.View<Msg>) {
             let list_h = if card { left - CARD_H - 20.0 } else { left }
             v.stack("recents", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v => recents(s, w, list_h, mut v) }
             if card { git_card(s, w, mut v) }
+        }
+        // The keys go to the field. Without a field, the keys of the start screen work.
+        if typing {
+            let g = Geo { w, h: area }
+            v.on_input { move e =>
+                match e.kind {
+                    // The window has its own bindings for these keys.
+                    .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
+                    .Key { key, .. } => .Send(.Key { g, key, mods: e.mods })
+                    .Text { text } => .Send(.Text { g, text: text.clone() })
+                    _ => .Pass
+                }
+            }
         }
         start_foot(s, w, mut v)
     }

@@ -133,6 +133,8 @@ fn Settings.add(mut s: Settings, o: Compare) {
     if o.space != .Exact { s.space = o.space }
     s.blank = s.blank || o.ignore_blank
     s.ignore_case = s.ignore_case || o.ignore_case
+    // The user turned off the stored texts, so only the texts of the command line apply.
+    if !s.hide && !o.hide.is_empty() { s.presets = []; s.patterns = []; s.same = [] }
     for text in o.hide.presets { s.apply(.Ignore { kind: .Preset, text: text.clone(), on: true }) }
     for text in o.hide.patterns { s.apply(.Ignore { kind: .Pattern, text: text.clone(), on: true }) }
     for text in o.hide.same { s.apply(.Ignore { kind: .Same, text: text.clone(), on: true }) }
@@ -283,7 +285,8 @@ fn Desk.hide_on(mut d: Desk, msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         .Key { key, mods, .. } => {
             if key is .Escape { d.hiding = .None }
             else if key is .Enter { d.add_hide(f) }
-            else if d.listing { let _ = d.hide_fields[f].field_key(key, mods, mut d.files.asks) }
+            // The start screen does the requests of the app, also if a list is behind it.
+            else if d.listing && !d.starting { let _ = d.hide_fields[f].field_key(key, mods, mut d.files.asks) }
             else { let _ = d.hide_fields[f].field_key(key, mods, mut d.app.asks) }
         }
         .Text { text, .. } => d.hide_fields[f].field_text(text)

@@ -133,6 +133,8 @@ fn Desk.show_pages(mut d: Desk) needs { std.sys.Fs, PdfSys } {
         if n == 0 && bytes.len > 0 { if d.app.note == "" { d.app.note = "macOS cannot show the pages of ${d.raws[i].name}." }; return }
         counts[i] = n
     }
+    // Another program can empty the files. Two empty files have no page to show.
+    if counts[0] == 0 && counts[1] == 0 { d.app.note = "The two files are empty."; return }
     d.sheets.counts = counts
     d.sheets.pairs = try {
         let a = pages_as_lines(pdf_text("", d.raws[0].bytes.view_of())?)

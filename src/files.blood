@@ -28,6 +28,8 @@ pub struct Entry {
     pub old: str = ""
     pub new: str = ""
     pub base: str = ""
+    /// A hash of the content of the two sides. A copy of many files uses it to see a change on the disk.
+    pub sum: u64 = 0
 }
 
 /// One line of the list: a file, or a folder if `entry` is `.None`.
@@ -48,6 +50,8 @@ pub struct Files {
     /// The two folders, archives or databases. It is empty for a Git repository.
     pub trees: Vec<Tree> = []
     pub compare: Compare = Compare {}
+    /// The type from --as, or empty.
+    pub kind: str = ""
     pub rules: TableRules = TableRules {}
     /// The tolerance for the pixels of images.
     pub pixels: u8 = 0
@@ -408,12 +412,12 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Tick { d.set_asks.push(.Read) }
     if d.setup.open {
         match msg {
-            .Wheel { g, dy, .. } => d.setup.scroll(dy, g.h)
-            .Back => d.setup.open = false
-            .Close => d.app.asks.push(.Quit)
-            _ => if escapes(msg) { d.setup.open = false }
+            .Wheel { g, dy, .. } => { d.setup.scroll(dy, g.h); return }
+            .Back => { d.setup.open = false; return }
+            // The view under the page does the close. It warns about unsaved text first.
+            .Close => d.setup.open = false
+            _ => { if escapes(msg) { d.setup.open = false }; return }
         }
-        return
     }
     if d.panel && escapes(msg) { d.panel = false; return }
     if d.ruling() && escapes(msg) { d.columns = false; return }
