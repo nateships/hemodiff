@@ -262,6 +262,37 @@ h1 {
   font-weight: 700;
 }
 
+/* The types of files, with a drop before each one. The clip hides the first drop
+   of each line. */
+.types {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 1.25rem 0 0 -1.9rem;
+  padding: 0;
+  clip-path: inset(0 0 0 1.9rem);
+  list-style: none;
+  font-size: 1.3125rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.45;
+}
+
+.types li {
+  position: relative;
+  padding-left: 1.9rem;
+}
+
+.types li::before {
+  content: "";
+  position: absolute;
+  top: 0.55em;
+  left: 0.7rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50% 50% 50% 0;
+  background: var(--signal);
+}
+
 .intro .command {
   margin-top: 1.5rem;
 }
