@@ -1,8 +1,9 @@
 // Run the command the way a person, an agent or Git does. The tests check the
 // output and the exit status, and that the command always exits without help.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { clean, folder, git, hemodiff, mac, root, run, text } from "./run.mjs";
 
@@ -72,6 +73,25 @@ test("compares a tar archive with a folder", async (t) => {
   assert.deepEqual(await hemo("app-1.tgz", "app-1"), { code: 0, out: "", err: "" });
   assert.deepEqual(await hemo("--stat", "app-1.tgz", "app-2.tgz"), { code: 1, out: "+1 -1 app-2.tgz/app-2/word.txt\n", err: "" });
   assert.equal((await hemo("--as", "text", "app-1.tgz", "app-2.tgz")).out, "Binary files app-1.tgz and app-2.tgz differ\n");
+});
+
+test("compares two databases by table and row, and does not change them", async (t) => {
+  const { cwd, hemo } = setup(t);
+  const open = ["a.db", "b.db"].map((name) => new DatabaseSync(join(cwd, name)));
+  t.after(() => open.forEach((db) => db.close()));
+  open.forEach((db, i) => {
+    // The rows stay in the file a.db-wal or b.db-wal while the database is open.
+    db.exec("PRAGMA journal_mode = WAL; CREATE TABLE city (id INTEGER PRIMARY KEY, name TEXT); CREATE TABLE same (x)");
+    db.exec(`INSERT INTO city VALUES (1, 'Porto'), (2, '${i ? "Lisbon" : "Lisboa"}')`);
+  });
+  const files = () => readdirSync(cwd).filter((name) => name.includes(".db")).map((name) => [name, readFileSync(join(cwd, name), "base64")]);
+  const before = files();
+  assert.deepEqual(await hemo("a.db", "b.db"), {
+    code: 1,
+    out: "--- a.db/city.tsv\n+++ b.db/city.tsv\n@@ -1,3 +1,3 @@\n id\tname\n 1\tPorto\n-2\tLisboa\n+2\tLisbon\n",
+    err: "",
+  });
+  assert.deepEqual(files(), before);
 });
 
 test("prints the bytes of a binary file only on request", async (t) => {

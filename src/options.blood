@@ -2,7 +2,8 @@ namespace hemodiff
 
 pub const VERSION: str = "0.0.0" // x-release-please-version
 
-pub const HELP: str = "Compare two files, images, directories or archives, or merge three files.
+pub const HELP: str = "Compare two files, images, directories, archives or databases, or merge three
+files.
 
 Usage: hemodiff [options] LEFT RIGHT
        hemodiff [options] LEFT BASE RIGHT
@@ -12,7 +13,8 @@ Usage: hemodiff [options] LEFT RIGHT
 hemodiff prints the differences and exits. With three files, it merges the
 changes from BASE to LEFT and from BASE to RIGHT, and prints the result.
 For images, it prints their sizes and how many of their pixels changed.
-A zip or tar archive is the same as a directory, and never changes.
+A zip or tar archive is the same as a directory. An SQLite database is a
+directory with a file for each table. hemodiff never changes them.
 It opens the GUI only when you use --open, so a script or an agent never
 waits for a person.
 

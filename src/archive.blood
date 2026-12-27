@@ -1,9 +1,9 @@
-/// The files of an archive. They stay in memory, so an archive never writes to the disk.
+/// The files of an archive or a database. They stay in memory, so an archive never writes to the disk.
 namespace hemodiff
 
 /// The limits stop an archive that is small on the disk and very large when it is open.
-priv const PACKED_MAX: u64 = 536_870_912
-priv const UNPACKED_MAX: u64 = 1_073_741_824
+const PACKED_MAX: u64 = 536_870_912
+const UNPACKED_MAX: u64 = 1_073_741_824
 priv const FILE_MAX: u64 = 268_435_456
 priv const FILES_MAX: u64 = 200_000
 priv const CHUNK: u64 = 1_048_576
@@ -18,7 +18,9 @@ priv struct Item {
 
 pub struct Pack {
     zip: Option<zip.Archive> = .None
-    /// The content of a tar archive.
+    /// True for a database, which has a file for each table.
+    database: bool = false
+    /// The content of a tar archive or of a database.
     bytes: Vec<u8> = []
     items: std.Map<str, Item>
     links: std.Map<str, str>
@@ -38,14 +40,25 @@ fn pack_kind(d: [u8]) -> str {
     ""
 }
 
+fn empty_pack() -> Pack {
+    let p = Pack { items: std.Map.new<str, Item>(), links: std.Map.new<str, str>(), dirs: std.Map.new<str, u64>(), lists: [] }
+    p.folder("")
+    p
+}
+
+/// Add a file and its content.
+fn Pack.add(mut p: Pack, name: str, path: str, content: std.bytes.Bytes) fails { BadUsage } {
+    p.put(name, path, .File, p.bytes.len(), content.len())?
+    p.bytes.push_bytes(content.view_of())
+}
+
 /// Read the names in an archive. The result is `.None` if the file is not an archive.
 fn unpack(name: str, move bytes: Vec<u8>) -> Option<Pack> fails { BadUsage } {
     let kind = pack_kind(bytes.view_of())
     if kind == "" { return .None }
     if bytes.len() > PACKED_MAX { fail BadUsage { message: "${name} is an archive of more than 512 MB, which is too large to open" } }
     if kind == "bzip2" { fail BadUsage { message: "${name} uses bzip2, which hemodiff cannot open" } }
-    let p = Pack { items: std.Map.new<str, Item>(), links: std.Map.new<str, str>(), dirs: std.Map.new<str, u64>(), lists: [] }
-    p.folder("")
+    let p = empty_pack()
     if kind == "zip" { p.read_zip(name, bytes)? } else {
         if kind != "tar" { bytes = inflated(name, kind, bytes)? }
         // One compressed file is not an archive.

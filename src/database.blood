@@ -1,0 +1,144 @@
+/// SQLite databases as folders. Each table is a TSV file, and `schema.sql` has the statements that
+/// make the tables, so the list, the table view and the printed diff also work for a database.
+namespace hemodiff
+
+/// A longer value of type BLOB shows its first bytes, its size and its hash.
+priv const BLOB_MAX: u64 = 64
+priv const BLOB_START: u64 = 16
+
+fn is_database(d: [u8]) -> bool { d.starts_with(b"SQLite format 3\x00") }
+
+/// Read a database. `files` has the content of the database, of its `-wal` file and of its
+/// `-journal` file. The two last files have changes that are not in the database yet.
+fn open_database(name: str, files: Vec<Vec<u8>>) -> Pack fails { BadUsage } {
+    if files[0].len() > PACKED_MAX { fail BadUsage { message: "${name} is a database of more than 512 MB, which is too large to open" } }
+    // Byte 59 has the encoding of the texts: 1 is UTF-8.
+    if files[0].len() >= 100 && files[0][59] > 1 { fail BadUsage { message: "${name} uses UTF-16, which hemodiff cannot read in a database" } }
+    // The reader of the database only sees this memory, so it cannot change a file on the disk.
+    provide { std.sys.MemFs } {
+        try {
+            std.sys.Fs.write("/db", files[0])?
+            if files[1].len() > 0 { std.sys.Fs.write("/db-wal", files[1])? }
+            if files[2].len() > 0 { std.sys.Fs.write("/db-journal", files[2])? }
+            let db = bsqlite.Database.open("/db")?
+            defer bsqlite.Database.close(move db)
+            read_tables(name, mut db)?
+        } catch {
+            BadUsage { message } => fail BadUsage { message }
+            std.sys.IoError { kind, .. } => fail BadUsage { message: "${name}: ${kind.message()}" }
+            e => fail BadUsage { message: "hemodiff cannot read the database ${name}: ${bsqlite.error_text(e)}" }
+        }
+    }
+}
+
+priv fn read_tables(name: str, mut db: bsqlite.Database) -> Pack needs { std.sys.Fs } fails { bsqlite.Error, BadUsage } {
+    let p = empty_pack()
+    p.database = true
+    let schema = std.bytes.Bytes.new()
+    for setting in ["application_id", "user_version"] {
+        let r = db.query("PRAGMA ${setting}")?
+        if r.cell(0, 0) is .Some(.Int(n)) && n != 0 { schema.push_str("PRAGMA ${setting} = ${n};\n") }
+    }
+    // The indexes and the triggers of a table are after it. The order in the file can change.
+    let r = db.query("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY tbl_name, type <> 'table', type, name")?
+    let tables: Vec<(str, bool)> = []
+    for row in r.rows {
+        let sql = row.vals[2].as_str() ?? ""
+        schema.push_str("${sql};\n")
+        if (row.vals[0].as_str() ?? "") == "table" { tables.push((row.vals[1].as_str() ?? "", sql.starts_with("CREATE VIRTUAL TABLE"))) }
+    }
+    p.add(name, "schema.sql", schema)?
+    for (table, virtual) in tables {
+        let rows = std.bytes.Bytes.new()
+        try { read_rows(mut db, table, UNPACKED_MAX - p.bytes.len(), mut rows)? } catch {
+            bsqlite.Error.ResourceLimit => fail BadUsage { message: "${name} has more than 1 GB of rows, which is too large to open" }
+            // Other tables in the database have the content of a virtual table.
+            e => {
+                if virtual { continue }
+                fail BadUsage { message: "hemodiff cannot read the table ${table} in ${name}: ${bsqlite.error_text(e)}" }
+            }
+        }
+        p.add(name, "${file_name(table)}.tsv", rows)?
+    }
+    p.lists[0].sort_by { a, b => std.text.cmp(a.name, b.name) }
+    p
+}
+
+/// A table can have a name with a slash, but a file cannot.
+priv fn file_name(table: str) -> str { std.text.replace(std.text.replace(table, "%", "%25"), "/", "%2F") }
+
+/// Write the rows in the order of their keys, below the names of the columns.
+priv fn read_rows(mut db: bsqlite.Database, table: str, max: u64, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let st = db.prepare("SELECT * FROM \"${std.text.replace(table, "\"", "\"\"")}\"")?
+    let read = try {
+        let texts: Vec<bool> = []
+        for c in 0..st.column_count() {
+            if c > 0 { out.push_byte('\t') }
+            put_cell(mut out, std.text.from_utf8_lossy(st.column_name(c)?))
+            texts.push(holds_text(std.text.from_utf8_lossy(st.column_decltype(c)?)))
+        }
+        out.push_byte('\n')
+        while bsqlite.Statement.step(mut st, mut db)? is .Row {
+            for c in 0..st.column_count() {
+                if c > 0 { out.push_byte('\t') }
+                put_cell(mut out, value_text(st.column(c)?, texts[c.to_u64()]))
+            }
+            out.push_byte('\n')
+            if out.len() > max { fail bsqlite.Error.ResourceLimit }
+        }
+    }
+    end_read(move st, mut db)
+    if read is .Err(e) { fail e }
+}
+
+priv fn end_read(move st: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
+    match move bsqlite.Statement.finish(move st, mut db) {
+        .WrongOwner(back) => end_read(move back, mut db)
+        .Closed | .Failed(_) => {}
+    }
+}
+
+/// True if a column with this type changes each number to a text. These are the rules of SQLite.
+priv fn holds_text(kind: str) -> bool {
+    let k = std.text.ascii_upper_str(kind)
+    !k.contains("INT") && (k.contains("CHAR") || k.contains("CLOB") || k.contains("TEXT"))
+}
+
+/// One value. Two different values never look the same, so a text that looks like a different type has
+/// quotes, as in SQL.
+priv fn value_text(v: bsqlite.OwnedVal, in_text: bool) -> str {
+    match v {
+        .Null => "NULL"
+        .Int(n) => "${n}"
+        .Real(n) => "${n}"
+        .Blob(b) => blob_text(b.view_of())
+        .Text(b) => {
+            let .Some(t) = v.as_str() else { return "CAST(${blob_text(b.view_of())} AS TEXT)" }
+            let odd = t == "NULL" || t.starts_with("'") || t.starts_with("x'") || t.starts_with("CAST(x'") || (!in_text && (try std.num.parse_f64(t)) is .Ok(_))
+            if odd { "'${std.text.replace(t, "'", "''")}'" } else { t }
+        }
+    }
+}
+
+priv fn blob_text(b: [u8]) -> str {
+    if b.len <= BLOB_MAX { return "x'${hex_text(b)}'" }
+    let hash = std.crypto.sha256(b)
+    "x'${hex_text(b[0..BLOB_START])}'... (${grouped(b.len)} bytes, SHA-256 ${hex_text(hash[0..8])})"
+}
+
+priv fn hex_text(b: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for x in b {
+        out.push_byte(b"0123456789abcdef"[(x >> 4).to_u64()])
+        out.push_byte(b"0123456789abcdef"[(x & 15).to_u64()])
+    }
+    out.into_str_lossy()
+}
+
+/// Add one cell of a TSV file.
+priv fn put_cell(mut out: std.bytes.Bytes, text: str) {
+    if !text.contains("\t") && !text.contains("\n") && !text.contains("\r") && !text.contains("\"") { out.push_str(text); return }
+    out.push_byte('"')
+    out.push_str(std.text.replace(text, "\"", "\"\""))
+    out.push_byte('"')
+}

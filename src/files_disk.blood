@@ -1,7 +1,7 @@
 /// The work of the list that needs the disk.
 namespace hemodiff
 
-/// Compare two folders or archives and make the list.
+/// Compare two folders, archives or databases and make the list.
 fn load_files(o: Options, move trees: Vec<Tree>) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare }
     f.scan()?
@@ -29,7 +29,7 @@ fn Files.refresh(mut f: Files) needs { std.sys.Fs, std.sys.Process } {
 fn Files.scan(mut f: Files) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     if f.in_git() { f.entries = scan_git(f.git, f.compare)?; f.arrange(); return }
     if !f.trees[0].fresh()? || !f.trees[1].fresh()? {
-        let .Some(trees) = open_trees(Options { left: f.left.clone(), right: f.right.clone() })? else { fail BadUsage { message: "One of the archives is not an archive now." } }
+        let .Some(trees) = open_trees(Options { left: f.left.clone(), right: f.right.clone() })? else { fail BadUsage { message: "One of the files has a different type now." } }
         f.trees = move trees
     }
     let out: Vec<Entry> = []
@@ -114,6 +114,8 @@ priv fn Files.pane(f: Files, e: Entry, s: Side) -> Pane needs { std.sys.Fs } fai
     let name = f.trees[s.ix()].at(e.path)
     if !f.trees[s.ix()].packed() { return if e.has(s) { load_pane(name, name)? } else { Pane.new(name, "") } }
     let p = Pane.new(name, if e.has(s) { utf8_of(f.trees[s.ix()].read(e.path)?, name)? } else { "" })
+    // The type and the colors of a text come from its path.
+    p.path = name.clone()
     p.read_colors()
     p.read_only = true
     p
