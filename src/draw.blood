@@ -44,10 +44,11 @@ priv fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let cell_w = v.measure_text("MMMMMMMMMM", mono(FONT_PT)) / 10.0
-    let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, panes: a.panes.len() }
+    let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H - (if a.find.open { FIND_H } else { 0.0 }), CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, panes: a.panes.len() }
     let root = v.style(ui.Style { bg: .Some(ink()) })
     v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
         header(a, g, mut v)
+        if a.find.open { find_bar(a, g, mut v) }
         let clip = v.style(ui.Style { clip_children: true })
         v.row("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
             for p in 0..g.panes {
@@ -73,7 +74,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                 _ => .Pass
             }
         }
-        footer(a, mut v)
+        footer(a, g, mut v)
     }
     let close: u8 = 'w'
     let quit: u8 = 'q'
@@ -83,6 +84,71 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
 
 priv fn dragging(a: App) -> bool { !(a.drag is .None) }
 
+priv const FIELD_PAD: f32 = 10.0
+
+/// The two fields share the space that the buttons do not use.
+priv fn field_w(g: Geo) -> f32 { std.num.min<f32>(std.num.max<f32>((g.w - 440.0) / 2.0, 100.0), 280.0) }
+
+priv fn find_bar(a: App, g: Geo, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 4.0 } })
+    let count = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) })
+    v.row("find", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FIND_H }, align: .Center, gap: 6.0 }) { mut v =>
+        find_field(a, g, 0, mut v)
+        v.text_box("matches", a.match_count(), .Fixed { pt: 96.0 }, .Hug, count)
+        step_button("before", "Previous match", .Previous, .Find { what: .Previous }, mut v)
+        step_button("after", "Next match", .Next, .Find { what: .Next }, mut v)
+        v.stack("space", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill }) { _ => }
+        find_field(a, g, 1, mut v)
+        word_button("one", "Replace", 74.0, .Find { what: .Replace }, mut v)
+        word_button("all", "Replace all", 92.0, .Find { what: .ReplaceAll }, mut v)
+        v.stack("rest", ui.Box { w: .Fill, h: .Fill }) { _ => }
+        step_button("close", "Close the search", .Remove, .Find { what: .Close }, mut v)
+    }
+}
+
+priv fn word_button(key: str, label: str, width: f32, move msg: Msg, mut v: ui.View<Msg>) {
+    let button = v.style(ui.Style {
+        bg: .Some(ink()), hover_bg: .Some(signal().with_alpha(0.3)), radius: 13.0, color: .Some(ivory())
+        font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+    })
+    v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: 26.0 }, button, move msg)
+}
+
+/// A field with one line of text. The text moves to the left when the caret is after the end.
+priv fn find_field(a: App, g: Geo, field: u64, mut v: ui.View<Msg>) {
+    let clip = v.style(ui.Style { clip_children: true })
+    let has_keys = a.find.typing && a.find.field == field
+    let height: f32 = 26.0
+    let width = field_w(g)
+    v.stack("field${field}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fixed { pt: height } }) { mut v =>
+        let line = a.find.fields[field].line_text(0)
+        let y = (height - CELL_H) / 2.0
+        let caret = a.find.fields[field].caret_column().to_f32() * g.cell_w
+        let shift = std.num.max<f32>(caret - (width - FIELD_PAD * 2.0 - 2.0), 0.0)
+        let ring = if has_keys { signal() } else { ivory().with_alpha(0.16) }
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), radius: height / 2.0, fill: ink(), border_w: 1.0, border_color: ring })
+        v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v =>
+            if line.len == 0 {
+                v.paint_text(a.find.fields[field].name, ui.PaintText { at: ui.Rect.new(FIELD_PAD + 4.0, y, width, CELL_H), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: ash() })
+            }
+            if has_keys {
+                let r = a.find.fields[field].range()
+                let x0 = column_of(line, r.start).to_f32() * g.cell_w
+                let x1 = column_of(line, r.end).to_f32() * g.cell_w
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + x0 - shift, y + 1.0, x1 - x0, CELL_H - 2.0), fill: ivory().with_alpha(0.22) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + caret - shift, y + 2.0, 2.0, CELL_H - 4.0), fill: ivory(), radius: 1.0 })
+            }
+            text_line(line, FIELD_PAD - shift, y, g.cell_w, width, mut v)
+        }
+        v.on_input { move e =>
+            match e.kind {
+                .Down { button, clicks } if button is .Left => .Send(.Field { field, column: (e.x - FIELD_PAD + shift) / g.cell_w, clicks })
+                _ => .Pass
+            }
+        }
+    }
+}
+
 priv fn header(a: App, g: Geo, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()) })
     v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
@@ -91,14 +157,14 @@ priv fn header(a: App, g: Geo, mut v: ui.View<Msg>) {
 }
 
 /// The label has no size, so only the icon shows. A screen reader reads the label.
-priv fn step_button(key: str, label: str, icon: Icon, n: i64, mut v: ui.View<Msg>) {
+priv fn step_button(key: str, label: str, icon: Icon, move msg: Msg, mut v: ui.View<Msg>) {
     let side: f32 = 24.0
     let button = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), hover_bg: .Some(signal().with_alpha(0.3)), radius: side / 2.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
-        v.button_box("action", label, .Fill, .Fill, button, .Step { n })
+        v.button_box("action", label, .Fill, .Fill, button, move msg)
         v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 14.0, ivory()) })
     }
 }
@@ -193,16 +259,22 @@ priv fn backs(a: App, g: Geo, link: u64, s: Side, mut v: ui.View<Msg>) {
 priv fn text_of(a: App, g: Geo, p: u64, first: u64, last: u64, mut v: ui.View<Msg>) {
     let width = g.pane_w() - a.number_w()
     if p > 0 {
-        for w in a.links[p - 1].words.right { span(a, g, p, w, first, last, word_ink(a, p - 1, .Right), 3.0, false, mut v) }
+        for w in a.links[p - 1].words.right { span(a, g, p, w, first, last, word_ink(a, p - 1, .Right), ui.Color.clear(), 3.0, false, mut v) }
     }
     if p < a.links.len() {
-        for w in a.links[p].words.left { span(a, g, p, w, first, last, word_ink(a, p, .Left), 3.0, false, mut v) }
+        for w in a.links[p].words.left { span(a, g, p, w, first, last, word_ink(a, p, .Left), ui.Color.clear(), 3.0, false, mut v) }
     }
     if a.active == p {
-        span(a, g, p, a.panes[p].range(), first, last, ivory().with_alpha(0.22), 0.0, true, mut v)
+        for m in a.find.spans {
+            if m.end <= a.panes[p].line_start(first) { continue }
+            if m.start >= a.panes[p].line_start(last) { break }
+            span(a, g, p, m, first, last, ivory().with_alpha(0.1), ivory().with_alpha(0.7), 3.0, false, mut v)
+        }
+        span(a, g, p, a.panes[p].range(), first, last, ivory().with_alpha(0.22), ui.Color.clear(), 0.0, true, mut v)
         let line = a.panes[p].line_of(a.panes[p].sel.caret)
         let x = a.panes[p].caret_column().to_f32() * g.cell_w - a.scroll_x
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, 2.0, CELL_H - 2.0), fill: ivory(), radius: 1.0 })
+        // A field of the search bar has the caret while the keys go there.
+        if !a.find.typing { v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, 2.0, CELL_H - 2.0), fill: ivory(), radius: 1.0 }) }
     }
     for line in first..last {
         text_line(a.panes[p].line_text(line), 0.0 - a.scroll_x, a.line_y(p, line), g.cell_w, width, mut v)
@@ -217,7 +289,7 @@ priv fn word_ink(a: App, link: u64, s: Side) -> ui.Color {
 }
 
 /// Paint a byte range behind the text, one bar for each line.
-priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, first: u64, last: u64, fill: ui.Color, radius: f32, breaks: bool, mut v: ui.View<Msg>) {
+priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, first: u64, last: u64, fill: ui.Color, border: ui.Color, radius: f32, breaks: bool, mut v: ui.View<Msg>) {
     if r.len() == 0 { return }
     let from = a.panes[p].line_of(r.start)
     let to = a.panes[p].line_of(r.end)
@@ -230,7 +302,7 @@ priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, first: u64, last: u64, 
         if breaks && line < to { x1 += 1 }
         if x1 <= x0 { continue }
         let x = x0.to_f32() * g.cell_w - a.scroll_x
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, (x1 - x0).to_f32() * g.cell_w, CELL_H - 2.0), fill, radius })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, (x1 - x0).to_f32() * g.cell_w, CELL_H - 2.0), fill, radius, border_w: 1.0, border_color: border })
     }
 }
 
@@ -353,6 +425,15 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
                 }
             }
         }
+        let shown_at: f32 = -2.0
+        for m in a.find.spans {
+            let line = a.panes[a.active].line_of(m.start).to_f64()
+            let y = (row_at(a.bands, a.active, line) / rows).to_f32() * g.h
+            // Matches that are near make one mark.
+            if y - shown_at < 2.0 { continue }
+            shown_at = y
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, y, 8.0, 1.5), fill: ivory() })
+        }
         let shown = std.num.min<f64>(g.h.to_f64() / CELL_H.to_f64() / rows, 1.0).to_f32() * g.h
         if shown < g.h {
             let y = (a.row / rows).to_f32() * (g.h - shown)
@@ -361,7 +442,7 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn footer(a: App, mut v: ui.View<Msg>) {
+priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
     let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
@@ -370,10 +451,11 @@ priv fn footer(a: App, mut v: ui.View<Msg>) {
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
         v.text_box("note", text, .Fill, .Hug, note)
         v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
-            step_button("previous", "Previous change", .Previous, -1, mut v)
+            step_button("previous", "Previous change", .Previous, .Step { n: -1 }, mut v)
             v.text_box("count", counter(a), .Fixed { pt: 120.0 }, .Hug, count)
-            step_button("next", "Next change", .Next, 1, mut v)
+            step_button("next", "Next change", .Next, .Step { n: 1 }, mut v)
         }
-        v.text_box("keys", if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" } else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save" }, .Fill, .Hug, keys)
+        // A narrow window has no space for the keys.
+        v.text_box("keys", if g.w < 1000.0 { "" } else if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" } else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }, .Fill, .Hug, keys)
     }
 }

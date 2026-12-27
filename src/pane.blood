@@ -177,6 +177,25 @@ fn Pane.place(mut p: Pane, at: u64, extend: bool) {
 
 /// Replace the bytes `start..end`. `join` adds the edit to the previous undo step.
 fn Pane.replace(mut p: Pane, start: u64, end: u64, text: str, join: bool) -> bool {
+    let done = p.splice(start, end, text, join)
+    if done { p.index() }
+    done
+}
+
+/// Replace each range, as one undo step. The ranges are in order and do not overlap.
+fn Pane.replace_all(mut p: Pane, ranges: Vec<ui.doc.ByteSpan>, text: str) -> bool {
+    let done = false
+    // From the last to the first, because an edit moves only the ranges after it.
+    for i in 0..ranges.len() {
+        let r = ranges[ranges.len() - 1 - i]
+        if p.splice(r.start, r.end, text, done) { done = true }
+    }
+    p.index()
+    done
+}
+
+/// One edit, without the index of the lines.
+priv fn Pane.splice(mut p: Pane, start: u64, end: u64, text: str, join: bool) -> bool {
     if p.read_only { return false }
     let sel = ui.doc.Selection { anchor: start, caret: end }
     let .Some(d) = p.doc.apply(p.doc.rev(), .Replace { selection: sel, text: text.clone() }) else { return false }
@@ -186,7 +205,6 @@ fn Pane.replace(mut p: Pane, start: u64, end: u64, text: str, join: bool) -> boo
     p.undo_marks.push(p.marks.clone())
     p.redo_marks.clear()
     for i in 0..p.marks.len() { p.marks[i] = moved(p.marks[i], start, end, text.len) }
-    p.index()
     p.place(d.at + d.inserted_len, false)
     true
 }
