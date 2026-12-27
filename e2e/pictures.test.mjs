@@ -22,9 +22,11 @@ const screens = {
   settings: ["--settings", "old/transfusion.py", "new/transfusion.py"],
   folders: ["old", "new"],
   merge: ["-o", "bank.toml", "merge/ours/bank.toml", "merge/base/bank.toml", "merge/theirs/bank.toml"],
-  images: ["images/before.png", "images/after.png"],
+  // The pointer is on a cell that is not in the right image.
+  images: ["--pointer", "305", "427", "images/before.png", "images/after.png"],
   wipe: ["--view", "wipe", "images/before.png", "images/after.png"],
   changes: ["--view", "changes", "images/before.png", "images/after.png"],
+  blink: ["--view", "blink", "images/before.png", "images/after.png"],
   meaning: ["--by-meaning", "data/ward.json", "data/ward.yml"],
   table: ["data/donors-old.csv", "data/donors-new.csv"],
   // The panel for the columns is next to a table with rules.

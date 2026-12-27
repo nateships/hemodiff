@@ -167,7 +167,7 @@ priv fn page_picture(place: u64, name: str, page: Option<u64>, count: u64) -> Pi
 
 priv fn Desk.pair_pics(d: Desk, at: u64) -> Pics needs { PdfSys } {
     let pair = d.sheets.pairs[at]
-    Pics.new(page_picture(0, d.raws[0].name, pair.left, d.sheets.counts[0]), page_picture(1, d.raws[1].name, pair.right, d.sheets.counts[1]))
+    Pics.new(page_picture(0, d.raws[0].name, pair.left, d.sheets.counts[0]), page_picture(1, d.raws[1].name, pair.right, d.sheets.counts[1]), d.pics.tolerance)
 }
 
 /// Show one pair of pages.

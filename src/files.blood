@@ -49,6 +49,8 @@ pub struct Files {
     pub trees: Vec<Tree> = []
     pub compare: diff.Options = diff.Options {}
     pub rules: TableRules = TableRules {}
+    /// The tolerance for the pixels of images.
+    pub pixels: u8 = 0
     pub git: Git = Git {}
     /// The files in the order of their paths, so the files of a folder are together.
     pub entries: Vec<Entry> = []

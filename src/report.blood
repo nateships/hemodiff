@@ -148,7 +148,9 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
         }
     } else if o.kind == "pdf" { std.sys.Stdio.eprintln("hemodiff: ${left} and ${right} are not two PDF files") }
     if binary(a) || binary(b) {
-        let line: Option<str> = if o.brief { .None } else { image_line(a, b, left, right) }
+        let line: Option<str> = if o.brief && o.pixels == 0 { .None } else { image_line(a, b, left, right, o.pixels) }
+        if line == .Some("") { return SAME }
+        if o.brief { line = .None }
         std.sys.Stdio.write_out(match line { .Some(text) => "${text}\n", .None => "Binary files ${left} and ${right} differ\n" })?
         return DIFFERENT
     }

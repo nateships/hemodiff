@@ -53,7 +53,7 @@ fn Desk.show_raws(mut d: Desk, move raws: Vec<Raw>, kind: str) -> bool needs { s
     d.sheets = Sheets {}
     if kind == "" {
         try {
-            if pics_of(raws[0], raws[1])? is .Some(p) { d.take_pics(move p); return true }
+            if pics_of(raws[0], raws[1], d.pics.tolerance)? is .Some(p) { d.take_pics(move p); return true }
         } catch {
             BadUsage { message } => note = "${message}. The window shows the bytes."
         }

@@ -146,7 +146,9 @@ fn turned(move img: image.Image, turn: u64) -> image.Image {
 
 // The comparison.
 
-fn compare_images(a: image.Image, b: image.Image) -> Found {
+/// Find the pixels that changed. A pixel is the same if each part of its color differs by `tolerance`
+/// or less, so the noise of a compression does not count.
+fn compare_images(a: image.Image, b: image.Image, tolerance: u8) -> Found {
     let aw = a.w.to_u64()
     let ah = a.h.to_u64()
     let bw = b.w.to_u64()
@@ -157,8 +159,8 @@ fn compare_images(a: image.Image, b: image.Image) -> Found {
         for x in 0..f.w {
             let in_a = x < aw && y < ah
             let in_b = x < bw && y < bh
-            let mark: u8 = if in_a && in_b { distance(a.pixels, (y * aw + x) * 4, b.pixels, (y * bw + x) * 4) } else if in_a || in_b { 255 } else { 0 }
-            if mark == 0 { continue }
+            let mark: u8 = if in_a && in_b { distance(a.pixels.view_of(), (y * aw + x) * 4, b.pixels.view_of(), (y * bw + x) * 4) } else if in_a || in_b { 255 } else { 0 }
+            if mark <= tolerance && !(in_a != in_b) { continue }
             f.marks[y * f.w + x] = mark
             f.changed += 1
         }
@@ -169,7 +171,7 @@ fn compare_images(a: image.Image, b: image.Image) -> Found {
 
 /// The largest change of a color or of the transparency. The color of a pixel that nobody can see
 /// has no importance.
-priv fn distance(a: Vec<u8>, i: u64, b: Vec<u8>, j: u64) -> u8 {
+fn distance(a: [u8], i: u64, b: [u8], j: u64) -> u8 {
     if a[i + 3] == 0 && b[j + 3] == 0 { return 0 }
     let most: u8 = 0
     for c in 0u64..4 {
@@ -246,12 +248,13 @@ fn Found.share(f: Found) -> str {
 }
 
 /// The line that the text output prints for two images that differ, or nothing if hemodiff cannot
-/// read them.
-fn image_line(old: [u8], new: [u8], left: str, right: str) -> Option<str> {
+/// read them. The line is empty if only the tolerance makes the images the same.
+fn image_line(old: [u8], new: [u8], left: str, right: str, tolerance: u8) -> Option<str> {
     if format_of(old) == "" || format_of(new) == "" { return .None }
     let a = try { picture_of(old, left, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return .None }
     let b = try { picture_of(new, right, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return .None }
-    let f = compare_images(a.img, b.img)
+    let f = compare_images(a.img, b.img, tolerance)
+    if f.changed == 0 && tolerance > 0 { return .Some("") }
     if f.changed == 0 { return .Some("Images ${left} and ${right} have the same pixels, but the files differ") }
     let size = if a.size() == b.size() { a.size() } else { "${a.size()} and ${b.size()}" }
     .Some("Images ${left} and ${right} differ: ${size}, ${f.share()} changed")

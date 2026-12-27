@@ -149,7 +149,7 @@ priv fn details_of(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
     fact(a, p, "endings", { p => p.endings() }, mut v)
 }
 
-priv fn detail_button(t: Theme, key: str, label: str, move msg: Msg, mut v: ui.View<Msg>) {
+fn detail_button(t: Theme, key: str, label: str, move msg: Msg, mut v: ui.View<Msg>) {
     let font = ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center)
     let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 9.0, color: .Some(t.ash()), font })
     let w = v.measure_text(label, font) + 18.0

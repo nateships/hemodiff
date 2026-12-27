@@ -44,6 +44,9 @@ Comparison
                                column. COLUMN is a name, or a number from 1
       --number-tolerance N     numbers in a table are the same if their difference is
                                N or less, or N% or less
+      --pixel-tolerance N      in images, pixels are the same if each part of their
+                               color (0 to 255) differs by N or less. This hides the
+                               noise of a compression
 
 Merge
   -o, --output FILE      write the result to FILE
@@ -89,6 +92,8 @@ pub struct Options {
     /// The type of the files, if the user gives it: "text" or a data format.
     pub kind: str = ""
     pub rules: TableRules = TableRules {}
+    /// The largest difference of a color in images that does not count.
+    pub pixels: u8 = 0
     pub open: bool = false
     pub wait: bool = false
     /// `left` and `right` are revisions. An empty `right` is the working tree.
@@ -105,6 +110,8 @@ pub struct Options {
     pub settings: bool = false
     /// The hidden --columns option opens the window with the panel for the rules of a table.
     pub columns: bool = false
+    /// The hidden --pointer option puts the pointer at a place in the area of a screenshot.
+    pub pointer: Option<(f32, f32)> = .None
     /// The hidden --view option selects how the window shows images.
     pub view: PicView = .Side
     pub viewed: bool = false
@@ -145,6 +152,12 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--key" => { o.rules.keys.push(value(args, mut i, arg)?); compares = true }
             "--skip-column" => { o.rules.skips.push(value(args, mut i, arg)?); compares = true }
             "--number-tolerance" => { o.rules.near = .Some(near_of(value(args, mut i, arg)?)?); compares = true }
+            "--pixel-tolerance" => {
+                let n = count(arg, value(args, mut i, arg)?)?
+                if n > 255 { fail BadUsage { message: "--pixel-tolerance needs a number from 0 to 255, not '${n}'" } }
+                o.pixels = n.to_u8()
+                compares = true
+            }
             "--open" => o.open = true
             "--wait" => o.wait = true
             "--git" => o.git = true
@@ -156,6 +169,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--label" => o.labels.push(value(args, mut i, arg)?)
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
             "--settings" => o.settings = true
+            "--pointer" => o.pointer = .Some((count(arg, value(args, mut i, arg)?)?.to_f32(), count(arg, value(args, mut i, arg)?)?.to_f32()))
             "--columns" => o.columns = true
             "--setup-page" => o.page = true
             "--git-setup" => {
@@ -164,7 +178,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
                 if args.len() > 2 { fail BadUsage { message: "use --git-setup without other options" } }
                 return o
             }
-            "--view" => { o.viewed = true; o.view = match value(args, mut i, arg)? { "wipe" => .Wipe, "changes" => .Changes, _ => .Side } }
+            "--view" => { o.viewed = true; o.view = match value(args, mut i, arg)? { "wipe" => .Wipe, "changes" => .Changes, "blink" => .Blink, _ => .Side } }
             "--" => {
                 while i < args.len() { paths.push(args[i].clone()); i += 1 }
             }

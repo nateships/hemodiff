@@ -49,6 +49,8 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         a.night = ShellSys.dark()
         a.panel = o.settings
         a.pics.view = o.view
+        a.pics.tolerate(o.pixels)
+        a.files.pixels = o.pixels
         a.settle(set, options)
         a.by_meaning = o.by_meaning
         a.rules = o.rules.clone()
@@ -58,7 +60,7 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         // The hidden option --view selects the pictures of a PDF file too.
         if o.viewed && a.app.has_pages() { a.sheets.wanted = true }
         if o.screenshot.len > 0 && a.sheets.wanted { a.show_pages() }
-        if o.screenshot.len > 0 { return if screenshot(mut a, o.screenshot) { SAME } else { TROUBLE } }
+        if o.screenshot.len > 0 { return if screenshot(mut a, o.screenshot, o.pointer) { SAME } else { TROUBLE } }
         if o.wait { return provide { ui.desktop.Host.Live } { show(move a) } }
         let own: Vec<str> = ["--wait"]
         for arg in args { own.push(arg.clone()) }

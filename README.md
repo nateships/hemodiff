@@ -33,6 +33,7 @@ hemodiff v1.tar.gz v2.zip         # compare the files in two archives
 hemodiff old.db new.db            # compare the tables in two SQLite databases
 hemodiff old.pdf new.pdf          # compare the text of two PDF files
 hemodiff old.png new.png          # print how much two images differ
+hemodiff --pixel-tolerance 8 old.png new.png # ignore small changes of color
 hemodiff --as hex old.bin new.bin # print the bytes that changed
 hemodiff --by-meaning a.json b.yml # print the values that changed
 hemodiff --key id old.csv new.csv # find the partner of each row by its id
@@ -395,16 +396,26 @@ list, and ignored files are not.
 
 Two images open in the same window, from the CLI, the start screen, a list
 of files or Git. hemodiff reads PNG, JPEG, GIF, WebP, BMP and QOI. There are
-three views:
+four views:
 
 - **Side by side** puts a blue frame on the left and a red frame on the right of
   each place that changed.
 - **Wipe** puts the right image over the left one. Drag the line between them.
 - **Changes** shows each changed pixel in color on a gray image.
+- **Blink** shows one image and then the other at the same place, so a small
+  movement is easy to see.
+
+Point at a pixel to see its exact color in both images, below them.
+
+A strong compression changes most colors a little. Click **Tolerance** to count
+only the pixels with a larger change. In the CLI, `--pixel-tolerance 8` does the
+same: red, green, blue and alpha go from 0 to 255, and a pixel counts if one of
+them changes by more than 8.
 
 | Key | Action |
 | --- | --- |
-| 1 / 2 / 3 | Side by side, wipe or changes |
+| 1 / 2 / 3 / 4 | Side by side, wipe, changes or blink |
+| Space | Stop the blink view, and change to the other image |
 | ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous change |
 | ⌘+ / ⌘− | Zoom in or out. Pinch, or ⌘ and scroll, also zoom |
 | ⌘0 | Show one image pixel on one screen pixel |

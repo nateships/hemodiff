@@ -28,9 +28,8 @@ fn Desk.rule_on(mut d: Desk, what: RuleDo) {
         .Skip { column } => d.rules.toggle(d.app.rows.columns[column], false)
         .Near { near } => d.rules.near = near
     }
-    // The list has the files that differ, and the rules change that.
+    // The list uses the rules when it shows again.
     d.files.rules = d.rules.clone()
-    if d.files.left != "" { d.files.asks.push(.Refresh) }
     let texts: Option<App> = std.mem.replace(mut d.texts, .None)
     let .Some(a) = move texts else { return }
     try { d.remake(a)? } catch { BadUsage { message } => d.app.note = "${message}." }

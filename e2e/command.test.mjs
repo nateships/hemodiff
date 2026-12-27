@@ -232,6 +232,38 @@ async function conflict(cwd, env, base, mine, theirs) {
   assert.equal(r.code, 1, r.err);
 }
 
+test("--pixel-tolerance ignores small color changes in images", async (t) => {
+  const { cwd, hemo } = setup(t);
+  mkdirSync(join(cwd, "a"));
+  mkdirSync(join(cwd, "b"));
+  writeFileSync(join(cwd, "a/x.bmp"), gray(100));
+  writeFileSync(join(cwd, "b/x.bmp"), gray(103));
+  const same = { code: 0, out: "", err: "" };
+  const line = "Images a/x.bmp and b/x.bmp differ: 4x4, all pixels changed\n";
+  assert.deepEqual(await hemo("a/x.bmp", "b/x.bmp"), { code: 1, out: line, err: "" });
+  assert.deepEqual(await hemo("--pixel-tolerance", "2", "a/x.bmp", "b/x.bmp"), { code: 1, out: line, err: "" });
+  assert.deepEqual(await hemo("--pixel-tolerance", "3", "a/x.bmp", "b/x.bmp"), same);
+  assert.deepEqual(await hemo("--pixel-tolerance", "3", "--brief", "a/x.bmp", "b/x.bmp"), same);
+  assert.deepEqual(await hemo("--pixel-tolerance", "3", "a", "b"), same);
+  assert.equal((await hemo("a", "b")).code, 1);
+  assert.equal((await hemo("--pixel-tolerance", "256", "a", "b")).code, 2);
+});
+
+/** A BMP image of 4 by 4 pixels that all have the same gray. */
+function gray(level) {
+  const data = Buffer.alloc(54 + 48, level);
+  data.fill(0, 0, 54);
+  data.write("BM");
+  data.writeUInt32LE(data.length, 2);
+  data.writeUInt32LE(54, 10);
+  data.writeUInt32LE(40, 14);
+  data.writeInt32LE(4, 18);
+  data.writeInt32LE(4, 22);
+  data.writeUInt16LE(1, 26);
+  data.writeUInt16LE(24, 28);
+  return data;
+}
+
 test("describes images in one line and never prints them", async (t) => {
   const { cwd, hemo } = setup(t);
   const demo = join(root, "docs/demo/images");

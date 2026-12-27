@@ -114,6 +114,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
             // A new size can move the text to different rows.
             sh.on_change({ _ => .Leave })
             sh.every("poll", std.time.millis(1000), .Tick)
+            if d.blinking() { sh.every("blink", std.time.millis(700), .Pic { what: .Flip { timer: true } }) }
             if shell >= 0 { sh.fd(shell, .Leave) }
         },
         { _, d, mut v => draw_desk(d, mut v) },
@@ -396,12 +397,14 @@ fn open_window(args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError
 }
 
 /// Draw one frame to a file, without a window on the screen.
-fn screenshot(mut a: Desk, path: str) -> bool needs { ui.WindowHost } {
+/// `at` is the place of the pointer in the area, if it is there.
+fn screenshot(mut a: Desk, path: str, at: Option<(f32, f32)>) -> bool needs { ui.WindowHost } {
     let w = ui.Window.open(width_of(a.app), HEIGHT, "hemodiff", if a.theme().light { .Light } else { .Dark }, .Headless { scale: .Retina2x })
     if !w.is_open() { return false }
     if a.set.font != "" { let _ = w.font(ui.FACE_USER, a.set.font, 0) }
     let _ = a.fit(width_of(a.app), HEIGHT, w.measure_text(TEN, a.theme().size, a.theme().face, "") / 10.0)
     if !a.listing && !a.app.merges() { a.app.go(0) }
+    if at is .Some((x, y)) { a.pics.mouse_x = x; a.pics.mouse_y = y; a.pics.over = true }
     let _ = a.paint(w.host_handle())
     let scene = ui.Scene.open<Msg>(256, width_of(a.app), HEIGHT)
     scene.prefer(.Instant)
