@@ -62,6 +62,15 @@ test("undo takes the copy back", options, async (t) => {
   assert.equal(read("old.txt"), text("three"));
 });
 
+test("swaps the sides and keeps unsaved text", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+down x alt+cmd+s alt+cmd+right cmd+s cmd+w");
+  const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  // The x is in the old text. After the swap that text is on the right, and gets the new text.
+  assert.equal(read("old.txt"), text("THREE"));
+  assert.equal(read("new.txt"), text("THREE"));
+});
+
 test("goes to a line and types there", options, async (t) => {
   const { cwd, env, read } = setup(t, "cmd+l 2 enter x cmd+s cmd+w");
   const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });

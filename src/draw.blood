@@ -312,6 +312,7 @@ priv fn text_of(a: App, g: Geo, p: u64, rows: Vec<RowPart>, mut v: ui.View<Msg>)
         let x = 0.0 - a.scroll_x - r.col.to_f32() * g.cell_w
         text_part(a.theme, a.panes[p].line_text(r.line), r, colors, a.panes[p].tab, x, a.row_y(p, r.row), g.cell_w, width, mut v)
     }
+    draw_invisibles(a, g, p, rows, width, mut v)
     if a.head && a.top(p) > 0.0 { names(a.theme, g, a.panes[p].line_text(0), a.scroll_x, width, mut v) }
 }
 

@@ -339,6 +339,9 @@ to go to that change.
 | ⌘L | Go to a line, or to a line and a column (`12:8`) |
 | ⌥⌘E | Change between the texts and their [values](#json-yaml-and-toml) or their [tables](#tables) |
 | ⌥⌘U | Hide or show the lines that did not change |
+| ⌥⌘S | Swap the two sides |
+| ⌥⌘P | Show or hide spaces, tabs and line endings |
+| ⌥⌘C / ⇧⌥⌘C | Copy the change, or all changes, as a patch |
 | ⌘S | Save the texts that have changes |
 | ⌘, | Show or hide the [settings](#settings) |
 | ⌘Z / ⇧⌘Z | Undo or redo |
@@ -360,6 +363,9 @@ lines stay on each side of a change, and each hidden part is one row with its
 number of lines. Click the row to open it. A search, Go to Line and the caret
 open the part that they go to, and the strips on the right still show the full
 files.
+
+A swap keeps unsaved text, the undo history and your place. A patch has the texts
+as you see them, also before you save, and `git apply` or `patch` can read it.
 
 In a comparison, if another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before
@@ -407,6 +413,7 @@ windows follow.
 | Collapse unchanged lines | Only in the bottom bar, or ⌥⌘U |
 | Wrap long lines | Also in the bottom bar, or ⌥⌘L |
 | Syntax colors | On or off |
+| Show spaces, tabs and line endings | Off, only in changes, or in all lines. ⌥⌘P shows them in all lines |
 | Ignore white space | Off, only the amount, or all. The button in the bottom bar and ⌥⌘I ignore all |
 | Ignore blank lines, ignore case | On or off |
 | Ignore text | Times, UUIDs, addresses, comments, your own patterns, and texts that are the same. "Ignore text" in the bottom bar is on or off |

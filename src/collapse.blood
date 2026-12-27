@@ -14,25 +14,29 @@ pub struct Fold { pub from: u64, pub to: u64 }
 /// A merge shows all its lines. The view of the bytes already leaves out the long equal parts.
 fn App.can_collapse(a: App) -> bool { !a.merges() && !a.hex }
 
-/// Turn the option on or off. The caret stays at its place in the area. If the caret is not in the
-/// area, the first visible line stays.
-fn App.set_collapse(mut a: App, on: bool) {
-    if a.collapse == on { return }
+/// The line of the active text that stays when the rows change, and its height in the area. This is
+/// the line of the caret, or the first visible line if the caret is not in the area.
+fn App.anchor(a: App) -> (u64, f32) {
     let p = a.active
     let line = a.panes[p].line_of(a.panes[p].sel.caret)
     let y = a.line_y(p, line)
-    if y < 0.0 || y > a.geo.h {
-        line = a.panes[p].spot(line_at(a.flow, p, a.row).to_u64()).0
-        y = a.line_y(p, line)
-    }
+    if y >= 0.0 && y <= a.geo.h { return (line, y) }
+    let first = a.panes[p].spot(line_at(a.flow, p, a.row).to_u64()).0
+    (first, a.line_y(p, first))
+}
+
+/// Turn the option on or off.
+fn App.set_collapse(mut a: App, on: bool) {
+    if a.collapse == on { return }
+    let (line, y) = a.anchor()
     a.collapse = on
     for i in 0..a.panes.len() { a.panes[i].opens.clear() }
     a.layout()
-    a.hold(p, line, y)
+    a.hold(a.active, line, y)
 }
 
 /// Scroll until a line is at the height `y` of the area.
-priv fn App.hold(mut a: App, p: u64, line: u64, y: f32) {
+fn App.hold(mut a: App, p: u64, line: u64, y: f32) {
     a.scroll_to_row(p, a.panes[p].row_of(line))
     for _ in 0..4 { a.scroll_by((a.line_y(p, line) - y).to_f64()) }
 }

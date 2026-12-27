@@ -34,10 +34,11 @@ const screens = {
   hex: ["../../e2e/bytes/old.bin", "../../e2e/bytes/new.bin"],
   start: ["--start"],
   collapse: ["old/transfusion.py", "new/transfusion.py"],
+  invisibles: ["old/transfusion.py", "new/transfusion.py"],
 };
 
 // More settings for a screen.
-const more = { collapse: "collapse = true\n" };
+const more = { collapse: "collapse = true\n", invisibles: "invisibles = all\n" };
 
 if (mac) {
   rmSync(drawn, { recursive: true, force: true });

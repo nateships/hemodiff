@@ -12,6 +12,8 @@ pub struct Theme {
     pub size: f32 = 13.0
     /// True if the code has colors.
     pub colors: bool = true
+    /// The lines that show their spaces, tabs and line endings.
+    pub invisibles: Invisibles = .Off
 }
 
 priv fn Theme.pick(t: Theme, dark: u32, light: u32) -> ui.Color { ui.Color.from_rgb(if t.light { light } else { dark }, 1.0) }
