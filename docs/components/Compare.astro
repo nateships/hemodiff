@@ -1,0 +1,45 @@
+---
+// The table of compare.ts. A phone shows hemodiff and one other tool.
+import { checked, rows, tools } from "./compare";
+---
+
+<section class="compare" id="compare">
+  <div class="wrap">
+    <h2>What each tool compares</h2>
+    <p class="method">From the documentation and the source code of each tool, {checked}. A dash means no, or that we did not find it there. Extensions add more to VS Code. The macOS builds of Meld are unofficial.</p>
+    <label>hemodiff and <select>{tools.slice(1).map(({ name }, i) => <option value={i + 2}>{name}</option>)}</select></label>
+    <table>
+      <thead>
+        <tr>
+          <td></td>
+          {tools.map(({ name, url }, i) => <th scope="col" class:list={{ us: i === 0, on: i === 1 }}><a href={url}>{name}</a></th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([feature, ...cells]) => (
+          <tr>
+            <th scope="row">{feature}</th>
+            {cells.map((cell, i) => (
+              <td class:list={{ us: i === 0, on: i === 1, no: cell === false }}>
+                {typeof cell === "string" ? cell : <><span class="status">{cell ? "Yes" : "No"}</span><i aria-hidden="true" /></>}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+  const section = document.querySelector("#compare")!;
+  const select = section.querySelector("select")!;
+  const show = () => {
+    for (const row of section.querySelectorAll("tr")) {
+      [...row.cells].forEach((cell, i) => cell.classList.toggle("on", i === Number(select.value)));
+    }
+  };
+  select.addEventListener("change", show);
+  // A browser can keep the selection after a reload.
+  show();
+</script>
