@@ -27,7 +27,6 @@ fn App.swap(mut a: App) {
     a.active = 1 - a.active
     a.menu = 1 - a.menu
     if a.jump is .Some(j) { a.jump = .Some(Jump { pane: 1 - j.pane, text: j.text.clone() }) }
-    a.hover = .None
     // The changes of bytes do not come from the texts of the panes.
     for i in 0..a.fixed.len() { let c = a.fixed[i]; a.fixed[i] = Chunk { a0: c.b0, a1: c.b1, b0: c.a0, b1: c.a1 } }
     a.marks = Words { left: a.marks.right.clone(), right: a.marks.left.clone() }

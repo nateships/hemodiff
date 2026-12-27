@@ -26,6 +26,8 @@ fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { s
     if trees is .Some(t) { return Desk.list(load_files(o, move t)?) }
     if load_raws(o)? is .Some(raws) {
         let d = Desk.one(blank())
+        // The text of two PDF files uses the options.
+        d.app.compare = o.compare.clone()
         if d.show_raws(move raws, o.kind) {
             if note != "" { d.app.note = move note }
             return d
@@ -39,17 +41,20 @@ fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { s
 fn load(o: Options) -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     let left = load_pane(o.left, o.label(0, o.left))?
     let right = load_pane(o.right, o.label(if o.base == "" { 1 } else { 2 }, o.right))?
-    if o.kind != "" {
-        left.language = if o.kind == "text" { "plain" } else { o.kind.clone() }
-        right.language = left.language.clone()
-        left.read_colors()
-        right.read_colors()
-    }
+    left.use_kind(o.kind)
+    right.use_kind(o.kind)
     // A save has no place to go to.
     left.read_only = left.read_only || o.stored[0] != ""
     right.read_only = right.read_only || o.stored[1] != ""
     if o.base == "" { return App.new(move left, move right, o.compare) }
     merge_app(move left, move right, read(o.base)?, o.output, if o.output == "" { "result" } else { o.output })?
+}
+
+/// Use the type from --as, and not the type that the path gives. An empty type changes nothing.
+fn Pane.use_kind(mut p: Pane, kind: str) {
+    if kind == "" { return }
+    p.language = if kind == "text" { "plain" } else { kind.clone() }
+    p.read_colors()
 }
 
 /// Merge two versions of `base`. A save writes the result to the file `output`.
@@ -162,7 +167,8 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                 .Edit { path, line } => {
                     if !ShellSys.edit(std.bytes.of_str(d.set.editor), std.bytes.of_str(path), line) { d.tell("Nothing can open ${path}. Select an editor in the settings."); r.invalidate(ui.app.MAIN) }
                 }
-                .Paste if d.starting => {
+                // A field of the settings gets the text, and not the slots.
+                .Paste if d.starting && d.hiding is .None => {
                     let text = match ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) { .Some(text) => text, .None => "" }
                     d.paste_text(text)
                     let _ = d.begin_all()
@@ -226,7 +232,7 @@ fn Desk.title(d: Desk) -> str {
 fn Desk.work(mut d: Desk, ask: Ask) needs { std.sys.Fs, std.sys.Process } {
     match ask {
         .Save => d.save()
-        .Meaning { leave } => { d.turn(); if leave { d.app.leave(.Quit) } }
+        .Meaning { leave, quit } => { d.turn(); if leave { d.app.leave(if quit { .Quit } else { .Back }) } }
         .Open { entry } => d.open(entry)
         .CopyFile { entry, from } => d.files.copy_file(entry, from)
         .CopyMany => d.files.copy_many()
@@ -273,7 +279,9 @@ priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs, std.sys.Process }
     d.listing = true
     try {
         let e = d.files.entries[entry].clone()
-        if !(e.state is .Conflict) && d.show_raws(d.files.raws(e)?, "") { d.app.child = true }
+        // The text of two PDF files uses the options of the list.
+        d.app.compare = d.files.compare.clone()
+        if !(e.state is .Conflict) && d.show_raws(d.files.raws(e)?, d.files.kind) { d.app.child = true }
         else { d.app = d.files.open(entry)?; d.texts = .None; d.pics.on = false; d.sheets = Sheets {} }
         d.dress()
         d.listing = false
@@ -388,7 +396,7 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
         // The menu items for the size of the text change the zoom of an image.
         .Set { what } if d.viewing() && (what is .Size { .. } || what is .NormalSize) => { d.zoom(what); return }
         .Set { what } => { d.set_asks.push(what.clone()); return }
-        .Panel => { d.panel = !d.panel; return }
+        .Panel => { d.panel = !d.panel; d.hiding = .None; return }
         .Swap => { d.swap(); return }
         .Patch { all } => { d.copy_patch(all); return }
         .Edit => { d.edit(); return }

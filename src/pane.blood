@@ -353,7 +353,7 @@ fn Pane.replace_all(mut p: Pane, ranges: Vec<ui.doc.ByteSpan>, text: str) -> boo
         let r = ranges[ranges.len() - 1 - i]
         if p.splice(r.start, r.end, text, done) { done = true }
     }
-    p.index()
+    if done { p.index() }
     done
 }
 
@@ -367,8 +367,10 @@ priv fn Pane.splice(mut p: Pane, start: u64, end: u64, text: str, join: bool) ->
     p.redo_tags.clear()
     p.undo_marks.push(p.marks.clone())
     p.redo_marks.clear()
-    for i in 0..p.marks.len() { p.marks[i] = moved(p.marks[i], start, end, text.len) }
-    p.move_opens(start, end, text.len)
+    // The document can replace more bytes than the range, so that each visible character stays
+    // whole. The marks and the opens move by the bytes that the document replaced.
+    for i in 0..p.marks.len() { p.marks[i] = moved(p.marks[i], d.at, d.at + d.deleted_len, d.inserted_len) }
+    p.move_opens(d.at, d.at + d.deleted_len, d.inserted_len)
     p.place(d.at + d.inserted_len, false)
     true
 }

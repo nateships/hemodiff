@@ -37,3 +37,24 @@ test "Escape and Command W close the page and keep the start screen" {
         assert !d.setup.open && d.starting && d.app.asks.is_empty()
     }
 }
+
+test "a close on the page warns about unsaved text first, and closes a list at once" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = Desk.one(App.new(Pane.new("/a/x.txt", "1\n"), Pane.new("/b/x.txt", "2\n"), Compare {}))
+        let cmds = ui.Cmds<Msg>.new()
+        desk_on(mut d, .Text { g: d.geo(), text: "z" }, mut cmds)
+        d.setup.open = true
+        desk_on(mut d, .Close, mut cmds)
+        assert !d.setup.open && d.take_asks().is_empty() && d.app.note.starts_with("You have unsaved text.")
+        desk_on(mut d, .Close, mut cmds)
+        let asks = d.take_asks()
+        assert asks.len() == 1 && asks[0] is .Quit
+        put("/a/x.txt", "1\n")?
+        put("/b/x.txt", "2\n")?
+        let l = load_desk(Options { left: "/a", right: "/b" })?
+        l.setup.open = true
+        desk_on(mut l, .Close, mut cmds)
+        let quits = l.take_asks()
+        assert quits.len() == 1 && quits[0] is .Quit
+    }
+}

@@ -183,3 +183,64 @@ test "a table is the same in the list if only things without a meaning for the u
         assert d.files.entries[0].state is .Changed
     }
 }
+
+test "the type from --as is the type of each file that opens from the list" {
+    provide { std.sys.MemFs, FakeTrash } {
+        put("/a/x.txt", "1\n")?
+        put("/b/x.txt", "2\n")?
+        let d = load_desk(Options { left: "/a", right: "/b", kind: "hex" })?
+        d.work(.Open { entry: 0 })
+        assert !d.listing && d.app.hex
+        // Two PDF files also show their bytes, and not their text.
+        std.sys.Fs.make_dir_all("/c")?
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/c/y.pdf", paper(["BT /F1 10 Tf 10 700 Td (old) Tj ET"]))?
+        std.sys.Fs.write("/d/y.pdf", paper(["BT /F1 10 Tf 10 700 Td (new) Tj ET"]))?
+        let p = load_desk(Options { left: "/c", right: "/d", kind: "hex" })?
+        p.work(.Open { entry: 0 })
+        assert !p.listing && p.app.hex && !p.app.has_pages()
+    }
+}
+
+/// `/usr/bin/trash` for a real disk. The old file moves to the folder `trash` in `root`.
+layer FolderTrash(move root: str): std.sys.Process needs { std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        std.sys.Fs.make_dir_all("${root}/trash")?
+        for path in cmd.args {
+            let _ = std.sys.Fs.copy_file_with(path, "${root}/trash/${leaf_of(path)}", std.sys.CopyOptions {})?
+            std.sys.Fs.remove(path)?
+        }
+        std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { "" }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } {}
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+test "a new file does not replace a different file whose name has other capital letters" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-case")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        provide { FolderTrash(root.clone()) } {
+            put("${root}/a/README.md", "left\n")?
+            put("${root}/b/readme.md", "right, other text\n")?
+            put("${root}/a/docs/README.md", "left\n")?
+            put("${root}/b/docs/readme.md", "right, other text\n")?
+            let d = load_desk(Options { left: "${root}/a", right: "${root}/b" })?
+            // On a disk that ignores capital letters, the two files have one name.
+            let at: u64 = 0
+            for i in 0..d.files.entries.len() { if d.files.entries[i].path == "README.md" { at = i } }
+            d.files.copy_file(at, .Left)
+            assert read("${root}/b/readme.md")? == "right, other text\n"
+            assert !std.sys.Fs.exists("${root}/trash")?
+            // A copy of the folder also removes docs/readme.md, so README.md can replace it.
+            for i in 0..d.files.rows.len() { if d.files.rows[i].path == "docs" { d.files.select(i.to_i64()) } }
+            chord(mut d, .Right)
+            hit(mut d, .Enter)
+            assert read("${root}/b/docs/README.md")? == "left\n" && read("${root}/trash/readme.md")? == "right, other text\n"
+        }
+    }
+}

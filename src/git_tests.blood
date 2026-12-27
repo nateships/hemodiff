@@ -14,6 +14,18 @@ test "the output of git diff gives the state, the names and the number of lines"
     assert e[5].note == "file mode"
 }
 
+test "the numbers of lines stay correct after a file with a conflict" {
+    let a = "1111111111"
+    let z = "0000000000"
+    // A file with a conflict (U) in the index has no entry, but it has counts.
+    let text = ":100644 100644 ${a} ${z} M\0a.txt\0:100644 000000 ${a} ${z} U\0m.txt\0:100644 100644 ${a} ${z} M\0z.txt\0:100644 100644 ${a} ${z} M\0zz.png\0"
+    let counts = "2\t0\ta.txt\0${"0\t0\tm.txt"}\0${"3\t1\tz.txt"}\0-\t-\tzz.png\0"
+    let e = read_changes("${text}${counts}")?
+    assert e.len() == 3 && e[0].added == 2
+    assert e[1].path == "z.txt" && e[1].added == 3 && e[1].deleted == 1
+    assert e[2].path == "zz.png" && e[2].note == "image"
+}
+
 test "a conflict needs the two versions, and the base can be missing" {
     let e = read_conflicts("100644 a 1\tx\0${"100644 b 2\tx"}\0${"100644 c 3\tx"}\0${"100644 d 2\ty"}\0${"100644 e 3\ty"}\0${"100644 f 1\tz"}\0${"100644 g 2\tz"}\0")
     assert e.len() == 3
@@ -111,6 +123,21 @@ test "a conflict opens as a merge, and a save without open conflicts resolves it
         assert read("${root}/a")? == "theirs\n"
         d.work(.Back)
         assert status(d.files) == "M:a "
+    }
+}
+
+test "a copy in Git sees a change in the work tree with the same numbers of lines" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-git")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "git init -q -b main; printf '1\\n2\\n' > a.txt; git add a.txt; git commit -qm one; printf '1\\n3\\n' > a.txt")?
+        let f = load_git(root, Options { left: "HEAD" })?
+        let before = f.entries.clone()
+        sh(root, "printf '1\\n4\\n' > a.txt")?
+        f.scan()?
+        assert f.entries[0].added == before[0].added && f.entries[0].deleted == before[0].deleted
+        assert !same_items(f.entries, before)
     }
 }
 

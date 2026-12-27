@@ -98,8 +98,9 @@ fn find_moves(trees: Vec<Tree>, left: Vec<str>, right: Vec<str>) -> Vec<Moved> n
     moves_of(sides[0], sides[1])
 }
 
-/// Show each moved file of the list as one file.
-fn Files.join_moves(mut f: Files) needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+/// Show each moved file of the list as one file. A file can go away after find_moves reads it, so a
+/// file that hemodiff cannot read again is not a moved file.
+fn Files.join_moves(mut f: Files) needs { std.sys.Fs } {
     let left: Vec<str> = []
     let right: Vec<str> = []
     for e in f.entries {
@@ -109,19 +110,19 @@ fn Files.join_moves(mut f: Files) needs { std.sys.Fs } fails { std.sys.IoError, 
     let moves = find_moves(f.trees, left, right)
     if moves.is_empty() { return }
     let gone = std.Map.new<str, bool>()
-    let come = std.Map.new<str, str>()
-    for m in moves { gone.insert(m.from.clone(), true); come.insert(m.to.clone(), m.from.clone()) }
+    let come = std.Map.new<str, Entry>()
+    for m in moves {
+        let pair = try { entry_of(m.to, .Changed, f.trees[0].read(m.from)?, f.trees[1].read(m.to)?, f.compare) } catch { std.sys.IoError { .. } | BadUsage { .. } => continue }
+        // The name is different, also if the content is the same.
+        pair.state = .Changed
+        pair.from = m.from.clone()
+        gone.insert(m.from.clone(), true)
+        come.insert(m.to.clone(), move pair)
+    }
     let out: Vec<Entry> = []
     for e in f.entries {
         if e.state is .LeftOnly && gone.contains(e.path) { continue }
-        if e.state is .RightOnly && come.lookup(e.path) is .Some(from) {
-            let pair = entry_of(e.path, .Changed, f.trees[0].read(from)?, f.trees[1].read(e.path)?, f.compare)
-            // The name is different, also if the content is the same.
-            pair.state = .Changed
-            pair.from = from.clone()
-            out.push(move pair)
-            continue
-        }
+        if e.state is .RightOnly && come.lookup(e.path) is .Some(pair) { out.push(pair.clone()); continue }
         out.push(e.clone())
     }
     f.entries = move out

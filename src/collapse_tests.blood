@@ -97,6 +97,26 @@ test "an edit keeps the folds, and a line in a fold is never the line of the car
     assert a.panes[0].folds.len() == 4 && fold_rows(a, 0) < 60
 }
 
+test "a replacement that changes nothing keeps the folds" {
+    let a = fold_app()
+    fold_tap(mut a, a.geo.pane_x(1) + 200.0, a.line_y(1, 5000) + 5.0)
+    assert a.active == 1
+    let cmds = ui.Cmds<Msg>.new()
+    // Each match is the same as the replacement.
+    fold_key(mut a, .Char { ch: 'f' }, ui.Mods { cmd: true })
+    on(mut a, .Text { g: a.geo, text: "new" }, mut cmds)
+    fold_key(mut a, .Tab, ui.Mods {})
+    on(mut a, .Text { g: a.geo, text: "new" }, mut cmds)
+    fold_key(mut a, .Enter, ui.Mods { cmd: true })
+    assert a.panes[0].folds.len() == 3 && a.panes[1].folds.len() == 3
+    // A read-only text refuses a different replacement.
+    a.panes[1].read_only = true
+    on(mut a, .Text { g: a.geo, text: "x" }, mut cmds)
+    fold_key(mut a, .Enter, ui.Mods { cmd: true })
+    assert a.note == "r is read-only."
+    assert a.panes[0].folds.len() == 3 && a.panes[1].folds.len() == 3
+}
+
 test "the caret passes over a fold" {
     let a = fold_app()
     a.active = 0

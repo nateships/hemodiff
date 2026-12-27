@@ -147,3 +147,57 @@ test "the words of a recent comparison name the files and their folders" {
     assert recent_words(["/x/a", "/x/b"]) == ("a ⇄ b", ["/x"])
     assert recent_words(["/x/a", "/y/a"]) == ("a", ["/x", "/y"])
 }
+
+priv fn route(mut d: Desk, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    desk_on(mut d, move msg, mut cmds)
+    cmds
+}
+
+/// Draw the window without a screen, click the field for patterns in the settings, and then send
+/// the inputs. Each input goes through the view as in the window: its handlers, its keys and its
+/// focus. The result is false if the window has no such field.
+priv fn type_in_field(mut d: Desk, inputs: Vec<ui.Input>) -> bool {
+    let font = ui.OutlineText {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<Msg>(8192, 1400.0, 1600.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(d, mut sh, font, draw_desk)
+    let .Some(r) = w.rect_of(ui.key("window").child("settings").child("rule0").child("field")) else { return false }
+    w.input_with(mut d, .Down { x: r.x + 20.0, y: r.y + 5.0 }, draw_desk, route)
+    w.input_with(mut d, .Up { x: r.x + 20.0, y: r.y + 5.0 }, draw_desk, route)
+    for e in inputs {
+        let _ = w.step_with(d, mut sh, font, draw_desk)
+        w.input_with(mut d, e, draw_desk, route)
+    }
+    true
+}
+
+priv fn command_v() -> ui.Input {
+    let v: u8 = 'v'
+    .Key { key: .Char { ch: v.to_u32() }, mods: ui.Mods { cmd: true } }
+}
+
+test "a field of the settings gets the keys on the start screen" {
+    provide { std.sys.MemFs, FakeTrash } {
+        // A recent comparison is selected, so Enter on the start screen opens it.
+        let d = Desk.one(blank())
+        d.starting = true
+        d.panel = true
+        d.start.recent = [["/a/x.txt", "/b/x.txt"]]
+        d.start.at = .Some(0)
+        assert type_in_field(mut d, [.Commit { text: "abc" }, command_v(), .Key { key: .Enter, mods: ui.Mods {} }])
+        let added = if d.set_asks.len() == 1 && d.set_asks[0] is .Ignore { text, .. } { text.clone() } else { "" }
+        assert added == "abc" && d.start.asks.is_empty()
+        let asks = d.take_asks()
+        assert asks.len() == 1 && asks[0] is .Paste
+        // The start screen can have a list behind it.
+        put("/a/x.txt", "1\n")?
+        put("/b/x.txt", "2\n")?
+        let l = load_desk(Options { left: "/a", right: "/b" })?
+        l.work(.Back)
+        l.panel = true
+        assert l.starting && type_in_field(mut l, [command_v()])
+        let more = l.take_asks()
+        assert more.len() == 1 && more[0] is .Paste
+    }
+}

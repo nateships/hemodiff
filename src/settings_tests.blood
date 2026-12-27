@@ -63,6 +63,16 @@ test "an option of the command line is only for its own window" {
     }
 }
 
+test "a text to ignore from the command line does not turn on the texts that the user turned off" {
+    let off = Settings { hide: false, presets: ["time"], patterns: ["x"], same: ["a=b"] }
+    off.add(Compare { hide: Hide { patterns: ["id"] } })
+    assert off.hide && off.presets.is_empty() && off.patterns == ["id"] && off.same.is_empty()
+    // If the texts are on, the text of the command line comes in addition.
+    let on = Settings { presets: ["time"] }
+    on.add(Compare { hide: Hide { patterns: ["id"] } })
+    assert on.presets == ["time"] && on.patterns == ["id"]
+}
+
 test "the text output does not use the settings" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test, FakeTrash } {
         let d = window()?

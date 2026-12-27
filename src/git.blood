@@ -84,6 +84,8 @@ fn scan_git(g: Git, compare: Compare) -> Vec<Entry> needs { std.sys.Fs, std.sys.
     // The index has no complete version of a file with a conflict.
     if g.staged { for i in 0..out.len() { out[i].state = .Odd; out[i].note = "a conflict" } }
     if !g.fixed() {
+        // Git gives no object for a file in the work tree, so a hash of its content shows a change.
+        for i in 0..changed.len() { if changed[i].has(.Right) { changed[i].sum = disk_sum(std.path.join(g.root, changed[i].path)) } }
         for path in split(git_text(g.root, ["ls-files", "--others", "--exclude-standard", "-z"])?, "\0") {
             // A path that ends with a slash is a different repository in this one.
             if path == "" || path.ends_with("/") { continue }
@@ -102,6 +104,11 @@ priv fn untracked(root: str, path: str, compare: Compare) -> Entry needs { std.s
         if std.sys.Fs.lstat(full)?.kind is .Symlink { return Entry { path: path.clone(), state: .Odd, note: "a new link" } }
         entry_of(path, .RightOnly, [], std.sys.Fs.read(full)?, compare)
     } catch { std.sys.IoError { kind, .. } => Entry { path: path.clone(), state: .Odd, note: kind.message() } }
+}
+
+/// The hash of a file in the work tree. It is 0 if hemodiff cannot read the file.
+priv fn disk_sum(path: str) -> u64 needs { std.sys.Fs } {
+    try { content_sum(b"", std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => 0 }
 }
 
 /// Read the output of `git diff --raw --numstat -z`: a record for each file, then the number of
@@ -136,8 +143,11 @@ fn read_changes(text: str) -> Vec<Entry> fails { BadUsage } {
         // A name can contain a tab. A renamed file has its two names after the counts.
         let path = head[line[0].len + line[1].len + 2..head.len].clone()
         if path == "" && i + 1 < words.len() { path = words[i + 1].clone(); i += 2 }
-        while next < out.len() && out[next].path != path { next += 1 }
-        if next >= out.len() { break }
+        let at = next
+        while at < out.len() && out[at].path != path { at += 1 }
+        // A file with a conflict (status U) has counts, but it has no entry.
+        if at >= out.len() { continue }
+        next = at
         if out[next].state is .Odd { continue }
         if line[0] == "-" { out[next].note = binary_note(path); continue }
         out[next].added = count("git diff", line[0])?

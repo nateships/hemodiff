@@ -128,6 +128,29 @@ test "the field adds a pattern, and keeps a pattern that is not correct" {
     assert !d.panel
 }
 
+test "the field gives back the keys when the menu or the button for the columns closes the panel" {
+    provide { std.sys.MemFs, FakeTrash } {
+        put("/t/a.csv", "id,name\n1,x\n")?
+        put("/t/b.csv", "id,name\n1,y\n")?
+        let d = load_desk(Options { left: "/t/a.csv", right: "/t/b.csv" })?
+        d.prefer()
+        let cmds = ui.Cmds<Msg>.new()
+        let g = d.geo()
+        desk_on(mut d, .Set { what: .Panel { open: true } }, mut cmds)
+        desk_on(mut d, .HideField { field: 0, column: 0.0, clicks: 1 }, mut cmds)
+        // The menu item Settings (Command comma).
+        d.native(.Panel)
+        assert !d.panel && d.hiding is .None
+        desk_on(mut d, .Set { what: .Panel { open: true } }, mut cmds)
+        desk_on(mut d, .HideField { field: 0, column: 0.0, clicks: 1 }, mut cmds)
+        desk_on(mut d, .Rule { what: .Show }, mut cmds)
+        assert !d.panel && d.ruling() && d.hiding is .None
+        desk_on(mut d, .Text { g, text: "name" }, mut cmds)
+        desk_on(mut d, .Key { g, key: .Enter, mods: ui.Mods {} }, mut cmds)
+        assert d.set_asks.is_empty() && d.hide_fields[0].doc.len() == 0
+    }
+}
+
 test "a known name does not count, on both sides" {
     let c = Compare {}
     c.hide.add_same("id=key")?

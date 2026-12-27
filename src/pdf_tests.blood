@@ -127,3 +127,21 @@ test "the window shows the text of two PDF files, and their bytes from the menu"
         assert d.app.hex
     }
 }
+
+test "the text of two PDF files uses the options of the comparison" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let same = Compare { ignore_case: true }
+        std.sys.Fs.write("/a.pdf", paper(["BT /F1 10 Tf 10 700 Td (one two) Tj ET"]))?
+        std.sys.Fs.write("/b.pdf", paper(["BT /F1 10 Tf 10 700 Td (ONE two) Tj ET"]))?
+        let d = load_desk(Options { left: "/a.pdf", right: "/b.pdf", compare: same.clone() })?
+        assert d.app.has_pages() && d.app.bands.is_empty()
+        // A PDF file that opens from the list uses the options of the list.
+        std.sys.Fs.make_dir_all("/l/a")?
+        std.sys.Fs.make_dir_all("/l/b")?
+        std.sys.Fs.write("/l/a/x.pdf", paper(["BT /F1 10 Tf 10 700 Td (one two) Tj ET"]))?
+        std.sys.Fs.write("/l/b/x.pdf", paper(["BT /F1 10 Tf 10 700 Td (ONE two) Tj ET"]))?
+        let l = load_desk(Options { left: "/l/a", right: "/l/b", compare: same.clone() })?
+        l.work(.Open { entry: 0 })
+        assert !l.listing && l.app.has_pages() && l.app.bands.is_empty()
+    }
+}

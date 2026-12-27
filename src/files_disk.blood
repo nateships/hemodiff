@@ -3,7 +3,7 @@ namespace hemodiff
 
 /// Compare two folders, archives or databases and make the list.
 fn load_files(o: Options, move trees: Vec<Tree>) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare.clone(), rules: o.rules.clone(), pixels: o.pixels, exclude: o.exclude.clone(), gitignore: o.gitignore }
+    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare.clone(), kind: o.kind.clone(), rules: o.rules.clone(), pixels: o.pixels, exclude: o.exclude.clone(), gitignore: o.gitignore }
     f.scan()?
     f.step_first()
     f
@@ -46,7 +46,7 @@ fn Files.scan(mut f: Files) needs { std.sys.Fs, std.sys.Process } fails { std.sy
     let sieve = Sieve.new(f.exclude, f.gitignore)
     scan_folder(f, mut sieve, "", true, true, mut out)?
     f.entries = move out
-    f.join_moves()?
+    f.join_moves()
     f.excluded = sieve.hidden
     f.sieve = move sieve
     f.arrange()
@@ -129,9 +129,12 @@ fn entry_of(path: str, state: FileState, old: Vec<u8>, new: Vec<u8>, compare: Co
     let b = new.view_of()
     let e = Entry { path: path.clone(), state }
     if state is .Changed && a.eq(b) { e.state = .Same; return e }
+    e.sum = content_sum(a, b)
     if text_pair(a, b, true) is .Some((from, to)) {
         if from.text == to.text { e.note = "${from.encoding.label()} and ${to.encoding.label()}"; return e }
-        return entry_of(path, state, std.bytes.of_str(from.text), std.bytes.of_str(to.text), compare)
+        let t = entry_of(path, state, std.bytes.of_str(from.text), std.bytes.of_str(to.text), compare)
+        t.sum = e.sum
+        return t
     }
     if binary(a) || binary(b) { e.note = binary_note(path); return e }
     let c = compare_texts(a, b, compare, (language_in(path, a), language_in(path, b)), 0)
@@ -142,12 +145,19 @@ fn entry_of(path: str, state: FileState, old: Vec<u8>, new: Vec<u8>, compare: Co
     e
 }
 
+/// A hash of the content of the two sides of a file.
+priv fn content_sum(a: [u8], b: [u8]) -> u64 { std.crypto.siphash24(std.crypto.siphash24(0, 0, a), 0, b) }
+
 /// Open a file of the list as a comparison. A side that has no file is an empty text, and a save
 /// makes the file.
 fn Files.open(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     if f.in_git() { let a = f.open_git(entry)?; a.child = true; return a }
     let e = f.entries[entry].clone()
-    let a = App.new(f.pane(e, .Left)?, f.pane(e, .Right)?, f.compare)
+    let left = f.pane(e, .Left)?
+    let right = f.pane(e, .Right)?
+    left.use_kind(f.kind)
+    right.use_kind(f.kind)
+    let a = App.new(move left, move right, f.compare)
     a.child = true
     a
 }
@@ -237,7 +247,13 @@ priv fn Files.put_all(f: Files, items: Vec<Entry>, from: Side) needs { std.sys.F
             let olds: Vec<str> = []
             // The copy of a moved file gets the name of the source, so the other name goes.
             if e.from != "" { olds.push(std.sys.Fs.resolve(std.path.join(there, e.at(from.other())))?) }
-            if std.sys.Fs.exists(target)? { olds.push(std.sys.Fs.resolve(target)?) }
+            if std.sys.Fs.exists(target)? {
+                // On a disk that ignores capital letters, a different file can have this name. That
+                // file goes to the Trash only if this copy also removes it.
+                let name = std.text.lower(e.at(from))
+                if !e.has(from.other()) && !items.any({ o => !o.has(from) && std.text.lower(o.at(from.other())) == name }) { fail std.sys.io(std.sys.IoKind.Exists, target) }
+                olds.push(std.sys.Fs.resolve(target)?)
+            }
             for old in olds { all.push(old.clone()) }
             if !e.has(from) { continue }
             std.sys.Fs.make_dir_all(parent_of(target))?

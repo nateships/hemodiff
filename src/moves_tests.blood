@@ -84,3 +84,32 @@ test "the text output shows moves only with --moves" {
         assert std.sys.Stdio.Capture.stdout_text()?.ends_with("Moved /c/one to /d/two\n")
     }
 }
+
+/// A disk where another program removes /b/new.txt after hemodiff reads it two times. The list reads
+/// it first, and then the search for moved files reads it.
+layer GoneFile: std.sys.Fs needs { std.sys.Fs } {
+    let reads: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn read(path: str) -> Vec<u8> fails { std.sys.IoError } {
+        let bytes = std.sys.Fs.read(path)?
+        if path == "/b/new.txt" && reads.fetch_add(1, .SeqCst) == 1 { std.sys.Fs.remove(path)? }
+        bytes
+    }
+    ..
+}
+
+test "a file that goes away during a read of the list is not a moved file" {
+    provide { std.sys.MemFs, GoneFile, FakeTrash } {
+        put("/a/old.txt", TEXT)?
+        put("/a/z.txt", "a\n")?
+        put("/b/z.txt", "b\n")?
+        let d = load_desk(Options { left: "/a", right: "/b" })?
+        put("/b/new.txt", TEXT)?
+        d.files.refresh()
+        assert !std.sys.Fs.exists("/b/new.txt")?
+        assert d.files.note == "" && moves_in(d.files) == ""
+        assert files_in(d) == "new.txt old.txt z.txt "
+        for r in d.files.rows {
+            if r.entry is .Some(i) { assert d.files.entries[i].path == r.path }
+        }
+    }
+}
