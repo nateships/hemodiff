@@ -10,11 +10,11 @@ description = "Get the packages and install the git hooks. Run once for each clo
 run = ["blood pkg fetch", "hk install --mise"]
 
 [tasks.build]
-description = "Build build/hemodiff and build/hemodiff.app"
+description = "Build build/hemodiff and build/hemodiff dev.app"
 run = ["mkdir -p build", "blood build -o build/hemodiff", "scripts/bundle.sh"]
 
 [tasks.install]
-description = "Build, then install ~/Applications/hemodiff.app and ~/.local/bin/hemodiff"
+description = "Build, then install ~/Applications/hemodiff dev.app and ~/.local/bin/hemodiff-dev"
 depends = ["build"]
 run = "scripts/install.sh"
 

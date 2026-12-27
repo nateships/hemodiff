@@ -726,14 +726,15 @@ the usual conflict markers there.
 
 [mise](https://mise.jdx.dev) installs the tools and runs the tasks.
 
-`mise run install` puts the app in `~/Applications` and the CLI in
-`~/.local/bin`.
+`mise run install` installs your build as **hemodiff dev**, with the CLI
+`hemodiff-dev` in `~/.local/bin`. It has its own settings and Finder entries, so
+you can keep the released hemodiff next to it.
 
 ```sh
 mise install
 mise run setup     # packages and git hooks
 mise run check     # lint and tests, the same as CI
-mise run install   # build, then install the app and the CLI
+mise run install   # build, then install hemodiff dev and hemodiff-dev
 mise run e2e       # use the built command, the app and Git, and check pictures
 ```
 
