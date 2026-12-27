@@ -52,12 +52,12 @@ test "Backspace joins lines and deletes a whole visible character" {
 }
 
 test "columns count tabs and wide characters" {
-    assert column_of("\tx", 1) == 4
-    assert column_of("ab\tx", 3) == 4
-    assert column_of("漢x", 3) == 2
-    assert byte_of("\tx", 4.0) == 1
-    assert byte_of("abc", 1.6) == 2
-    assert byte_of("abc", 99.0) == 3
+    assert column_of("\tx", 1, 4) == 4
+    assert column_of("ab\tx", 3, 4) == 4
+    assert column_of("漢x", 3, 4) == 2
+    assert byte_of("\tx", 4.0, 4) == 1
+    assert byte_of("abc", 1.6, 4) == 2
+    assert byte_of("abc", 99.0, 4) == 3
 }
 
 test "Enter keeps the line breaks of the file" {

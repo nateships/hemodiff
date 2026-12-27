@@ -36,10 +36,18 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
     }
 }
 
-fn run_window(o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, ui.WindowHost, ShellSys, ui.desktop.DesktopSys } {
+fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, ui.WindowHost, ShellSys, ui.desktop.DesktopSys } {
     try {
+        let set = read_settings()
+        let start = set.clone()
+        start.add(o.compare)
+        let options = o.compare
+        o.compare = start.compare()
         let a = if o.start { load_start(o) } else { load_desk(o)? }
-        if o.screenshot.len > 0 { return if screenshot(a, o.screenshot) { SAME } else { TROUBLE } }
+        a.night = ShellSys.dark()
+        a.panel = o.settings
+        a.settle(set, options)
+        if o.screenshot.len > 0 { return if screenshot(mut a, o.screenshot) { SAME } else { TROUBLE } }
         if o.wait { return provide { ui.desktop.Host.Live } { show(move a) } }
         let own: Vec<str> = ["--wait"]
         for arg in args { own.push(arg.clone()) }

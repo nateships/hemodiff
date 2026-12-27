@@ -1,0 +1,187 @@
+/// The settings of the window. The text output does not read them, so a script always gets the
+/// same result.
+namespace hemodiff
+
+pub const SIZE_MIN: u64 = 9
+pub const SIZE_MAX: u64 = 28
+pub const SIZE_NORMAL: u64 = 13
+
+@derive(Copy, Eq)
+pub enum Look { System, Dark, Light }
+
+@derive(Eq)
+pub struct Settings {
+    pub look: Look = .Dark
+    /// The name of a font family. An empty name is the fixed-width font of the system.
+    pub font: str = ""
+    pub size: u64 = SIZE_NORMAL
+    pub tab: u64 = 4
+    pub wrap: bool = false
+    pub colors: bool = true
+    pub space: diff.Space = .Exact
+    pub blank: bool = false
+    pub ignore_case: bool = false
+}
+
+/// One change of the settings.
+pub enum SetDo {
+    Look { look: Look }
+    /// Make the text larger (1) or smaller (-1).
+    Size { n: i64 }
+    NormalSize
+    Tab { n: u64 }
+    Wrap { on: bool }
+    Colors { on: bool }
+    Space { space: diff.Space }
+    Blank { on: bool }
+    Case { on: bool }
+    /// Use a font family. An empty name is the font of the system.
+    Font { name: str }
+    /// Show the menu of the fonts.
+    Fonts
+    /// Close the panel of the settings. `open` opens it if it is closed.
+    Panel { open: bool }
+    /// Use the settings file again, if a different window changed it.
+    Read
+}
+
+fn Settings.apply(mut s: Settings, what: SetDo) {
+    match what {
+        .Look { look } => s.look = look
+        .Size { n } => s.size = std.num.min(std.num.max<i64>(s.size.to_i64() + n, SIZE_MIN.to_i64()).to_u64(), SIZE_MAX)
+        .NormalSize => s.size = SIZE_NORMAL
+        .Tab { n } => s.tab = n
+        .Wrap { on } => s.wrap = on
+        .Colors { on } => s.colors = on
+        .Space { space } => s.space = space
+        .Blank { on } => s.blank = on
+        .Case { on } => s.ignore_case = on
+        .Font { name } => s.font = name.clone()
+        .Fonts | .Panel { .. } | .Read => {}
+    }
+}
+
+fn Settings.compare(s: Settings) -> diff.Options {
+    diff.Options { space: s.space, ignore_blank: s.blank, ignore_case: s.ignore_case }
+}
+
+/// True if the two settings make the same comparison.
+fn Settings.agrees(s: Settings, o: Settings) -> bool { s.space == o.space && s.blank == o.blank && s.ignore_case == o.ignore_case }
+
+/// Add the comparison options of the command line. They are only for one window.
+fn Settings.add(mut s: Settings, o: diff.Options) {
+    if o.space != .Exact { s.space = o.space }
+    s.blank = s.blank || o.ignore_blank
+    s.ignore_case = s.ignore_case || o.ignore_case
+}
+
+/// The text of the settings file: one name and its value on each line.
+fn Settings.text(s: Settings) -> str {
+    let look = match s.look { .System => "system", .Dark => "dark", .Light => "light" }
+    let space = match s.space { .All => "all", .Change => "change", _ => "exact" }
+    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\n"
+}
+
+/// Read the text of a settings file. A line that is not correct keeps the normal value.
+fn settings_of(text: str) -> Settings {
+    let s = Settings {}
+    for line in std.text.split(text, "\n") {
+        let eq = std.text.find_byte_in(line, 0, line.len, '=')
+        if eq >= line.len { continue }
+        let name = std.text.trim(line[0..eq])
+        let value = std.text.trim(line[eq + 1..line.len])
+        let on = value == "true"
+        let n = try { std.text.parse_u64(value)? } catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+        match name {
+            "look" => s.look = if value == "system" { .System } else if value == "light" { .Light } else { .Dark }
+            "font" => s.font = value.clone()
+            "size" => if n >= SIZE_MIN && n <= SIZE_MAX { s.size = n }
+            "tab" => if n >= 1 && n <= 16 { s.tab = n }
+            "wrap" => s.wrap = on
+            "colors" => s.colors = value != "false"
+            "ignore-space" => s.space = if value == "all" { .All } else if value == "change" { .Change } else { .Exact }
+            "ignore-blank-lines" => s.blank = on
+            "ignore-case" => s.ignore_case = on
+            _ => {}
+        }
+    }
+    s
+}
+
+/// The folder of the files that hemodiff keeps. It is empty if there is no home folder.
+fn own_folder() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/Library/Application Support/hemodiff"
+        .None => ""
+    }
+}
+
+fn read_settings() -> Settings needs { std.sys.Fs, std.sys.Env } {
+    let text = try { utf8_of(std.sys.Fs.read("${own_folder()}/settings")?, "")? } catch {
+        // There is no file before the first change.
+        std.sys.IoError { .. } | BadUsage { .. } => return Settings {}
+    }
+    settings_of(text)
+}
+
+fn Settings.write(s: Settings) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let folder = own_folder()
+    if folder == "" { return }
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.write("${folder}/settings", std.bytes.of_str(s.text()))?
+}
+
+// The settings of a window.
+
+fn Desk.theme(d: Desk) -> Theme {
+    let light = match d.set.look { .System => !d.night, .Dark => false, .Light => true }
+    Theme { light, face: if d.set.font == "" { ui.FACE_MONO } else { ui.FACE_USER }, size: d.set.size.to_f32(), colors: d.set.colors }
+}
+
+/// Use the settings of the user, and the comparison options of the command line.
+fn Desk.settle(mut d: Desk, set: Settings, o: diff.Options) {
+    d.stored = set.clone()
+    d.set = set.clone()
+    d.set.add(o)
+    d.dress()
+}
+
+/// Give the settings to each part of the window.
+fn Desk.dress(mut d: Desk) {
+    let t = d.theme()
+    d.app.dress(t, d.set.wrap, d.set.tab)
+    d.files.theme = t
+    d.start.theme = t
+}
+
+/// Change a setting in this window and in the file. Returns false if nothing changed.
+fn Desk.change(mut d: Desk, what: SetDo) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let before = d.set.clone()
+    // A different window can have a newer file, so read it first.
+    let file = read_settings()
+    if what is .Read {
+        if file == d.stored { return false }
+        d.set = file.clone()
+        // The options of the command line stay until the file gets new ones.
+        if file.agrees(d.stored) { d.set.space = before.space; d.set.blank = before.blank; d.set.ignore_case = before.ignore_case }
+    } else {
+        d.set.apply(what)
+        file.apply(what)
+        try { file.write()? } catch { std.sys.IoError { kind, .. } => d.tell("The settings: ${kind.message()}") }
+    }
+    d.stored = move file
+    d.dress()
+    if !d.set.agrees(before) { d.compare_again() }
+    true
+}
+
+/// Compare with the new options. A merge always compares the exact text.
+priv fn Desk.compare_again(mut d: Desk) needs { std.sys.Fs, std.sys.Process } {
+    if !d.app.merges() {
+        d.app.compare = d.set.compare()
+        d.app.rediff()
+        d.app.scroll_by(0.0)
+    }
+    d.files.compare = d.set.compare()
+    if d.listing && !d.starting { d.files.refresh() }
+}

@@ -1,0 +1,57 @@
+/// The colors and the font of the window. The surfaces and the text use the brand palette
+/// (brand/palette.css): ivory on ink, or ink on ivory. The comparison has its own colors: venous
+/// blue is the left text and arterial red is the right text. In a merge, plasma amber marks each
+/// conflict that is open.
+namespace hemodiff
+
+@derive(Copy, Eq)
+pub struct Theme {
+    pub light: bool = false
+    /// The font of the texts, and its size in points.
+    pub face: u8 = ui.FACE_MONO
+    pub size: f32 = 13.0
+    /// True if the code has colors.
+    pub colors: bool = true
+}
+
+priv fn Theme.pick(t: Theme, dark: u32, light: u32) -> ui.Color { ui.Color.from_rgb(if t.light { light } else { dark }, 1.0) }
+
+/// The color behind the texts.
+fn Theme.ground(t: Theme) -> ui.Color { t.pick(0x141318, 0xfffaf5) }
+fn Theme.text(t: Theme) -> ui.Color { t.pick(0xfff4e9, 0x141318) }
+/// The bars.
+fn Theme.raised(t: Theme) -> ui.Color { t.pick(0x1f1d22, 0xf8ebde) }
+/// Text with less importance.
+fn Theme.ash(t: Theme) -> ui.Color { t.pick(0x9d958f, 0x6e645e) }
+fn Theme.signal(t: Theme) -> ui.Color { t.pick(0xff3448, 0xe81739) }
+fn Theme.venous(t: Theme) -> ui.Color { t.pick(0x5468e0, 0x3a50e6) }
+fn Theme.arterial(t: Theme) -> ui.Color { t.pick(0xdc1f3a, 0xe0203c) }
+fn Theme.plasma(t: Theme) -> ui.Color { t.pick(0xe8a33d, 0xdb8a00) }
+/// Text and icons on a full blood color.
+fn Theme.on_blood(_: Theme) -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
+
+/// The strength of the color behind a change. The current change is stronger. A color on ivory looks
+/// weaker than the same color on ink.
+fn Theme.tint(t: Theme, here: bool) -> f32 { if t.light { if here { 0.3 } else { 0.17 } } else if here { 0.22 } else { 0.1 } }
+
+/// The strength of the color behind a changed word. Dark text needs a weaker color.
+fn Theme.word(t: Theme) -> f32 { if t.light { 0.36 } else { 0.5 } }
+
+fn Theme.mono(t: Theme, pt: f32) -> ui.Font { ui.Font.sized(pt, t.face) }
+
+/// The height of one line of text.
+fn Theme.cell_h(t: Theme) -> f32 { std.f32.round(t.size * 1.54) }
+
+/// The color of a part of the code. No color is near the colors of a change: it is pale on ink, and
+/// deep on ivory.
+fn Theme.tone(t: Theme, tone: syntax.Tone) -> ui.Color {
+    match tone {
+        .Keyword | .Info => t.pick(0xf4a6a6, 0x8f2342)
+        .StringLit | .Addition => t.pick(0xb9d0a0, 0x47641c)
+        .Number | .Constant => t.pick(0xe6c79a, 0x855200)
+        .Type => t.pick(0xa3d1cb, 0x17625b)
+        .Function => t.pick(0xcdbdec, 0x5c3f9e)
+        .Comment => t.pick(0xb5aca5, 0x6b615b)
+        _ => t.text()
+    }
+}

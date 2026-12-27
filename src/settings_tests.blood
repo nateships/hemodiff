@@ -1,0 +1,168 @@
+namespace hemodiff
+
+/// A window with a comparison of two files that are the same without their spaces.
+priv fn window() -> Desk needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Env.TestControl } fails { std.sys.IoError, BadUsage } {
+    std.sys.Env.TestControl.set("HOME", "/me")
+    std.sys.Fs.make_dir_all("/w")?
+    std.sys.Fs.write("/w/a", std.bytes.of_str("one\n  two\n"))?
+    std.sys.Fs.write("/w/b", std.bytes.of_str("one\ntwo\n"))?
+    let d = load_desk(Options { left: "/w/a", right: "/w/b" })?
+    d.settle(read_settings(), diff.Options {})
+    d
+}
+
+test "the settings file keeps each setting" {
+    let s = Settings { look: .System, font: "Menlo", size: 18, tab: 8, wrap: true, colors: false, space: .Change, blank: true, ignore_case: true }
+    assert settings_of(s.text()) == s
+    assert settings_of(Settings {}.text()) == Settings {}
+}
+
+test "a bad line in the settings file keeps the normal value" {
+    let s = settings_of("size = 900\ntab = x\nlook\nother = 1\nwrap = true\n")
+    assert s == Settings { wrap: true }
+}
+
+test "the size of the text has limits" {
+    let s = Settings { size: SIZE_MAX }
+    s.apply(.Size { n: 1 })
+    assert s.size == SIZE_MAX
+    s.size = SIZE_MIN
+    s.apply(.Size { n: -1 })
+    assert s.size == SIZE_MIN
+    s.apply(.NormalSize)
+    assert s.size == SIZE_NORMAL
+}
+
+test "a change of a setting is for all the windows, now and later" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test } {
+        let d = window()?
+        let other = window()?
+        assert d.app.bands.len() == 1 && !d.theme().light
+        assert d.change(.Space { space: .All })
+        assert d.change(.Look { look: .Light })
+        assert d.app.bands.is_empty() && d.theme().light && d.app.theme.light
+        assert other.change(.Read)
+        assert other.app.bands.is_empty() && other.app.theme.light
+        assert !other.change(.Read)
+        assert window()?.app.theme.light
+    }
+}
+
+test "an option of the command line is only for its own window" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test } {
+        let d = window()?
+        d.settle(read_settings(), diff.Options { space: .All })
+        assert d.change(.Wrap { on: true })
+        assert d.set.space is .All
+        assert read_settings() == Settings { wrap: true }
+        // A change in a different window does not remove the option.
+        let other = window()?
+        assert other.change(.Tab { n: 8 })
+        assert d.change(.Read)
+        assert d.set.space is .All && d.set.tab == 8
+    }
+}
+
+test "the text output does not use the settings" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test, FakeTrash } {
+        let d = window()?
+        assert d.change(.Space { space: .All })
+        assert run(["-q", "/w/a", "/w/b"]) is .Exit(1)
+        assert run(["-q", "-w", "/w/a", "/w/b"]) is .Exit(0)
+    }
+}
+
+test "Escape closes the panel before it does anything else" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test } {
+        let d = window()?
+        let cmds = ui.Cmds<Msg>.new()
+        d.app.child = true
+        desk_on(mut d, .Set { what: .Panel { open: true } }, mut cmds)
+        assert d.panel
+        desk_on(mut d, .Key { g: d.geo(), key: .Escape, mods: ui.Mods {} }, mut cmds)
+        assert !d.panel && d.app.asks.is_empty()
+        desk_on(mut d, .Key { g: d.geo(), key: .Escape, mods: ui.Mods {} }, mut cmds)
+        assert d.app.asks.len() == 1
+    }
+}
+
+test "the system look follows macOS" {
+    provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test } {
+        let d = window()?
+        assert d.change(.Look { look: .System })
+        d.native(.Look { dark: false })
+        assert d.app.theme.light
+        d.native(.Look { dark: true })
+        assert !d.app.theme.light
+    }
+}
+
+// Rows.
+
+test "a row ends after a space, or at its last column" {
+    assert breaks_of("short", 10, 4) == [0]
+    assert breaks_of("one two three", 8, 4) == [0, 8]
+    assert breaks_of("one two", 5, 4) == [0, 4]
+    assert breaks_of("abcdefghij", 4, 4) == [0, 4, 8]
+    assert breaks_of("anything", 0, 4) == [0]
+    // A tab counts from the start of its line.
+    assert breaks_of("\tabcd", 6, 4) == [0, 1]
+}
+
+/// A comparison with 10 columns in each row.
+priv fn narrow(left: str, right: str) -> App {
+    let a = App.new(Pane.new("l", left.clone()), Pane.new("r", right.clone()), diff.Options { space: .All })
+    a.dress(Theme {}, true, 4)
+    let g = Geo { w: 1.0, h: 100.0, cell_w: 8.0 }
+    a.fit(g)
+    let w = (a.number_w() + 11.0 * 8.0 + 1.0) * 2.0 + GUTTER + MAP
+    a.fit(Geo { w, h: 100.0, cell_w: 8.0 })
+    a
+}
+
+test "a long line takes more rows, and both texts stay together" {
+    let long = "aaaa bbbb cccc dddd\nend\n"
+    let a = narrow(long, long)
+    assert a.panes[0].wrap == 10
+    assert a.panes[0].row_of(1) == 2 && a.panes[0].spot(1) == (0, 1)
+    assert a.rows() == 4.0 && a.flow.is_empty()
+    let rows = a.panes[0].rows_in(0, 9)
+    assert rows.len() == 4 && rows[1].from == 10 && rows[1].col == 10 && rows[2].line == 1
+    // The same content with other spaces takes a different number of rows.
+    let b = narrow("aaaa bbbb cccc dddd\nend\n", "aaaabbbb\nend\n")
+    assert b.bands.len() == 1
+    let c = narrow("aaaa      bbbb\nend\n", "aaaabbbb\nend\n")
+    assert c.bands.is_empty() && c.flow.len() == 1
+    assert row_at(c.flow, 0, c.panes[0].row_of(1).to_f64()) == row_at(c.flow, 1, c.panes[1].row_of(1).to_f64())
+}
+
+test "the caret moves by rows" {
+    let a = narrow("aaaa bbbb cccc dddd\nend\n", "x\n")
+    a.panes[0].place(2, false)
+    a.panes[0].move_caret(.Down, false)
+    assert a.panes[0].sel.caret == 12 && a.panes[0].caret_spot() == (1, 2)
+    a.panes[0].move_caret(.Down, false)
+    assert a.panes[0].sel.caret == 22
+    a.panes[0].move_caret(.Up, false)
+    a.panes[0].move_caret(.Up, false)
+    assert a.panes[0].sel.caret == 2
+    // A click after the end of a row stays in that row.
+    assert a.panes[0].byte_at(0, 50.0) == 9
+}
+
+test "the first visible line stays when the wrapping changes" {
+    let text = ""
+    for _ in 0..200 { text = "${text}aaaa bbbb cccc dddd\n" }
+    let a = narrow(text, text)
+    a.scroll_to_row(0, 200)
+    a.dress(Theme {}, false, 4)
+    let (line, _) = a.panes[0].spot(line_at(a.flow, 0, a.row).to_u64())
+    assert line >= 98 && line <= 102
+}
+
+test "a tab has the width of the setting" {
+    let a = narrow("\tx\n", "\tx\n")
+    a.dress(Theme {}, false, 8)
+    a.panes[0].place(1, false)
+    assert a.panes[0].caret_column() == 8
+}

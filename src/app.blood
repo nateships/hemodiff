@@ -1,6 +1,7 @@
 /// The state of the window, and what each input does to it.
 namespace hemodiff
 
+/// The height of one line of text in the bars and the lists. The compared texts use `Geo.cell_h`.
 pub const CELL_H: f32 = 20.0
 pub const GUTTER: f32 = 72.0
 /// The merge window has two gutters, and each change has one button there.
@@ -11,8 +12,8 @@ pub const BUTTON_W: f32 = 23.0
 pub const BUTTON_H: f32 = 20.0
 
 /// The size of the text area and of one character. Each input brings the current values.
-@derive(Copy)
-pub struct Geo { pub w: f32 = 1200.0, pub h: f32 = 700.0, pub cell_w: f32 = 7.8, pub panes: u64 = 2 }
+@derive(Copy, Eq)
+pub struct Geo { pub w: f32 = 1200.0, pub h: f32 = 700.0, pub cell_w: f32 = 7.8, pub cell_h: f32 = 20.0, pub panes: u64 = 2 }
 
 fn Geo.gutter_w(g: Geo) -> f32 { if g.panes == 3 { MERGE_GUTTER } else { GUTTER } }
 
@@ -70,6 +71,7 @@ pub enum Msg {
     Close
     /// ⌘W or Escape.
     Back
+    Set { what: SetDo }
     /// An input of the start screen.
     Begin { what: StartDo }
 }
@@ -79,6 +81,13 @@ pub struct App {
     pub panes: Vec<Pane>
     pub links: Vec<Link> = []
     pub bands: Vec<Band> = []
+    /// The bands with the rows of each text in place of its lines. The scroll position uses these.
+    /// `flow_at` has the place of each band.
+    pub flow: Vec<Band> = []
+    pub flow_at: Vec<u64> = []
+    /// True if a long line continues on the next row.
+    pub wrap: bool = false
+    pub theme: Theme = Theme {}
     /// The conflicts of a merge. Their places are the marks of the result pane.
     pub conflicts: Vec<Conflict> = []
     pub compare: diff.Options = diff.Options {}
@@ -175,6 +184,7 @@ fn App.rediff(mut a: App) {
         }
     }
     a.links = move links
+    a.layout()
     a.follow_caret()
     a.search()
 }
@@ -182,47 +192,124 @@ fn App.rediff(mut a: App) {
 /// The byte range of the lines `from..to`.
 fn Pane.bytes_of(p: Pane, from: u64, to: u64) -> (u64, u64) { (p.line_start(from), p.line_start(to)) }
 
+// Rows.
+
+/// The number of columns of a row, or 0 if each line is one row.
+priv fn App.columns(a: App) -> u64 {
+    if a.wrap { std.num.max(((a.geo.pane_w() - a.number_w()) / a.geo.cell_w).to_u64(), 9) - 1 } else { 0 }
+}
+
+/// Split the lines into rows, and find the rows of each band.
+fn App.layout(mut a: App) {
+    let wrap = a.columns()
+    for p in 0..a.panes.len() {
+        if a.panes[p].wrap != wrap { a.panes[p].wrap = wrap; a.panes[p].fold() }
+    }
+    a.flow.clear()
+    a.flow_at.clear()
+    let at: [u64; 3] = [0, 0, 0]
+    for i in 0..a.bands.len() {
+        let b = a.bands[i]
+        a.join_rows(at, b.from[0] - at[0])
+        a.flow_at.push(a.flow.len())
+        add_band(mut a.flow, a.rows_at(b.from), a.rows_at(b.to))
+        at = b.to
+    }
+    a.join_rows(at, a.panes[0].lines() - at[0])
+    a.row = std.num.min<f64>(a.row, a.rows())
+}
+
+/// The rows of one line of each pane.
+priv fn App.rows_at(a: App, lines: [u64; 3]) -> [u64; 3] {
+    let out: [u64; 3] = [0, 0, 0]
+    for p in 0..a.panes.len() { out[p] = a.panes[p].row_of(lines[p]) }
+    out
+}
+
+/// Equal lines can have a different number of rows if the comparison ignores white space. Such a
+/// line gets a band of its own, so that the lines after it stay together.
+priv fn App.join_rows(mut a: App, lines: [u64; 3], n: u64) {
+    if a.panes[0].wrap == 0 { return }
+    let from = lines
+    for _ in 0..n {
+        let to: [u64; 3] = [from[0] + 1, from[1] + 1, from[2] + 1]
+        let r0 = a.rows_at(from)
+        let r1 = a.rows_at(to)
+        let same = true
+        for p in 1..a.panes.len() { if r1[p] - r0[p] != r1[0] - r0[0] { same = false } }
+        if !same { add_band(mut a.flow, r0, r1) }
+        from = to
+    }
+}
+
+/// Use new settings.
+fn App.dress(mut a: App, theme: Theme, wrap: bool, tab: u64) {
+    a.theme = theme
+    a.wrap = wrap
+    if a.panes[0].tab != tab {
+        for p in 0..a.panes.len() { a.panes[p].tab = tab; a.panes[p].fold() }
+        a.layout()
+    }
+    let g = a.geo
+    a.fit(g)
+}
+
+/// Use a new size of the area or of the characters. The first visible line stays.
+pub fn App.fit(mut a: App, g: Geo) {
+    a.geo = g
+    if a.columns() == a.panes[0].wrap { return }
+    let p = a.active
+    let (line, _) = a.panes[p].spot(line_at(a.flow, p, a.row).to_u64())
+    a.layout()
+    a.scroll_x = 0.0
+    if a.row > 0.0 { a.scroll_to_row(p, a.panes[p].row_of(line)) }
+}
+
 // Scroll position.
 
 pub fn App.rows(a: App) -> f64 {
-    std.num.max<f64>(rows_of(a.bands, a.panes[0].lines()), 1.0)
+    std.num.max<f64>(rows_of(a.flow, a.panes[0].row_of(a.panes[0].lines())), 1.0)
 }
 
-priv fn App.scrolls(a: App) -> bool { a.rows() * CELL_H.to_f64() > a.geo.h.to_f64() }
+priv fn App.scrolls(a: App) -> bool { a.rows() * a.geo.cell_h.to_f64() > a.geo.h.to_f64() }
 
 /// The distance from the top of a text to the top of the area. The point that the texts share
 /// moves down the area with the scroll position, so the texts start and end together.
 pub fn App.top(a: App, p: u64) -> f64 {
     if !a.scrolls() { return 0.0 }
-    line_at(a.bands, p, a.row) * CELL_H.to_f64() - a.geo.h.to_f64() * a.row / a.rows()
+    line_at(a.flow, p, a.row) * a.geo.cell_h.to_f64() - a.geo.h.to_f64() * a.row / a.rows()
 }
 
-pub fn App.line_y(a: App, p: u64, line: u64) -> f32 {
-    (line.to_f64() * CELL_H.to_f64() - a.top(p)).to_f32()
+pub fn App.line_y(a: App, p: u64, line: u64) -> f32 { a.row_y(p, a.panes[p].row_of(line)) }
+
+pub fn App.row_y(a: App, p: u64, row: u64) -> f32 {
+    (row.to_f64() * a.geo.cell_h.to_f64() - a.top(p)).to_f32()
 }
 
 fn App.scroll_by(mut a: App, points: f64) {
-    let rate = CELL_H.to_f64() - a.geo.h.to_f64() / a.rows()
+    let rate = a.geo.cell_h.to_f64() - a.geo.h.to_f64() / a.rows()
     if rate > 0.0 { a.row = std.num.min<f64>(std.num.max<f64>(a.row + points / rate, 0.0), a.rows()) }
     else { a.row = 0.0 }
 }
 
-fn App.scroll_to_line(mut a: App, p: u64, line: f64) {
-    a.row = std.num.min<f64>(row_at(a.bands, p, line), a.rows())
+fn App.scroll_to_row(mut a: App, p: u64, row: u64) {
+    a.row = std.num.min<f64>(row_at(a.flow, p, row.to_f64()), a.rows())
 }
 
 /// Scroll the shortest distance that shows the caret.
 fn App.show_caret(mut a: App) {
     let p = a.active
-    let line = a.panes[p].line_of(a.panes[p].sel.caret)
+    let (row, col) = a.panes[p].caret_spot()
+    let cell_h = a.geo.cell_h
     for _ in 0..4 {
-        let y = a.line_y(p, line)
-        let over = if y < 0.0 { y } else if y + CELL_H > a.geo.h { y + CELL_H - a.geo.h } else { break }
+        let y = a.row_y(p, row)
+        let over = if y < 0.0 { y } else if y + cell_h > a.geo.h { y + cell_h - a.geo.h } else { break }
         a.scroll_by(over.to_f64())
     }
-    let y = a.line_y(p, line)
-    if y < -1.0 || y + CELL_H > a.geo.h + 1.0 { a.scroll_to_line(p, line.to_f64()) }
-    let x = a.panes[p].caret_column().to_f32() * a.geo.cell_w
+    let y = a.row_y(p, row)
+    if y < -1.0 || y + cell_h > a.geo.h + 1.0 { a.scroll_to_row(p, row) }
+    if a.wrap { return }
+    let x = col.to_f32() * a.geo.cell_w
     let room = a.geo.pane_w() - a.number_w() - a.geo.cell_w * 3.0
     if x < a.scroll_x { a.scroll_x = x } else if x > a.scroll_x + room { a.scroll_x = x - room }
 }
@@ -258,7 +345,7 @@ fn App.go(mut a: App, ix: u64) {
     a.current = .Some(ix)
     let y = a.line_y(p, b.from[p])
     let end = a.line_y(p, b.to[p])
-    if y < 0.0 || end > a.geo.h * 0.85 { a.scroll_to_line(p, b.from[p].to_f64()) }
+    if y < 0.0 || end > a.geo.h * 0.85 { a.scroll_to_row(p, a.panes[p].row_of(b.from[p])) }
 }
 
 /// True if a band has an open conflict.
@@ -317,7 +404,7 @@ fn App.put(mut a: App, b: Badge, after: bool) {
         if d1 > 0 && a.panes[to].doc.text().byte(d1 - 1) != '\n' { text = "\n${text}" }
         d0 = d1
     }
-    let line = line_at(a.bands, source, a.row)
+    let row = line_at(a.flow, source, a.row)
     if !a.panes[to].replace(d0, d1, text, false) {
         a.note = "${a.panes[to].name} is read-only."
         return
@@ -325,7 +412,7 @@ fn App.put(mut a: App, b: Badge, after: bool) {
     a.panes[to].place(d0, false)
     a.active = to
     a.edited()
-    a.row = row_at(a.bands, source, line)
+    a.row = row_at(a.flow, source, row)
     a.hover = .None
 }
 
@@ -417,10 +504,10 @@ priv fn App.badge_under(a: App, x: f32, y: f32) -> Option<Badge> {
 
 /// The byte of the text under a point. A point outside the text gives the nearest byte.
 priv fn App.byte_under(a: App, p: u64, x: f32, y: f32) -> u64 {
-    let line = std.num.max<f64>((y.to_f64() + a.top(p)) / CELL_H.to_f64(), 0.0).to_u64()
-    if line >= a.panes[p].lines() { return a.panes[p].doc.len() }
+    let row = std.num.max<f64>((y.to_f64() + a.top(p)) / a.geo.cell_h.to_f64(), 0.0).to_u64()
+    if row >= a.panes[p].row_of(a.panes[p].lines()) { return a.panes[p].doc.len() }
     let col = (x - a.geo.pane_x(p) - a.number_w() + a.scroll_x) / a.geo.cell_w
-    a.panes[p].starts[line] + byte_of(a.panes[p].line_text(line), std.num.max<f32>(col, 0.0).to_f64())
+    a.panes[p].byte_at(row, std.num.max<f32>(col, 0.0).to_f64())
 }
 
 // Input.
@@ -428,19 +515,19 @@ priv fn App.byte_under(a: App, p: u64, x: f32, y: f32) -> u64 {
 pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {
         .Start => cmds.focus(area_id())
-        .Down { g, x, y, clicks, mods } => { a.geo = g; a.press(x, y, clicks, mods) }
-        .Drag { g, x, y } => { a.geo = g; a.dragged(x, y) }
+        .Down { g, x, y, clicks, mods } => { a.fit(g); a.press(x, y, clicks, mods) }
+        .Drag { g, x, y } => { a.fit(g); a.dragged(x, y) }
         .Up => a.drag = .None
-        .Hover { g, x, y } => { a.geo = g; a.hover = a.badge_under(x, y) }
+        .Hover { g, x, y } => { a.fit(g); a.hover = a.badge_under(x, y) }
         .Leave => a.hover = .None
         .Wheel { g, dx, dy } => {
-            a.geo = g
+            a.fit(g)
             a.scroll_by(dy.to_f64())
-            a.scroll_x = std.num.max<f32>(a.scroll_x + dx, 0.0)
+            if !a.wrap { a.scroll_x = std.num.max<f32>(a.scroll_x + dx, 0.0) }
         }
-        .Key { g, key, mods } => { a.geo = g; a.pressed_key(key, mods) }
+        .Key { g, key, mods } => { a.fit(g); a.pressed_key(key, mods) }
         .Text { g, text } => {
-            a.geo = g
+            a.fit(g)
             if a.find.typing { a.find_text(text); return }
             if a.panes[a.active].insert(text) { a.edited() } else { a.refuse() }
             a.show_caret()
@@ -451,7 +538,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
-        .Begin { .. } => {}
+        .Set { .. } | .Begin { .. } => {}
     }
 }
 
@@ -570,7 +657,7 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
             return
         }
     }
-    let page = (a.geo.h / CELL_H).to_i64() - 1
+    let page = (a.geo.h / a.geo.cell_h).to_i64() - 1
     if move_of(key, mods, page) is .Some(m) {
         a.panes[p].move_caret(m, mods.shift)
         a.follow_caret()

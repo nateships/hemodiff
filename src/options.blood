@@ -72,6 +72,8 @@ pub struct Options {
     pub color: bool = false
     /// The hidden --screenshot option draws one frame to this file. The tests use it.
     pub screenshot: str = ""
+    /// The hidden --settings option opens the window with the panel of the settings.
+    pub settings: bool = false
 }
 
 pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
@@ -102,6 +104,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--diff3" => o.diff3 = true
             "--label" => o.labels.push(value(args, mut i, arg)?)
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
+            "--settings" => o.settings = true
             "--" => {
                 while i < args.len() { paths.push(args[i].clone()); i += 1 }
             }

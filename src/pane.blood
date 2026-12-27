@@ -1,14 +1,19 @@
 /// One editable text: the document, the caret and the edits.
 namespace hemodiff
 
-priv const TAB: u64 = 4
-
 pub struct Pane {
     pub path: str = ""
     pub name: str = ""
     pub doc: ui.doc.Document
     /// The first byte of each line. A text that ends with a line break has an empty last line.
     pub starts: Vec<u64> = [0]
+    /// The number of columns of a tab.
+    pub tab: u64 = 4
+    /// The number of columns of a row. A longer line continues on the next row. If this is 0, each
+    /// line is one row.
+    pub wrap: u64 = 0
+    /// The first row of each line, and the number of all rows. It is empty if `wrap` is 0.
+    rows: Vec<u64> = []
     /// The state of the syntax lexer at the start of each line. It is empty without a language.
     lexers: Vec<syntax.Lexer> = []
     pub sel: ui.doc.Selection = ui.doc.Selection {}
@@ -71,7 +76,113 @@ fn Pane.index(mut p: Pane) {
     for i in 0..text.len {
         if text.byte(i) == '\n' { p.starts.push(i + 1) }
     }
+    p.fold()
     p.read_colors()
+}
+
+/// Count the rows of each line.
+fn Pane.fold(mut p: Pane) {
+    p.rows.clear()
+    if p.wrap == 0 { return }
+    let row: u64 = 0
+    for line in 0..p.starts.len() {
+        p.rows.push(row)
+        row += p.breaks(line).len()
+    }
+    p.rows.push(row)
+}
+
+/// The first byte of each row of a line, from the start of the line.
+fn Pane.breaks(p: Pane, line: u64) -> Vec<u64> { breaks_of(p.line_text(line), p.wrap, p.tab) }
+
+/// Split a line into rows. A row ends after a space, if it has one.
+fn breaks_of(line: str, wrap: u64, tab: u64) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    if wrap == 0 || (line.len <= wrap && !line.contains("\t")) { return out }
+    let first: u64 = 0
+    // The column of `first`, and the place after the last space.
+    let first_col: u64 = 0
+    let space: u64 = 0
+    let space_col: u64 = 0
+    let col: u64 = 0
+    let i: u64 = 0
+    while i < line.len {
+        let next = next_char(line, i)
+        let w = cell_width(line, i, next, col, tab)
+        if col + w - first_col > wrap && i > first {
+            if space > first { first = space; first_col = space_col } else { first = i; first_col = col }
+            out.push(first)
+        }
+        let blank = line.byte(i) == ' ' || line.byte(i) == '\t'
+        col += w
+        i = next
+        if blank { space = i; space_col = col }
+    }
+    out
+}
+
+/// The first row of a line. A line after the last line gives the number of rows.
+fn Pane.row_of(p: Pane, line: u64) -> u64 {
+    if p.rows.is_empty() { line } else { p.rows[std.num.min(line, p.starts.len())] }
+}
+
+/// The line of a row, and the part of the line that the row shows.
+fn Pane.spot(p: Pane, row: u64) -> (u64, u64) {
+    if p.rows.is_empty() { return (std.num.min(row, p.starts.len() - 1), 0) }
+    let last = std.num.min(row, p.rows[p.starts.len()] - 1)
+    let lo: u64 = 0
+    let hi = p.starts.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if p.rows[mid] <= last { lo = mid } else { hi = mid }
+    }
+    (lo, last - p.rows[lo])
+}
+
+/// One row on the screen: the bytes `from..to` of a line. `col` is the column of `from`.
+@derive(Copy)
+pub struct RowPart { pub line: u64, pub row: u64, pub from: u64, pub to: u64, pub col: u64 }
+
+/// The rows `first..last`, or fewer at the end of the text.
+fn Pane.rows_in(p: Pane, first: u64, last: u64) -> Vec<RowPart> {
+    let out: Vec<RowPart> = []
+    let end = std.num.min(last, p.row_of(p.starts.len()))
+    let line = p.spot(first).0
+    while line < p.starts.len() && p.row_of(line) < end {
+        let text = p.line_text(line)
+        let breaks = p.breaks(line)
+        for i in 0..breaks.len() {
+            let row = p.row_of(line) + i
+            if row < first || row >= end { continue }
+            out.push(RowPart { line, row, from: breaks[i], to: if i + 1 < breaks.len() { breaks[i + 1] } else { text.len }, col: column_of(text, breaks[i], p.tab) })
+        }
+        line += 1
+    }
+    out
+}
+
+/// The row of the caret, and its column in the row.
+fn Pane.caret_spot(p: Pane) -> (u64, u64) {
+    let line = p.line_of(p.sel.caret)
+    let at = p.sel.caret - p.starts[line]
+    let part: u64 = 0
+    let from: u64 = 0
+    let breaks = p.breaks(line)
+    for i in 0..breaks.len() { if breaks[i] <= at { part = i; from = breaks[i] } }
+    let text = p.line_text(line)
+    (p.row_of(line) + part, column_of(text, at, p.tab) - column_of(text, from, p.tab))
+}
+
+/// The byte nearest to a column of a row.
+fn Pane.byte_at(p: Pane, row: u64, col: f64) -> u64 {
+    let (line, part) = p.spot(row)
+    let text = p.line_text(line)
+    let breaks = p.breaks(line)
+    let from = breaks[part]
+    let at = std.num.max(byte_of(text, col + column_of(text, from, p.tab).to_f64(), p.tab), from)
+    // The end of a row is the start of the next row, so stop one character before it.
+    if part + 1 < breaks.len() && at >= breaks[part + 1] { at = prev_char(text, breaks[part + 1]) }
+    p.starts[line] + at
 }
 
 fn Pane.modified(p: Pane) -> bool { p.fresh || p.doc.text() != p.saved }
@@ -124,32 +235,32 @@ fn prev_char(text: str, at: u64) -> u64 {
 }
 
 /// The number of columns for one visible character that starts in column `col`.
-fn cell_width(line: str, at: u64, end: u64, col: u64) -> u64 {
+fn cell_width(line: str, at: u64, end: u64, col: u64, tab: u64) -> u64 {
     let c = line.byte(at)
-    if c == '\t' { return TAB - col % TAB }
+    if c == '\t' { return tab - col % tab }
     if c < 128 { return 1 }
     std.num.max(ui.tokens.cluster_width_with(line, at, end, .Unicode), 1)
 }
 
 /// The column of a byte in a line.
-fn column_of(line: str, at: u64) -> u64 {
+fn column_of(line: str, at: u64, tab: u64) -> u64 {
     let col: u64 = 0
     let i: u64 = 0
     while i < at && i < line.len {
         let next = next_char(line, i)
-        col += cell_width(line, i, next, col)
+        col += cell_width(line, i, next, col, tab)
         i = next
     }
     col
 }
 
 /// The byte nearest to a column. A position in the right half of a character is after it.
-fn byte_of(line: str, target: f64) -> u64 {
+fn byte_of(line: str, target: f64, tab: u64) -> u64 {
     let col: u64 = 0
     let i: u64 = 0
     while i < line.len {
         let next = next_char(line, i)
-        let w = cell_width(line, i, next, col)
+        let w = cell_width(line, i, next, col, tab)
         if target < col.to_f64() + w.to_f64() / 2.0 { return i }
         col += w
         i = next
@@ -159,7 +270,7 @@ fn byte_of(line: str, target: f64) -> u64 {
 
 fn Pane.caret_column(p: Pane) -> u64 {
     let line = p.line_of(p.sel.caret)
-    column_of(p.line_text(line), p.sel.caret - p.starts[line])
+    column_of(p.line_text(line), p.sel.caret - p.starts[line], p.tab)
 }
 
 fn Pane.range(p: Pane) -> ui.doc.ByteSpan {
@@ -242,7 +353,7 @@ fn Pane.newline(mut p: Pane) -> bool {
 /// Insert a tab if the text uses tabs. If not, insert spaces up to the next tab stop.
 fn Pane.tab(mut p: Pane) -> bool {
     if p.doc.text().contains("\n\t") || p.doc.text().starts_with("\t") { return p.insert("\t") }
-    p.insert(std.text.repeat(" ", TAB - p.caret_column() % TAB))
+    p.insert(std.text.repeat(" ", p.tab - p.caret_column() % p.tab))
 }
 
 /// Delete the selection. With no selection, delete the text between the caret and a movement.
@@ -261,7 +372,7 @@ fn Pane.move_caret(mut p: Pane, how: Move, extend: bool) {
         return
     }
     let vertical = how is .Up | .Down | .Lines { .. }
-    let col = p.goal ?? p.caret_column()
+    let col = p.goal ?? p.caret_spot().1
     p.goal = .Some(col)
     p.place_kept(p.target(how), extend)
     p.goal = if vertical { .Some(col) } else { .None }
@@ -293,18 +404,18 @@ priv fn Pane.target(p: Pane, how: Move) -> u64 {
         .LineEnd => p.text_end(line)
         .Start => 0
         .End => text.len
-        .Up => p.vertical(line, -1)
-        .Down => p.vertical(line, 1)
-        .Lines { n } => p.vertical(line, n)
+        .Up => p.vertical(-1)
+        .Down => p.vertical(1)
+        .Lines { n } => p.vertical(n)
     }
 }
 
-priv fn Pane.vertical(p: Pane, line: u64, n: i64) -> u64 {
-    let to = line.to_i64() + n
+priv fn Pane.vertical(p: Pane, n: i64) -> u64 {
+    let (row, col) = p.caret_spot()
+    let to = row.to_i64() + n
     if to < 0 { return 0 }
-    if to >= p.starts.len().to_i64() { return p.doc.len() }
-    let col = p.goal ?? p.caret_column()
-    p.starts[to.to_u64()] + byte_of(p.line_text(to.to_u64()), col.to_f64())
+    if to >= p.row_of(p.starts.len()).to_i64() { return p.doc.len() }
+    p.byte_at(to.to_u64(), (p.goal ?? col).to_f64())
 }
 
 /// Select the word at the caret, for a double click.
