@@ -102,10 +102,10 @@ test "files that are not text open as bytes" {
         std.sys.Fs.write("/b.bin", [0, 1, 2, 3, 4])?
         assert d.poll()
         assert d.app.panes[1].places[d.app.panes[1].places.len() - 1] == 5 && d.app.note.starts_with("/b.bin changed on disk")
-        // A text with a different encoding opens too, with the reason.
-        std.sys.Fs.write("/c.txt", [99, 97, 102, 233, 10])?
+        // A file with no zero byte can also be binary, so there is a reason.
+        std.sys.Fs.write("/c.txt", [99, 97, 102, 233, 1])?
         let other = load_desk(Options { left: "/c.txt", right: "/a.bin" })?
-        assert other.app.hex && other.app.note == "/c.txt is not UTF-8 text. The window shows the bytes."
+        assert other.app.hex && other.app.note == "/c.txt is not a text file. The window shows the bytes."
         std.sys.Fs.write("/bad.zip", [80, 75, 3, 4, 0, 0, 0])?
         let damaged = load_desk(Options { left: "/bad.zip", right: "/a.bin" })?
         assert damaged.app.hex && damaged.app.note.ends_with("The window shows the bytes.")

@@ -36,7 +36,7 @@ priv const TABLE_MAX: u64 = 33_554_432
 /// Make the view from the texts, with their unsaved edits.
 fn App.meant(a: App, rules: TableRules) -> App fails { BadUsage } {
     if a.has_bytes() {
-        let v = hex_app(value_pane(a.panes[0], "", "hex"), std.bytes.of_str(a.panes[0].doc.text()), value_pane(a.panes[1], "", "hex"), std.bytes.of_str(a.panes[1].doc.text()))
+        let v = hex_app(value_pane(a.panes[0], "", "hex"), a.panes[0].file_bytes(a.panes[0].doc.text())?, value_pane(a.panes[1], "", "hex"), a.panes[1].file_bytes(a.panes[1].doc.text())?)
         v.follow(a)
         return v
     }
@@ -83,6 +83,7 @@ priv fn value_pane(p: Pane, text: str, language: str) -> Pane {
     out.read_only = true
     out.language = language.clone()
     out.kind = .Some(p.data())
+    out.encoding = p.encoding
     out.read_colors()
     out
 }

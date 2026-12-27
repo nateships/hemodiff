@@ -33,7 +33,7 @@ fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { s
     Desk.one(load(o)?)
 }
 
-/// Read the texts. An unreadable file or a file that is not UTF-8 text is an error here,
+/// Read the texts. An unreadable file or a file that is not text is an error here,
 /// before a window opens.
 fn load(o: Options) -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     let left = load_pane(o.left, o.label(0, o.left))?
@@ -53,10 +53,11 @@ fn merge_app(move left: Pane, move right: Pane, base: str, output: str, name: st
     needs { std.sys.Fs } fails { std.sys.IoError, BadUsage }
 {
     let m = try { merge_texts(base, left.saved, right.saved)? } catch {
-        std.Malformed { .. } => fail BadUsage { message: "the merge of ${left.name} and ${right.name} is not UTF-8 text" }
+        std.Malformed { .. } => fail BadUsage { message: "the merge of ${left.name} and ${right.name} is not text" }
     }
     let result = Pane.new(name, m.text.clone())
     result.path = output.clone()
+    result.encoding = left.encoding
     result.read_colors()
     result.marks = m.spans.clone()
     result.disk = read_output(output)?
@@ -74,7 +75,7 @@ priv fn read_output(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoErr
 fn load_pane(path: str, name: str) -> Pane needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     let kind = std.sys.Fs.stat(path)?.kind
     if kind is .Dir { fail BadUsage { message: "a comparison needs two files or two directories" } }
-    let p = Pane.new(name, read(path)?)
+    let p = Pane.of(name, text_in(std.sys.Fs.read(path)?.view_of(), path)?)
     p.path = path.clone()
     p.read_colors()
     // A pipe or /dev/null has no place to save to.
@@ -84,13 +85,6 @@ fn load_pane(path: str, name: str) -> Pane needs { std.sys.Fs } fails { std.sys.
 
 priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     utf8_of(std.sys.Fs.read(path)?, path)?
-}
-
-fn utf8_of(bytes: Vec<u8>, path: str) -> str fails { BadUsage } {
-    if binary(bytes.view_of()) { fail BadUsage { message: "${path} is not a text file" } }
-    try { std.bytes.to_str(bytes.view_of())? } catch {
-        std.Malformed { .. } => fail BadUsage { message: "${path} is not UTF-8 text" }
-    }
 }
 
 /// Show the window until the user closes it.
@@ -300,9 +294,10 @@ fn App.save(mut a: App) needs { std.sys.Fs } {
                 return
             }
             let text = a.file_text(i)
+            let bytes = a.panes[i].file_bytes(text)?
             // A file of the list can be new on this side, with its folder.
             if a.child { std.sys.Fs.make_dir_all(parent_of(path))? }
-            std.sys.Fs.write(path, std.bytes.of_str(text))?
+            std.sys.Fs.write(path, bytes)?
             a.panes[i].disk = move text
             a.panes[i].saved = a.panes[i].doc.to_str()
             a.panes[i].fresh = false
@@ -327,12 +322,14 @@ fn App.poll(mut a: App) -> bool needs { std.sys.Fs } {
     let changed = false
     for i in 0..a.panes.len() {
         if a.panes[i].read_only || a.panes[i].modified() { continue }
-        let text = try { read(a.panes[i].path)? } catch {
+        let next = try { text_in(std.sys.Fs.read(a.panes[i].path)?.view_of(), a.panes[i].path)? } catch {
             // The file is gone or is not text now. Keep the last text that was good.
             std.sys.IoError { .. } | BadUsage { .. } => continue
         }
-        if text == a.panes[i].disk { continue }
-        a.panes[i].reload(move text)
+        // An empty file has no encoding, so a save keeps the last one.
+        if next.text != "" { a.panes[i].encoding = next.encoding }
+        if next.text == a.panes[i].disk { continue }
+        a.panes[i].reload(next.text.clone())
         a.note = "${a.panes[i].name} changed on disk, and the window shows the new text."
         changed = true
     }

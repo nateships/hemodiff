@@ -1,0 +1,99 @@
+namespace hemodiff
+
+priv fn wide(text: str, big: bool, mark: bool) -> Vec<u8> fails { BadUsage } { encode(text, .Utf16 { big, mark }, "")? }
+
+test "each encoding gives the same bytes again" {
+    for big in [false, true] {
+        for mark in [false, true] {
+            let d = wide("one\r\ntwo é 漢 🩸\n", big, mark)?
+            let t = text_in(d.view_of(), "a")?
+            assert t.text == "one\r\ntwo é 漢 🩸\n"
+            assert t.encoding.label() == if big { "UTF-16 BE" } else { "UTF-16 LE" }
+            assert encode(t.text, t.encoding, "a")? == d
+        }
+    }
+    let all: Vec<u8> = []
+    for i in 0..256u64 { if i >= 0x20 && i != 0x7F { all.push(i.to_u8()) } }
+    let t = text_in(all.view_of(), "a")?
+    assert t.encoding is .Windows1252 && t.text.contains("€") && t.text.ends_with("þÿ")
+    assert encode(t.text, t.encoding, "a")? == all
+    assert text_in("é\u{FEFF}", "a")?.encoding is .Utf8
+}
+
+test "a binary file is not text" {
+    let all: Vec<Vec<u8>> = [[0u8, 1, 2, 3], [0xFFu8, 0xFE, 0x41, 0, 0x42], [0xFFu8, 0xFE, 0x00, 0xD8], [0xFFu8, 0xFE, 0, 0], [1u8, 0, 2, 0, 3, 0, 4, 0], [0xE9u8, 1], [0x41u8, 0, 0, 0]]
+    for d in all {
+        assert decode(d.view_of()) is .None
+    }
+    // A picture has no zero byte in each second place.
+    assert decode([0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D]) is .None
+}
+
+test "a report shows the text of UTF-16 files" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.write("/a", wide("one\ntwo\n", false, true)?)?
+        std.sys.Fs.write("/b", wide("one\n2\n", true, false)?)?
+        std.sys.Fs.write("/c", std.bytes.of_str("one\ntwo\n"))?
+        assert run(["/a", "/b"]) is .Exit(1)
+        assert run(["/a", "/c"]) is .Exit(1)
+        assert run(["--stat", "/b", "/c"]) is .Exit(1)
+        assert run(["--brief", "/a", "/c"]) is .Exit(1)
+        assert std.sys.Stdio.Capture.stdout_text()? == "The text of UTF-16 files. This is not a patch.\n--- /a\n+++ /b\n@@ -1,2 +1,2 @@\n one\n-two\n+2\nFiles /a (UTF-16 LE) and /c (UTF-8) have the same text\n+1 -1 /c\nFiles /a and /c differ\n"
+    }
+}
+
+test "a merge keeps the encoding of the left file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.write("/l", wide("one\n2\nthree\nfour\n", false, true)?)?
+        std.sys.Fs.write("/b", wide("one\ntwo\nthree\nfour\n", false, true)?)?
+        std.sys.Fs.write("/r", std.bytes.of_str("one\ntwo\nthree\n4\n"))?
+        assert run(["/l", "/b", "/r", "-o", "/out"]) is .Exit(0)
+        assert std.sys.Fs.read("/out")? == wide("one\n2\nthree\n4\n", false, true)?
+        let a = load(Options { left: "/l", base: "/b", right: "/r", output: "/new" })?
+        a.save()
+        assert a.note == "Saved." && std.sys.Fs.read("/new")? == wide("one\n2\nthree\n4\n", false, true)?
+    }
+}
+
+test "a save keeps the encoding of the file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/a", wide("one\n", true, true)?)?
+        std.sys.Fs.write("/b", [0xE9u8, '\n'])?
+        let a = load(Options { left: "/a", right: "/b" })?
+        assert a.panes[1].encoding_label() == "Windows-1252" && a.panes[1].doc.text() == "é\n"
+        let _ = a.panes[0].replace(0, 0, "é", false)
+        let _ = a.panes[1].replace(0, 0, "€", false)
+        a.save()
+        assert a.note == "Saved."
+        assert std.sys.Fs.read("/a")? == wide("éone\n", true, true)?
+        assert std.sys.Fs.read("/b")? == [0x80u8, 0xE9, '\n']
+        // The file stays if its encoding does not have a character.
+        let _ = a.panes[1].replace(0, 0, "漢", false)
+        a.save()
+        assert a.note == "/b did not change. Its encoding, Windows-1252, does not have the character 漢 of line 1."
+        assert std.sys.Fs.read("/b")? == [0x80u8, 0xE9, '\n'] && a.panes[1].modified()
+    }
+}
+
+test "a list of files compares the text of UTF-16 files" {
+    let old = wide("one\ntwo\n", false, true)?
+    let e = entry_of("a", .Changed, old, wide("one\n2\n3\n", false, true)?, Compare {})
+    assert e.state is .Changed && e.note == "" && e.added == 2 && e.deleted == 1
+    // The bytes of the file, and not of its text in UTF-8.
+    let p = Pane.of("a", text_in(old.view_of(), "a")?)
+    assert p.file_bytes(p.doc.text())? == old
+    let same = entry_of("a", .Changed, old, std.bytes.of_str("one\ntwo\n"), Compare {})
+    assert same.state is .Changed && same.note == "UTF-16 LE and UTF-8"
+}
+
+test "a page and a list read the older encodings" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.write("/a", [0xE9u8, '\n', '1', '\n'])?
+        std.sys.Fs.write("/b", std.bytes.of_str("é\n2\n"))?
+        assert run(["--html", "/p", "/a", "/b"]) is .Exit(1)
+        let page = std.sys.Fs.read_text("/p")?
+        assert page.contains("<b class=\"r\">+1</b>") && page.contains("<td class=\"l\">é<") && !page.contains("\u{FFFD}")
+        let e = entry_of("a", .Changed, std.sys.Fs.read("/a")?, std.sys.Fs.read("/b")?, Compare {})
+        assert e.added == 1 && e.deleted == 1
+    }
+}

@@ -31,8 +31,8 @@ fn Pane.language_label(p: Pane) -> str {
     }
 }
 
-/// hemodiff opens only UTF-8, so the mark at the start is the only difference.
-fn Pane.encoding(p: Pane) -> str { if p.doc.text().starts_with("\u{FEFF}") { "UTF-8 with BOM" } else { "UTF-8" } }
+/// The name of the encoding. UTF-8 with a mark at the start has the mark in its text.
+fn Pane.encoding_label(p: Pane) -> str { if p.encoding is .Utf8 && p.doc.text().starts_with("\u{FEFF}") { "UTF-8 with BOM" } else { p.encoding.label() } }
 
 /// The line endings. A text with one line has none.
 fn Pane.endings(p: Pane) -> str {
@@ -145,7 +145,7 @@ priv fn details_of(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
     if g.pane_w() < 380.0 { return }
     if a.has_pages() { fact(a, p, "pages", { p => if p.pages.len() == 1 { "1 page" } else { "${p.pages.len()} pages" } }, mut v); return }
     if a.hex { fact(a, p, "size", { p => "${grouped(p.places[p.places.len() - 1])} bytes" }, mut v); return }
-    fact(a, p, "encoding", { p => p.encoding() }, mut v)
+    fact(a, p, "encoding", { p => p.encoding_label() }, mut v)
     fact(a, p, "endings", { p => p.endings() }, mut v)
 }
 

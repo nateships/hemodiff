@@ -241,6 +241,28 @@ hemodiff says so. Some fonts do not say which characters they show. hemodiff sho
 GUI shows its picture. A file with a password does not open. Select "Hex" below a text, or use `--as hex`, to see
 the bytes.
 
+### Text encodings
+
+hemodiff reads UTF-8, UTF-16 and Windows-1252, which is the encoding of many older
+files and includes Latin-1. It finds the encoding of each file itself. The GUI shows
+it below the text, and it is bright if the two files do not have the same one. A
+save keeps the encoding of the file. If that encoding does not have a character that
+you added, the file stays as it is, and a message names the character.
+
+The CLI shows the text of two files if one of them is UTF-16:
+
+```text
+The text of UTF-16 files. This is not a patch.
+--- old.txt
++++ new.txt
+@@ -1 +1 @@
+-Hello world
++Hello World
+```
+
+The lines of a Windows-1252 file go into a diff as they are, so the diff stays a
+correct patch.
+
 ### Other binary files
 
 The GUI shows the bytes of two files that are not text, with 16 bytes on each row
@@ -511,6 +533,9 @@ the usual conflict markers there.
 - hemodiff does not open databases that use UTF-16 or a password, or a database in
   a folder, an archive or Git. The limits are 512 MB for a database and 1 GB for
   its rows as text, with 256 MB for one table.
+- hemodiff reads each text that is not UTF-8 or UTF-16 as Windows-1252. The
+  characters of other old encodings, such as Shift JIS, look wrong, but a save keeps
+  the bytes that you did not change.
 - The view of the bytes stops after 262,144 rows for each file.
 - hemodiff does not merge images or other binary files. A merge conflict in one of
   them stays in the Git list.

@@ -163,9 +163,9 @@ fn read_conflicts(text: str) -> Vec<Entry> {
 }
 
 /// The content of a file in Git, as the working tree would have it.
-priv fn blob(g: Git, id: str, path: str, name: str) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    if id == "" { return "" }
-    utf8_of(blob_bytes(g, id, path)?, name)?
+priv fn blob(g: Git, id: str, path: str, name: str) -> Decoded needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    if id == "" { return Decoded {} }
+    text_in(blob_bytes(g, id, path)?.view_of(), name)?
 }
 
 fn blob_bytes(g: Git, id: str, path: str) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
@@ -173,7 +173,7 @@ fn blob_bytes(g: Git, id: str, path: str) -> Vec<u8> needs { std.sys.Process } f
 }
 
 priv fn blob_pane(g: Git, id: str, path: str, name: str) -> Pane needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let p = Pane.new(name, blob(g, id, path, name)?)
+    let p = Pane.of(name, blob(g, id, path, name)?)
     // The path gives the language. A read-only text is never saved.
     p.path = path.clone()
     p.read_colors()
@@ -187,7 +187,7 @@ fn Files.open_git(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Proce
     let g = f.git.clone()
     let full = std.path.join(g.root, e.path)
     if e.state is .Conflict {
-        let base = blob(g, e.base, e.path, e.path)?
+        let base = blob(g, e.base, e.path, e.path)?.text
         return merge_app(blob_pane(g, e.old, e.path, "Ours")?, blob_pane(g, e.new, e.path, "Theirs")?, base, full, e.path)?
     }
     let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
