@@ -1,0 +1,68 @@
+/// The filter above the list: a name, and the kind of the files.
+namespace hemodiff
+
+/// The files that the list shows.
+@derive(Copy, Eq)
+pub enum Kinds {
+    /// Each file that is not the same.
+    Differences
+    Changed
+    LeftOnly
+    RightOnly
+    All
+}
+
+/// True if the list shows this file.
+pub fn Files.shows(f: Files, e: Entry) -> bool {
+    let kind = match f.show {
+        .Differences => e.differs()
+        .Changed => e.state is .Changed | .Odd | .Conflict
+        .LeftOnly => e.state is .LeftOnly
+        .RightOnly => e.state is .RightOnly
+        .All => true
+    }
+    let name = f.name.doc.text()
+    kind && (name.len == 0 || !places_of(e.path, name).is_empty() || !places_of(e.from, name).is_empty())
+}
+
+/// The number of files and folders that a filter hides.
+pub fn Files.hidden(f: Files) -> u64 { f.excluded + f.filtered }
+
+fn Files.choose(mut f: Files, show: Kinds) { f.show = show; f.arrange() }
+
+/// A key while the field has the keys. Returns false if the key is for the list.
+fn Files.name_key(mut f: Files, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    if mods.cmd && (mods.opt || letter(key, 'r')) { return false }
+    match key {
+        .Escape => { f.typing = false; f.name = name_field(); f.arrange(); return true }
+        .Enter | .Tab | .Down => {
+            f.typing = false
+            if f.selected() is .None { f.step_first() }
+            return true
+        }
+        _ => {}
+    }
+    if f.name.field_key(key, mods, mut f.asks) { f.arrange() }
+    true
+}
+
+fn name_field() -> Pane { Pane.new("Filter by name", "") }
+
+fn draw_filter(f: Files, g: Geo, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(f.theme.raised()), pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 4.0 } })
+    v.row("filter", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FIND_H }, align: .Center, gap: 4.0 }) { mut v =>
+        line_field(f.theme, "field0", f.name, f.typing, std.num.min<f32>(std.num.max<f32>(g.w - 440.0, 100.0), 280.0), 0, false, mut v)
+        v.stack("space", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fill }) { _ => }
+        if f.in_git() {
+            for i in 0..f.views.len() {
+                let label = f.views[i].label()
+                let width = std.num.min<f32>(v.measure_text(label, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 24.0, 240.0)
+                chip_button(f.theme, Chip { label, width, on: i == f.view, msg: .View { n: i } }, mut v)
+            }
+            return
+        }
+        for (label, width, show) in [("Differences", 88.0f32, Kinds.Differences), ("Changed", 68.0f32, Kinds.Changed), ("Only left", 70.0f32, Kinds.LeftOnly), ("Only right", 76.0f32, Kinds.RightOnly), ("All", 40.0f32, Kinds.All)] {
+            chip_button(f.theme, Chip { label: label.clone(), width, on: f.show == show, msg: .Show { what: show } }, mut v)
+        }
+    }
+}

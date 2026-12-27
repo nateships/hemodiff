@@ -12,7 +12,12 @@ pub struct Git {
     pub old: str = ""
     /// The object name of the right revision. It is empty for the working tree.
     pub new: str = ""
+    /// True if the right side is the index.
+    pub staged: bool = false
 }
+
+/// True if the right side is not the working tree, so nothing in the list can change it.
+pub fn Git.fixed(g: Git) -> bool { g.new != "" || g.staged }
 
 /// Run git and return its output.
 priv fn git(dir: str, args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
@@ -26,7 +31,7 @@ priv fn git(dir: str, args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails
     out.stdout
 }
 
-priv fn git_line(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+fn git_line(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
     std.text.trim(git_text(dir, args)?).clone()
 }
 
@@ -43,8 +48,8 @@ priv fn split(text: str, by: str) -> Vec<str> {
 /// Read the changes in the repository that contains `dir`.
 fn load_git(dir: str, o: Options) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     let root = git_line(dir, ["rev-parse", "--show-toplevel"])?
-    let g = Git { root, old: tree_of(dir, o.left)?, new: if o.right == "" { "" } else { tree_of(dir, o.right)? } }
-    let f = Files { left: o.left.clone(), right: if o.right == "" { "Working tree" } else { o.right.clone() }, compare: o.compare.clone(), git: g }
+    let (views, view) = views_of(root, o)?
+    let f = Files { compare: o.compare.clone(), git: Git { root }, views, view }
     f.scan()?
     f.step_first()
     f
@@ -52,7 +57,7 @@ fn load_git(dir: str, o: Options) -> Files needs { std.sys.Fs, std.sys.Process }
 
 /// The object name of the files of a revision. A new repository has no HEAD, so its left side is
 /// empty.
-priv fn tree_of(dir: str, rev: str) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+fn tree_of(dir: str, rev: str) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
     try { git_line(dir, ["rev-parse", "--verify", "--quiet", "--end-of-options", "${rev}^{tree}"])? } catch {
         BadUsage { .. } => {
             if rev != "HEAD" { fail BadUsage { message: "git does not know the revision '${rev}'" } }
@@ -64,13 +69,19 @@ priv fn tree_of(dir: str, rev: str) -> str needs { std.sys.Process } fails { std
 
 /// List the files that are different, in the order of their paths.
 fn scan_git(g: Git, compare: Compare) -> Vec<Entry> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let args: Vec<str> = ["diff", "--raw", "--numstat", "-z", "-M", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", g.old.clone()]
+    let args: Vec<str> = ["diff", "--raw", "--numstat", "-z", "-M", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative"]
+    if g.staged { args.push("--cached") }
+    args.push(g.old.clone())
     if g.new != "" { args.push(g.new.clone()) }
     args.push("--")
     let changed = read_changes(git_text(g.root, args)?)?
     let out: Vec<Entry> = []
     if g.new == "" {
         out = read_conflicts(git_text(g.root, ["ls-files", "--unmerged", "-z"])?)
+    }
+    // The index has no complete version of a file with a conflict.
+    if g.staged { for i in 0..out.len() { out[i].state = .Odd; out[i].note = "a conflict" } }
+    if !g.fixed() {
         for path in split(git_text(g.root, ["ls-files", "--others", "--exclude-standard", "-z"])?, "\0") {
             // A path that ends with a slash is a different repository in this one.
             if path == "" || path.ends_with("/") { continue }
@@ -192,7 +203,7 @@ fn Files.open_git(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Proce
     }
     let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
     let left = blob_pane(g, if e.has(.Left) { e.old.clone() } else { "" }, from, "${f.left}:${from}")?
-    let right = if g.new != "" { blob_pane(g, if e.has(.Right) { e.new.clone() } else { "" }, e.path, "${f.right}:${e.path}")? }
+    let right = if g.fixed() { blob_pane(g, if e.has(.Right) { e.new.clone() } else { "" }, e.path, "${f.right}:${e.path}")? }
         else if e.has(.Right) { load_pane(full, e.path)? }
         else { let p = Pane.new(e.path, ""); p.path = full.clone(); p }
     App.new(move left, move right, f.compare)

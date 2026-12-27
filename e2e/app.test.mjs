@@ -177,6 +177,20 @@ test("the page for Git changes nothing without a click", options, async (t) => {
   assert.ok(!existsSync(join(cwd, ".gitconfig")));
 });
 
+test("the staged changes are read-only in the window", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+right enter alt+cmd+left cmd+s cmd+w cmd+w");
+  await git(cwd, env, "init", "-q", "-b", "main");
+  await git(cwd, env, "add", "old.txt");
+  await git(cwd, env, "commit", "-qm", "one");
+  writeFileSync(join(cwd, "old.txt"), text("staged"));
+  await git(cwd, env, "add", "old.txt");
+  writeFileSync(join(cwd, "old.txt"), text("disk"));
+  const r = await run(hemodiff, ["--open", "--wait", "--git", "--staged"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(read("old.txt"), text("disk"));
+  assert.match(await git(cwd, env, "diff", "--cached"), /^\+staged$/m);
+});
+
 test("git mergetool resolves a conflict in the window", options, async (t) => {
   const { cwd, read } = setup(t, "");
   const env = clean(cwd);

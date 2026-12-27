@@ -16,6 +16,7 @@ pub fn draw_files(f: Files, g: Geo, hides: bool, mut v: ui.View<Msg>) {
             title_of(f.theme, f.left, pack_note(f, 0), f.theme.venous(), false, 0, LIGHTS, g.pane_w() + g.gutter_w(), mut v)
             title_of(f.theme, f.right, pack_note(f, 1), f.theme.arterial(), false, 1, 0.0, g.pane_w() + g.gutter_w(), mut v)
         }
+        draw_filter(f, g, mut v)
         let clip = v.style(ui.Style { clip_children: true })
         v.row("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
             column(f, g, .Left, first, last, mut v)
@@ -25,7 +26,7 @@ pub fn draw_files(f: Files, g: Geo, hides: bool, mut v: ui.View<Msg>) {
         }
         area_input(g, f.on_map, mut v)
         let text = if f.hover is .Some(b) && b.chunk < f.rows.len() { f.describe(b) } else { f.note.clone() }
-        foot(f.theme, g, Foot { note: text, count: files_counter(f), step: "file", keys: files_keys(f), chips: files_chips(f, hides) }, mut v)
+        foot(f.theme, g, Foot { note: text, count: files_counter(f), step: "file", hidden: f.hidden(), keys: files_keys(f), chips: files_chips(f, hides) }, mut v)
     }
     window_keys(mut v)
 }
@@ -33,17 +34,17 @@ pub fn draw_files(f: Files, g: Geo, hides: bool, mut v: ui.View<Msg>) {
 priv fn pack_note(f: Files, side: u64) -> str { if f.packed() && f.trees[side].packed() { "read-only" } else { "" } }
 
 priv fn files_keys(f: Files) -> str {
-    if f.git.new != "" { return "⏎ open   ⌥⌘↑↓ next" }
+    if f.git.fixed() { return "⏎ open   ⌥⌘↑↓ next" }
     if f.in_git() { return "⏎ open   ⌥⌘↑↓ next   ⌥⌘→ restore   ⌘R refresh" }
-    "⏎ open   ⌥⌘↑↓ next   ${if f.packed() { "" } else { "⌥⌘←→ copy   " }}= ${if f.all { "hide" } else { "show" }} equal files"
+    "⏎ open   ⌥⌘↑↓ next   ${if f.packed() { "" } else { "⌥⌘←→ copy   " }}⌘F name   = ${if f.show is .All { "hide" } else { "show" }} equal files"
 }
 
 fn files_counter(f: Files) -> str {
     let n = f.differences()
-    if n == 0 { return "No differences" }
+    if n == 0 { return if f.filtered > 0 { "No matches" } else { "No differences" } }
     let i: u64 = 0
     if f.selected() is .Some(at) && f.entries[at].differs() {
-        for k in 0..at + 1 { if f.entries[k].differs() { i += 1 } }
+        for k in 0..at + 1 { if f.entries[k].differs() && f.shows(f.entries[k]) { i += 1 } }
         return "${i} of ${n}"
     }
     if n == 1 { "1 file" } else { "${n} files" }
@@ -58,12 +59,19 @@ priv fn entry_ink(t: Theme, e: Entry, s: Side) -> ui.Color {
     side_ink(t, if e.has(s) { s } else { s.other() })
 }
 
+/// The reason for an empty list. A filter must never look like two folders with the same files.
+priv fn empty_text(f: Files) -> str {
+    if f.filtered > 0 { return "No file matches the filter." }
+    if f.in_git() { return "There are no changes." }
+    if f.excluded > 0 { "The other files are the same in the two folders." } else { "The two folders have the same files." }
+}
+
 priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<Msg>) {
     let clip = v.style(ui.Style { clip_children: true })
     let width = g.pane_w()
     v.stack(match s { .Left => "left", .Right => "right" }, ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
         if f.rows.is_empty() && s is .Left {
-            v.paint_text(if f.in_git() { "There are no changes." } else { "The two folders have the same files." }, ui.PaintText { at: ui.Rect.new(18.0, 14.0, width, CELL_H), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: f.theme.ash() })
+            v.paint_text(empty_text(f), ui.PaintText { at: ui.Rect.new(18.0, 14.0, width, CELL_H), font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: f.theme.ash() })
         }
         for i in first..last {
             let r = f.rows[i].clone()

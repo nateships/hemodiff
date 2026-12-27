@@ -33,7 +33,7 @@ fn Files.raws(f: Files, e: Entry) -> Vec<Raw> needs { std.sys.Fs, std.sys.Proces
     if f.in_git() {
         let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
         out.push(Raw { name: "${f.left}:${from}", bytes: if e.has(.Left) { blob_bytes(f.git, e.old, from)? } else { [] } })
-        out.push(if f.git.new != "" { Raw { name: "${f.right}:${e.path}", bytes: if e.has(.Right) { blob_bytes(f.git, e.new, e.path)? } else { [] } } }
+        out.push(if f.git.fixed() { Raw { name: "${f.right}:${e.path}", bytes: if e.has(.Right) { blob_bytes(f.git, e.new, e.path)? } else { [] } } }
             else if e.has(.Right) { raw_file(e.path, std.path.join(f.git.root, e.path))? }
             else { Raw { name: e.path.clone() } })
         return out

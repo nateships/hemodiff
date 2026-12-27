@@ -36,7 +36,7 @@ const TEN: str = "MMMMMMMMMM"
 /// The area between the bars of a window.
 fn Desk.geo_in(d: Desk, w: f32, h: f32, cell_w: f32) -> Geo {
     let texts = !d.starting && !d.listing && !d.viewing()
-    let used: f32 = (if texts || d.viewing() { DETAILS_H } else { 0.0 }) + (if texts && d.app.find.open { FIND_H } else { 0.0 })
+    let used: f32 = (if texts || d.viewing() { DETAILS_H } else { 0.0 }) + (if d.listing || (texts && d.app.find.open) { FIND_H } else { 0.0 })
     let panes = if d.starting || d.listing { 2 } else { d.app.panes.len() }
     Geo {
         w: if d.panel || d.ruling() { w - PANEL_W } else { w }, h: std.num.max<f32>(h - HEADER_H - FOOTER_H - used, CELL_H)
@@ -554,6 +554,14 @@ fn space_chip(on: bool) -> Chip {
 /// The switch for the presets and the patterns of the settings.
 fn hide_chip(on: bool) -> Chip { Chip { label: "Ignore text", width: 84.0, on, msg: .Set { what: .Hide { on: !on } } } }
 
+fn chip_button(t: Theme, c: Chip, mut v: ui.View<Msg>) {
+    let chip = v.style(ui.Style {
+        bg: .Some(if c.on { t.text().with_alpha(0.14) } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 11.0
+        color: .Some(if c.on { t.text() } else { t.ash() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+    })
+    v.button_box(c.label, c.label, .Fixed { pt: c.width }, .Fixed { pt: 22.0 }, chip, c.msg.clone())
+}
+
 /// The words of the bar at the bottom.
 pub struct Foot {
     pub note: str
@@ -561,6 +569,8 @@ pub struct Foot {
     pub keys: str
     /// The name of one step: a change or a file.
     pub step: str
+    /// The number of files that a filter hides.
+    pub hidden: u64 = 0
     pub chips: Vec<Chip>
 }
 
@@ -584,13 +594,10 @@ fn foot(t: Theme, g: Geo, move f: Foot, mut v: ui.View<Msg>) {
             step_button(t, "next", "Next ${f.step}", .Next, .Step { n: 1 }, mut v)
         }
         v.row("options", ui.Box { w: options_w, h: .Fill, align: .Center, justify: .End, gap: 4.0 }) { mut v =>
+            if f.hidden > 0 { v.text_box("hidden", "${f.hidden} hidden", .Hug, .Hug, keys) }
             for c in move f.chips {
                 if g.w < 700.0 { break }
-                let chip = v.style(ui.Style {
-                    bg: .Some(if c.on { t.text().with_alpha(0.14) } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 11.0
-                    color: .Some(if c.on { t.text() } else { t.ash() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
-                })
-                v.button_box(c.label, c.label, .Fixed { pt: c.width }, .Fixed { pt: 22.0 }, chip, c.msg.clone())
+                chip_button(t, c, mut v)
             }
             settings_button(t, mut v)
         }

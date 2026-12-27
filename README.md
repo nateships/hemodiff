@@ -41,11 +41,14 @@ hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --html report.html old/ new/ # write the changes to a web page
 git show HEAD:a.txt | hemodiff - a.txt # compare standard input with a file
 hemodiff <(sort a.txt) <(sort b.txt) # compare the output of two commands
+hemodiff -x node_modules old/ new/ # leave out a directory
 hemodiff --open old.txt new.txt   # open the GUI and return immediately
 hemodiff --open old/ new/         # browse two directories in the GUI
 hemodiff --open                    # select what to compare in the GUI
 hemodiff --open --git              # browse your changes in a Git repository
+hemodiff --open --git --staged     # browse what the next commit gets
 hemodiff --open --git main topic  # browse the changes between two revisions
+hemodiff --open --git main...topic # browse the changes in topic since it left main
 
 hemodiff mine.txt base.txt theirs.txt                       # print a three-way merge
 hemodiff -o out.txt mine.txt base.txt theirs.txt            # write the merge to a file
@@ -64,6 +67,18 @@ with conflicts. `hemodiff --help` lists every option.
 
 Use `-` for one of two files to read it from standard input. With `--open`, the
 GUI shows this text as "Standard input", and you cannot edit that side.
+
+### Filters
+
+`-x PATTERN` leaves out files and directories by name. A pattern has the rules of
+a line in `.gitignore`: `*.log` matches in each directory, `/build/` matches only
+the top one, and `!keep.log` brings a file back. Use the option again for each
+pattern. `--gitignore` also leaves out what the `.gitignore` files in the two
+directories ignore. A file that one side ignores is left out on both sides.
+
+hemodiff does not read a directory that is left out, so a comparison without
+`node_modules` is also faster. The filters are off until you use them, and they
+work for archives and in the GUI too.
 
 ### File types
 
@@ -448,6 +463,11 @@ The list shows each file that is different, in the same colors. A file that
 only one side has becomes a thin line on the other side. Open a file to compare
 or edit it, and go on to the next file without a return to the list.
 
+The bar above the list filters it by a part of the path, and by the kind of
+difference. The bar at the bottom counts the files that a filter hides, so a short
+list never looks like two equal folders. A folder that `-x` or `--gitignore`
+leaves out counts as one.
+
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ | Select a row |
@@ -455,6 +475,7 @@ or edit it, and go on to the next file without a return to the list.
 | ⏎ | Open the file |
 | ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous file with a change |
 | ⌥⌘→ / ⌥⌘← | Copy the file to the right or to the left |
+| ⌘F | Filter by name. ⏎ goes back to the list, and Esc also clears the filter |
 | = | Show or hide the files that are the same |
 | ⌘R | Read the folders again |
 
@@ -468,6 +489,12 @@ old file goes to the Trash.
 left side is a revision, `HEAD` if you do not name one. The right side is your
 files on disk, which you can edit, or a second revision. New files are in the
 list, and ignored files are not.
+
+`--staged` compares `HEAD` with the index, the same as `git diff --cached`. A
+range such as `main...topic` starts at the last common commit, the same as
+`git diff main...topic`. The bar above the list changes between all changes, the
+staged changes and the commits since your main branch. Revisions and staged
+versions are read-only.
 
 - ⌥⌘→ restores a file from the left revision. The file with your changes goes to
   the Trash, and so does a new file that you remove.

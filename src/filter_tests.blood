@@ -1,0 +1,118 @@
+namespace hemodiff
+
+/// Two folders with a dependency folder, logs and ignore files.
+priv fn projects() needs { std.sys.Fs } fails { std.sys.IoError } {
+    put("/a/.gitignore", "*.log\n/build/\n")?
+    put("/b/.gitignore", "*.log\n/build/\n")?
+    put("/a/app.py", "1\n")?
+    put("/b/app.py", "2\n")?
+    put("/a/run.log", "x\n")?
+    put("/b/run.log", "y\n")?
+    put("/a/node_modules/one/index.js", "1\n")?
+    put("/b/build/out.o", "2\n")?
+    put("/b/docs/build/page.md", "new\n")?
+    put("/b/docs/.gitignore", "*.tmp\n")?
+    put("/b/docs/x.tmp", "t\n")?
+    put("/a/docs/x.tmp", "u\n")?
+}
+
+priv fn files_in(d: Desk) -> str {
+    let out = ""
+    for r in d.files.rows { if r.entry is .Some(_) { out = "${out}${r.path} " } }
+    out
+}
+
+priv fn filter_key(mut d: Desk, key: ui.KeyIn, cmd: bool) needs { std.sys.Fs, std.sys.Process } { tell(mut d, .Key { g: GEO, key, mods: ui.Mods { cmd } }) }
+
+priv fn char(c: u8) -> ui.KeyIn { .Char { ch: c.to_u32() } }
+
+test "a pattern leaves out a name in each folder, and each name counts one time" {
+    provide { std.sys.MemFs, FakeTrash } {
+        projects()?
+        let d = load_desk(Options { left: "/a", right: "/b", exclude: ["node_modules", "*.log"] })?
+        assert files_in(d) == "app.py build/out.o docs/.gitignore docs/build/page.md docs/x.tmp "
+        // The two logs have one name.
+        assert d.files.excluded == 2 && d.files.hidden() == 2
+        // ⌘R uses the same patterns.
+        filter_key(mut d, char('r'), true)
+        assert d.files.excluded == 2 && d.files.differences() == 5
+    }
+}
+
+test "--gitignore uses the ignore files of the two sides, and --exclude wins" {
+    provide { std.sys.MemFs, FakeTrash } {
+        projects()?
+        // /build/ is only for the top folder. The rule for *.tmp is only on the right.
+        let d = load_desk(Options { left: "/a", right: "/b", gitignore: true })?
+        assert files_in(d) == "app.py docs/.gitignore docs/build/page.md node_modules/one/index.js "
+        let kept = load_desk(Options { left: "/a", right: "/b", gitignore: true, exclude: ["node_modules/", "!run.log"] })?
+        assert files_in(kept) == "app.py docs/.gitignore docs/build/page.md run.log "
+    }
+}
+
+test "folders that differ only in excluded names are the same" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, FakeTrash } {
+        put("/a/one", "1\n")?
+        put("/b/one", "1\n")?
+        put("/b/cache/x.tmp", "x\n")?
+        assert report(Options { left: "/a", right: "/b", exclude: ["*.tmp"] })? == SAME
+        assert report(Options { left: "/a", right: "/b" })? == DIFFERENT
+        let d = load_desk(Options { left: "/a", right: "/b", exclude: ["*.tmp"] })?
+        assert d.files.rows.is_empty() && files_counter(d.files) == "No differences" && d.files.hidden() == 1
+    }
+}
+
+test "the list shows one kind of file, and counts the files that it hides" {
+    provide { std.sys.MemFs, FakeTrash } {
+        projects()?
+        let d = load_desk(Options { left: "/a", right: "/b", exclude: ["*.log"] })?
+        tell(mut d, .Show { what: .Changed })
+        assert files_in(d) == "app.py docs/x.tmp "
+        assert d.files.differences() == 2 && d.files.hidden() == 5
+        tell(mut d, .Show { what: .LeftOnly })
+        assert files_in(d) == "node_modules/one/index.js "
+        tell(mut d, .Show { what: .RightOnly })
+        assert files_in(d) == "build/out.o docs/.gitignore docs/build/page.md "
+        // The file that is the same shows only here.
+        tell(mut d, .Show { what: .All })
+        assert files_in(d).starts_with(".gitignore app.py ") && d.files.hidden() == 1
+        tell(mut d, .Text { g: GEO, text: "=" })
+        assert d.files.show is .Differences
+    }
+}
+
+test "the name field takes the keys, and gives them back to the list" {
+    provide { std.sys.MemFs, FakeTrash } {
+        projects()?
+        let d = load_desk(Options { left: "/a", right: "/b" })?
+        let all = files_in(d)
+        filter_key(mut d, char('f'), true)
+        assert d.files.typing
+        tell(mut d, .Text { g: GEO, text: "DOCS\nsecond line" })
+        assert files_in(d) == "" && files_counter(d.files) == "No matches"
+        assert d.files.hidden() == 7
+        filter_key(mut d, char('a'), true)
+        tell(mut d, .Text { g: GEO, text: "docs=" })
+        assert d.files.show is .Differences
+        filter_key(mut d, .Backspace, false)
+        assert files_in(d) == "docs/.gitignore docs/build/page.md docs/x.tmp "
+        // The keys go to the list again, and the filter stays.
+        filter_key(mut d, .Enter, false)
+        assert !d.files.typing && d.files.selected() is .Some(_)
+        filter_key(mut d, .End, false)
+        assert d.files.rows[d.files.at].path == "docs/x.tmp"
+        filter_key(mut d, char('f'), true)
+        filter_key(mut d, .Escape, false)
+        assert !d.files.typing && files_in(d) == all && d.files.hidden() == 0
+        assert d.files.rows[d.files.at].path == "docs/x.tmp"
+    }
+}
+
+test "the options of the filter need two folders" {
+    let o = parse(["-x", "*.log", "--exclude", "tmp/", "--gitignore", "a", "b"])?
+    assert o.exclude == ["*.log", "tmp/"] && o.gitignore
+    for args in ["-x", "-x  a b", "-x c a b c", "--open --git --gitignore"] {
+        let refused = try { let _ = parse(split(args, " "))?; false } catch { BadUsage { .. } => true }
+        assert refused
+    }
+}
