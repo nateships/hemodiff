@@ -3,7 +3,7 @@ namespace hemodiff
 priv const LEFT: str = "one\ntwo\nthree\nfour\n"
 priv const RIGHT: str = "one\n2\nthree\nfour\nfive\n"
 
-priv fn small_app() -> App { App.new(Pane.new("l", LEFT.clone()), Pane.new("r", RIGHT.clone()), diff.Options {}) }
+priv fn small_app() -> App { App.new(Pane.new("l", LEFT.clone()), Pane.new("r", RIGHT.clone()), Compare {}) }
 
 test "the window starts at the first change" {
     let a = small_app()
@@ -55,7 +55,7 @@ test "a step stops at the last change and at the first change" {
 test "both texts start together and end together" {
     let long = ""
     for i in 0..200 { long = "${long}line ${i}\n" }
-    let a = App.new(Pane.new("l", long.clone()), Pane.new("r", "${long}more\nmore\nmore\n"), diff.Options {})
+    let a = App.new(Pane.new("l", long.clone()), Pane.new("r", "${long}more\nmore\nmore\n"), Compare {})
     a.row = 0.0
     assert a.top(0) == 0.0 && a.top(1) == 0.0
     a.scroll_by(1000000.0)
@@ -79,7 +79,7 @@ test "the two buttons of a change are on one row, each on the side that it chang
 test "the buttons of a long change stay in the area" {
     let long = ""
     for i in 0..200 { long = "${long}line ${i}\n" }
-    let a = App.new(Pane.new("l", ""), Pane.new("r", move long), diff.Options {})
+    let a = App.new(Pane.new("l", ""), Pane.new("r", move long), Compare {})
     for row in [0.0f64, 100.0, 200.0] {
         a.row = row
         let (_, y) = a.badge_at(Badge { chunk: 0, from: .Left })
@@ -142,7 +142,7 @@ test "each text has a strip of its own, and a click there goes to that place" {
     // The right text has 100 more lines at the start and one changed line near the end.
     let left = numbered(0, 100)
     let right = "${numbered(1000, 1100)}${numbered(0, 90)}changed\n${numbered(91, 100)}"
-    let a = App.new(Pane.new("l", left), Pane.new("r", right), diff.Options {})
+    let a = App.new(Pane.new("l", left), Pane.new("r", right), Compare {})
     let g = Geo { w: 1000.0, h: 400.0 }
     a.fit(g)
     assert g.strip_at(g.w - g.map_w() - 1.0) is .None

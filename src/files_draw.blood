@@ -6,7 +6,7 @@ priv const INDENT: f32 = 18.0
 /// The height of the color of a row. One point stays dark between two rows.
 priv const BAND: f32 = ROW_H - 1.0
 
-pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
+pub fn draw_files(f: Files, g: Geo, hides: bool, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(f.theme.ground()) })
     let first = (f.top / ROW_H).to_u64()
     let last = std.num.min(first + (g.h / ROW_H).to_u64() + 2, f.rows.len())
@@ -25,7 +25,7 @@ pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
         }
         area_input(g, f.on_map, mut v)
         let text = if f.hover is .Some(b) && b.chunk < f.rows.len() { f.describe(b) } else { f.note.clone() }
-        foot(f.theme, g, Foot { note: text, count: files_counter(f), step: "file", keys: files_keys(f), chips: [space_chip(!(f.compare.space is .Exact))] }, mut v)
+        foot(f.theme, g, Foot { note: text, count: files_counter(f), step: "file", keys: files_keys(f), chips: files_chips(f, hides) }, mut v)
     }
     window_keys(mut v)
 }
@@ -179,4 +179,10 @@ priv fn strip(f: Files, g: Geo, mut v: ui.View<Msg>) {
             }
         }
     }
+}
+
+priv fn files_chips(f: Files, hides: bool) -> Vec<Chip> {
+    let chips = [space_chip(!(f.compare.space is .Exact))]
+    if hides { chips.push(hide_chip(!f.compare.hide.is_empty())) }
+    chips
 }

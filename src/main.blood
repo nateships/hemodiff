@@ -43,7 +43,7 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         let set = read_settings()
         let start = set.clone()
         start.add(o.compare)
-        let options = o.compare
+        let options = o.compare.clone()
         o.compare = start.compare()
         let a = if o.start { load_start(o) } else { load_desk(o)? }
         a.night = ShellSys.dark()

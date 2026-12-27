@@ -216,7 +216,7 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
         .Back => d.app.asks.push(.Back)
         .Meaning => if d.paged() { d.app.asks.push(.Meaning { leave: false }) }
         .Leave => d.pics.over = false
-        .Start | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } | .Rule { .. } => {}
+        .Start | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } => {}
     }
 }
 

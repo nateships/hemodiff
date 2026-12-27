@@ -9,7 +9,7 @@ priv fn fold_text(n: u64, other: Vec<u64>, word: str) -> str {
 
 /// Two texts with changes in the lines 5000 and 15000, and the option on.
 priv fn fold_app() -> App {
-    let a = App.new(Pane.new("l", fold_text(20000, [5000, 15000], "old")), Pane.new("r", fold_text(20000, [5000, 15000], "new")), diff.Options {})
+    let a = App.new(Pane.new("l", fold_text(20000, [5000, 15000], "old")), Pane.new("r", fold_text(20000, [5000, 15000], "new")), Compare {})
     a.fit(Geo {})
     a.set_collapse(true)
     a
@@ -122,7 +122,7 @@ test "the strips show the full text while lines are in folds" {
 }
 
 test "folds and wrapped lines operate together" {
-    let a = App.new(Pane.new("l", fold_text(200, [100], "old ".repeat(80))), Pane.new("r", fold_text(200, [100], "new")), diff.Options {})
+    let a = App.new(Pane.new("l", fold_text(200, [100], "old ".repeat(80))), Pane.new("r", fold_text(200, [100], "new")), Compare {})
     a.fit(Geo {})
     a.wrap = true
     a.set_collapse(true)
@@ -133,7 +133,7 @@ test "folds and wrapped lines operate together" {
 
 test "blank lines that do not count can make a fold longer on one side" {
     let left = fold_text(40, [], "")
-    let a = App.new(Pane.new("l", "a\n${left}end\n"), Pane.new("r", "b\n${left.replace("line 20\n", "line 20\n\n\n")}end\n"), diff.Options { ignore_blank: true })
+    let a = App.new(Pane.new("l", "a\n${left}end\n"), Pane.new("r", "b\n${left.replace("line 20\n", "line 20\n\n\n")}end\n"), Compare { ignore_blank: true })
     a.set_collapse(true)
     assert a.panes[0].folds.len() == a.panes[1].folds.len()
     for i in 0..a.panes[0].folds.len() {
@@ -142,7 +142,7 @@ test "blank lines that do not count can make a fold longer on one side" {
 }
 
 test "equal texts are one fold, without the line of the caret" {
-    let a = App.new(Pane.new("l", fold_text(100, [], "")), Pane.new("r", fold_text(100, [], "")), diff.Options {})
+    let a = App.new(Pane.new("l", fold_text(100, [], "")), Pane.new("r", fold_text(100, [], "")), Compare {})
     a.set_collapse(true)
     assert a.panes[0].folds.len() == 1
     assert a.panes[0].fold_at(0) is .None

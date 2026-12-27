@@ -31,6 +31,12 @@ Comparison
   -b, --ignore-space-change    ignore changes in the amount of white space
   -B, --ignore-blank-lines     ignore changes that only add or remove blank lines
   -i, --ignore-case            ignore case
+      --ignore-text REGEX      ignore the parts of each line that match REGEX. You can
+                               use this option more than one time
+      --ignore-preset NAME     ignore a type of text: time, uuid, address (such as
+                               0x7ffee3b0) or comments
+      --same-text OLD=NEW      OLD and NEW are the same text, for example after you
+                               give something a new name
       --by-meaning             compare the values in JSON, YAML and TOML files. The
                                order of the keys, the format and the comments do
                                not count. CSV and TSV files are tables
@@ -90,7 +96,7 @@ pub struct Options {
     pub labels: Vec<str> = []
     /// Write the result to this file as a web page.
     pub html: str = ""
-    pub compare: diff.Options = diff.Options {}
+    pub compare: Compare = Compare {}
     /// Compare the values of data files and not their text.
     pub by_meaning: bool = false
     /// The type of the files, if the user gives it: "text" or a data format.
@@ -143,6 +149,9 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "-b" | "--ignore-space-change" => { o.compare.space = .Change; compares = true }
             "-B" | "--ignore-blank-lines" => { o.compare.ignore_blank = true; compares = true }
             "-i" | "--ignore-case" => { o.compare.ignore_case = true; compares = true }
+            "--ignore-text" => { o.compare.hide.add_pattern(value(args, mut i, arg)?)?; compares = true }
+            "--ignore-preset" => { o.compare.hide.add_preset(value(args, mut i, arg)?)?; compares = true }
+            "--same-text" => { o.compare.hide.add_same(value(args, mut i, arg)?)?; compares = true }
             "--by-meaning" => { o.by_meaning = true; compares = true }
             "--as" => {
                 o.kind = value(args, mut i, arg)?

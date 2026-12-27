@@ -25,7 +25,7 @@ fn area_id() -> ui.Id { ui.key("window").child("root").child("area") }
 pub fn draw_desk(d: Desk, mut v: ui.View<Msg>) {
     let g = d.geo_in(v.width(), v.height(), v.measure_text(TEN, d.theme().mono(d.theme().size)) / 10.0)
     v.row("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        if d.setup.open { draw_setup(d, g.w, mut v) } else if d.starting { draw_start(d.start, g.w, mut v) } else if d.listing { draw_files(d.files, g, mut v) } else if d.viewing() { draw_pics(d, g, mut v) } else { draw(d.app, g, mut v) }
+        if d.setup.open { draw_setup(d, g.w, mut v) } else if d.starting { draw_start(d.start, g.w, mut v) } else if d.listing { draw_files(d.files, g, d.set.hides(), mut v) } else if d.viewing() { draw_pics(d, g, mut v) } else { draw(d.app, g, d.set.hides(), mut v) }
         if d.panel { draw_settings(d, mut v) } else if d.ruling() { draw_rules(d, mut v) }
     }
 }
@@ -44,7 +44,7 @@ fn Desk.geo_in(d: Desk, w: f32, h: f32, cell_w: f32) -> Geo {
     }
 }
 
-priv fn draw(a: App, g: Geo, mut v: ui.View<Msg>) {
+priv fn draw(a: App, g: Geo, hides: bool, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(a.theme.ground()) })
     v.col("root", ui.Box { style: root, w: .Fixed { pt: g.w }, h: .Fill }) { mut v =>
         header(a, g, mut v)
@@ -59,7 +59,7 @@ priv fn draw(a: App, g: Geo, mut v: ui.View<Msg>) {
         }
         area_input(g, dragging(a), mut v)
         details(a, g, mut v)
-        footer(a, g, mut v)
+        footer(a, g, hides, mut v)
     }
     window_keys(mut v)
 }
@@ -124,36 +124,42 @@ priv fn word_button(t: Theme, key: str, label: str, width: f32, move msg: Msg, m
     v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: 26.0 }, button, move msg)
 }
 
-/// A field with one line of text. The text moves to the left when the caret is after the end.
 priv fn find_field(a: App, g: Geo, field: u64, mut v: ui.View<Msg>) {
+    line_field(a.theme, "field${field}", a.find.fields[field], a.find.typing && a.find.field == field, field_w(g), field, false, mut v)
+}
+
+/// A field with one line of text. The text moves to the left when the caret is after the end.
+/// `field` is its number in the search bar, or in the settings if `hides` is true.
+fn line_field(t: Theme, key: str, p: Pane, has_keys: bool, width: f32, field: u64, hides: bool, mut v: ui.View<Msg>) {
     let clip = v.style(ui.Style { clip_children: true })
-    let has_keys = a.find.typing && a.find.field == field
     let height: f32 = 26.0
-    let width = field_w(g)
-    v.stack("field${field}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fixed { pt: height } }) { mut v =>
-        let line = a.find.fields[field].line_text(0)
+    v.stack(key, ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fixed { pt: height } }) { mut v =>
+        let line = p.line_text(0)
         let y = (height - CELL_H) / 2.0
         let cell_w = v.measure_text(TEN, ui.Font.sized(13.0, ui.FACE_MONO)) / 10.0
-        let caret = a.find.fields[field].caret_column().to_f32() * cell_w
+        let caret = p.caret_column().to_f32() * cell_w
         let shift = std.num.max<f32>(caret - (width - FIELD_PAD * 2.0 - 2.0), 0.0)
-        let ring = if has_keys { a.theme.signal() } else { a.theme.text().with_alpha(0.16) }
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), radius: height / 2.0, fill: a.theme.ground(), border_w: 1.0, border_color: ring })
+        let ring = if has_keys { t.signal() } else { t.text().with_alpha(0.16) }
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), radius: height / 2.0, fill: t.ground(), border_w: 1.0, border_color: ring })
         v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v =>
             if line.len == 0 {
-                v.paint_text(a.find.fields[field].name, ui.PaintText { at: ui.Rect.new(FIELD_PAD + 4.0, y, width, CELL_H), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: a.theme.ash() })
+                v.paint_text(p.name, ui.PaintText { at: ui.Rect.new(FIELD_PAD + 4.0, y, width, CELL_H), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: t.ash() })
             }
             if has_keys {
-                let r = a.find.fields[field].range()
-                let x0 = column_of(line, r.start, a.find.fields[field].tab).to_f32() * cell_w
-                let x1 = column_of(line, r.end, a.find.fields[field].tab).to_f32() * cell_w
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + x0 - shift, y + 1.0, x1 - x0, CELL_H - 2.0), fill: a.theme.text().with_alpha(0.22) })
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + caret - shift, y + 2.0, 2.0, CELL_H - 4.0), fill: a.theme.text(), radius: 1.0 })
+                let r = p.range()
+                let x0 = column_of(line, r.start, p.tab).to_f32() * cell_w
+                let x1 = column_of(line, r.end, p.tab).to_f32() * cell_w
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + x0 - shift, y + 1.0, x1 - x0, CELL_H - 2.0), fill: t.text().with_alpha(0.22) })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + caret - shift, y + 2.0, 2.0, CELL_H - 4.0), fill: t.text(), radius: 1.0 })
             }
-            text_line(Theme { light: a.theme.light }, line, [], a.find.fields[field].tab, FIELD_PAD - shift, y, cell_w, width, mut v)
+            text_line(Theme { light: t.light }, line, [], p.tab, FIELD_PAD - shift, y, cell_w, width, mut v)
         }
         v.on_input { move e =>
             match e.kind {
-                .Down { button, clicks } if button is .Left => .Send(.Field { field, column: (e.x - FIELD_PAD + shift) / cell_w, clicks })
+                .Down { button, clicks } if button is .Left => {
+                    let column = (e.x - FIELD_PAD + shift) / cell_w
+                    .Send(if hides { .HideField { field, column, clicks } } else { .Field { field, column, clicks } })
+                }
                 _ => .Pass
             }
         }
@@ -517,7 +523,8 @@ fn strip_view(t: Theme, y: f32, h: f32, mut v: ui.View<Msg>) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.5, y, STRIP - 1.0, std.num.max<f32>(h, 8.0)), radius: 4.0, fill: t.text().with_alpha(0.04), border_w: 1.0, border_color: t.text().with_alpha(0.3) })
 }
 
-priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
+/// `hides` is true if the settings have text to ignore.
+priv fn footer(a: App, g: Geo, hides: bool, mut v: ui.View<Msg>) {
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
     let keys = if a.meaning { "⌥⌘↑↓ change   ⌘F find   ⌥⌘E text   ⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
@@ -529,6 +536,7 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     if a.has_meaning() { chips.push(Chip { label: if a.has_bytes() { "Hex" } else if a.has_table() { "Table" } else { "By meaning" }, width: if a.has_bytes() { 46.0 } else if a.has_table() { 56.0 } else { 88.0 }, on: a.meaning, msg: .Meaning }) }
     if a.table { chips.push(Chip { label: "Columns", width: 70.0, on: a.rows.ruled, msg: .Rule { what: .Show } }) }
     if !a.merges() && !a.meaning && !a.hex { chips.push(space_chip(!(a.compare.space is .Exact))) }
+    if hides && !a.merges() && !a.hex { chips.push(hide_chip(!a.compare.hide.is_empty())) }
     if a.can_collapse() { chips.push(Chip { label: "Collapse", width: 72.0, on: a.collapse, msg: .Set { what: .Collapse { on: !a.collapse } } }) }
     if !a.table && !a.hex { chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } }) }
     chips.push(Chip { label: "Find", width: 50.0, on: a.find.open, msg: if a.find.open { .Find { what: .Close } } else { .Find { what: .Open } } })
@@ -541,6 +549,9 @@ pub struct Chip { pub label: str, pub width: f32, pub on: bool, pub msg: Msg }
 fn space_chip(on: bool) -> Chip {
     Chip { label: "Ignore spaces", width: 100.0, on, msg: .Set { what: .Space { space: if on { .Exact } else { .All } } } }
 }
+
+/// The switch for the presets and the patterns of the settings.
+fn hide_chip(on: bool) -> Chip { Chip { label: "Ignore text", width: 84.0, on, msg: .Set { what: .Hide { on: !on } } } }
 
 /// The words of the bar at the bottom.
 pub struct Foot {

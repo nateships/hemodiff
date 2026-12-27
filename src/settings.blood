@@ -23,6 +23,11 @@ pub struct Settings {
     pub space: diff.Space = .Exact
     pub blank: bool = false
     pub ignore_case: bool = false
+    /// Ignore the presets and the patterns. They stay in the settings while this is off.
+    pub hide: bool = true
+    pub presets: Vec<str> = []
+    pub patterns: Vec<str> = []
+    pub same: Vec<str> = []
     /// Offer the setup of Git on the start screen.
     pub card: bool = true
 }
@@ -41,6 +46,9 @@ pub enum SetDo {
     Blank { on: bool }
     Case { on: bool }
     Card { on: bool }
+    Hide { on: bool }
+    /// Add something to ignore, or remove it.
+    Ignore { kind: HideKind, text: str, on: bool }
     /// Use a font family. An empty name is the font of the system.
     Font { name: str }
     /// Show the menu of the fonts.
@@ -64,30 +72,71 @@ fn Settings.apply(mut s: Settings, what: SetDo) {
         .Blank { on } => s.blank = on
         .Case { on } => s.ignore_case = on
         .Card { on } => s.card = on
+        .Hide { on } => s.hide = on
+        .Ignore { kind, text, on } => {
+            match kind { .Preset => put_name(mut s.presets, text, on), .Pattern => put_name(mut s.patterns, text, on), .Same => put_name(mut s.same, text, on) }
+            if on { s.hide = true }
+        }
         .Font { name } => s.font = name.clone()
         .Fonts | .Panel { .. } | .Read => {}
     }
 }
 
-fn Settings.compare(s: Settings) -> diff.Options {
-    diff.Options { space: s.space, ignore_blank: s.blank, ignore_case: s.ignore_case }
+/// Add a text to a list, or remove it.
+priv fn put_name(mut list: Vec<str>, text: str, on: bool) {
+    let out: Vec<str> = []
+    for t in list { if t != text { out.push(t.clone()) } }
+    if on { out.push(text.clone()) }
+    list = move out
 }
 
+fn Settings.compare(s: Settings) -> Compare {
+    let c = Compare { space: s.space, ignore_blank: s.blank, ignore_case: s.ignore_case }
+    if s.hide {
+        // A line of the settings file that is not correct does nothing.
+        for text in s.presets { let _ = c.hide.takes(.Preset, text) }
+        for text in s.patterns { let _ = c.hide.takes(.Pattern, text) }
+        for text in s.same { let _ = c.hide.takes(.Same, text) }
+    }
+    c
+}
+
+/// True if there is something to ignore, also while it is off.
+fn Settings.hides(s: Settings) -> bool { !s.presets.is_empty() || !s.patterns.is_empty() || !s.same.is_empty() }
+
 /// True if the two settings make the same comparison.
-fn Settings.agrees(s: Settings, o: Settings) -> bool { s.space == o.space && s.blank == o.blank && s.ignore_case == o.ignore_case }
+fn Settings.agrees(s: Settings, o: Settings) -> bool { s.space == o.space && s.blank == o.blank && s.ignore_case == o.ignore_case && s.hide == o.hide && s.presets == o.presets && s.patterns == o.patterns && s.same == o.same }
+
+/// Use the comparison options of other settings.
+priv fn Settings.compare_as(mut s: Settings, o: Settings) {
+    s.space = o.space
+    s.blank = o.blank
+    s.ignore_case = o.ignore_case
+    s.hide = o.hide
+    s.presets = o.presets.clone()
+    s.patterns = o.patterns.clone()
+    s.same = o.same.clone()
+}
 
 /// Add the comparison options of the command line. They are only for one window.
-fn Settings.add(mut s: Settings, o: diff.Options) {
+fn Settings.add(mut s: Settings, o: Compare) {
     if o.space != .Exact { s.space = o.space }
     s.blank = s.blank || o.ignore_blank
     s.ignore_case = s.ignore_case || o.ignore_case
+    for text in o.hide.presets { s.apply(.Ignore { kind: .Preset, text: text.clone(), on: true }) }
+    for text in o.hide.patterns { s.apply(.Ignore { kind: .Pattern, text: text.clone(), on: true }) }
+    for text in o.hide.same { s.apply(.Ignore { kind: .Same, text: text.clone(), on: true }) }
 }
 
 /// The text of the settings file: one name and its value on each line.
 fn Settings.text(s: Settings) -> str {
     let look = match s.look { .System => "system", .Dark => "dark", .Light => "light" }
     let space = match s.space { .All => "all", .Change => "change", _ => "exact" }
-    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncollapse = ${s.collapse}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n"
+    let hides = "ignore-text = ${s.hide}\n"
+    for name in s.presets { hides.push("ignore-preset = ${name}\n") }
+    for text in s.patterns { hides.push("ignore-pattern = ${text}\n") }
+    for text in s.same { hides.push("same-text = ${text}\n") }
+    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncollapse = ${s.collapse}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n${hides}"
 }
 
 /// Read the text of a settings file. A line that is not correct keeps the normal value.
@@ -111,6 +160,10 @@ fn settings_of(text: str) -> Settings {
             "ignore-space" => s.space = if value == "all" { .All } else if value == "change" { .Change } else { .Exact }
             "ignore-blank-lines" => s.blank = on
             "ignore-case" => s.ignore_case = on
+            "ignore-text" => s.hide = value != "false"
+            "ignore-preset" => put_name(mut s.presets, value, true)
+            "ignore-pattern" => put_name(mut s.patterns, value, true)
+            "same-text" => put_name(mut s.same, value, true)
             "git-card" => s.card = value != "false"
             _ => {}
         }
@@ -149,7 +202,7 @@ fn Desk.theme(d: Desk) -> Theme {
 }
 
 /// Use the settings of the user, and the comparison options of the command line.
-fn Desk.settle(mut d: Desk, set: Settings, o: diff.Options) {
+fn Desk.settle(mut d: Desk, set: Settings, o: Compare) {
     d.stored = set.clone()
     d.set = set.clone()
     d.set.add(o)
@@ -175,7 +228,7 @@ fn Desk.change(mut d: Desk, what: SetDo) -> bool needs { std.sys.Fs, std.sys.Env
         if file == d.stored { return false }
         d.set = file.clone()
         // The options of the command line stay until the file gets new ones.
-        if file.agrees(d.stored) { d.set.space = before.space; d.set.blank = before.blank; d.set.ignore_case = before.ignore_case }
+        if file.agrees(d.stored) { d.set.compare_as(before) }
     } else {
         d.set.apply(what)
         file.apply(what)
@@ -190,10 +243,51 @@ fn Desk.change(mut d: Desk, what: SetDo) -> bool needs { std.sys.Fs, std.sys.Env
 /// Compare with the new options. A merge always compares the exact text.
 priv fn Desk.compare_again(mut d: Desk) needs { std.sys.Fs, std.sys.Process } {
     if !d.app.merges() {
-        d.app.compare = if d.app.meaning { meant(d.set.compare()) } else { d.set.compare() }
+        d.app.compare = if d.app.meaning { meant(d.set.compare(), d.app.table) } else { d.set.compare() }
         d.app.rediff()
         d.app.scroll_by(0.0)
     }
     d.files.compare = d.set.compare()
     if d.listing && !d.starting { d.files.refresh() }
+}
+
+/// An input for the fields of the text to ignore. The result is false if the input is for
+/// something else.
+fn Desk.hide_on(mut d: Desk, msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
+    match msg {
+        .HideField { field, column, clicks } => {
+            d.hiding = .Some(field)
+            d.hide_fields[field].press_column(column, clicks)
+            cmds.focus(area_id())
+            return true
+        }
+        .AddHide { field } => { d.add_hide(field); cmds.focus(area_id()); return true }
+        .Down { .. } => { d.hiding = .None; return false }
+        _ => {}
+    }
+    let .Some(f) = d.hiding else { return false }
+    match msg {
+        .Key { key, mods, .. } => {
+            if key is .Escape { d.hiding = .None }
+            else if key is .Enter { d.add_hide(f) }
+            else if d.listing { let _ = d.hide_fields[f].field_key(key, mods, mut d.files.asks) }
+            else { let _ = d.hide_fields[f].field_key(key, mods, mut d.app.asks) }
+        }
+        .Text { text, .. } => d.hide_fields[f].field_text(text)
+        _ => return false
+    }
+    true
+}
+
+/// Add the text in a field to the settings. A text that is not correct stays in the field.
+priv fn Desk.add_hide(mut d: Desk, field: u64) {
+    let text = std.text.trim(d.hide_fields[field].doc.to_str()).clone()
+    d.hiding = .Some(field)
+    if text == "" { return }
+    let kind: HideKind = if field == 0 { .Pattern } else { .Same }
+    let hide = Hide {}
+    let problem = hide.takes(kind, text)
+    if problem != "" { d.tell("${std.text.ascii_upper_str(problem[0..1].clone())}${problem[1..problem.len].clone()}."); return }
+    d.set_asks.push(.Ignore { kind, text, on: true })
+    d.hide_fields[field] = Pane.new(d.hide_fields[field].name, "")
 }

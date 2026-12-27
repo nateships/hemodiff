@@ -88,7 +88,7 @@ fn page_of(pages: Vec<u64>, line: u64) -> u64 {
 fn App.has_pages(a: App) -> bool { !a.panes[0].pages.is_empty() || !a.panes[a.panes.len() - 1].pages.is_empty() }
 
 /// A comparison of the text of two PDF files.
-fn pdf_app(left: Raw, right: Raw, compare: diff.Options) -> App fails { BadUsage } {
+fn pdf_app(left: Raw, right: Raw, compare: Compare) -> App fails { BadUsage } {
     let a = pdf_text(left.name, left.bytes.view_of())?
     let b = pdf_text(right.name, right.bytes.view_of())?
     let v = App.new(paper_pane(left, a), paper_pane(right, b), compare)

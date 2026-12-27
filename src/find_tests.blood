@@ -1,6 +1,6 @@
 namespace hemodiff
 
-priv fn found(text: str, other: str) -> App { App.new(Pane.new("l", text.clone()), Pane.new("r", other.clone()), diff.Options {}) }
+priv fn found(text: str, other: str) -> App { App.new(Pane.new("l", text.clone()), Pane.new("r", other.clone()), Compare {}) }
 
 priv fn typed(mut a: App, text: str) {
     let cmds = ui.Cmds<Msg>.new()

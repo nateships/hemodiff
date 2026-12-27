@@ -3,7 +3,7 @@ namespace hemodiff
 
 /// Compare two folders, archives or databases and make the list.
 fn load_files(o: Options, move trees: Vec<Tree>) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare, rules: o.rules.clone(), pixels: o.pixels }
+    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare.clone(), rules: o.rules.clone(), pixels: o.pixels }
     f.scan()?
     f.step_first()
     f
@@ -98,8 +98,8 @@ priv fn Files.pair_of(f: Files, path: str, old: Vec<u8>, new: Vec<u8>) -> Entry 
         let t = data_values(from, to, kinds, path, path, f.rules)?
         let a = std.bytes.of_str(t.left)
         let b = std.bytes.of_str(if t.rows.seen == "" { t.right } else { t.rows.seen })
-        let c = diff.compare(a, b, meant(f.compare), 0)
-        let s = c.visible_stats(a, b)
+        let c = compare_texts(a, b, meant(f.compare, true), ("", ""), 0)
+        let s = c.stats(a, b)
         e.added = s.added
         e.deleted = s.deleted
         if !c.changed(a, b) { e.state = .Same }
@@ -111,15 +111,15 @@ priv fn Files.pair_of(f: Files, path: str, old: Vec<u8>, new: Vec<u8>) -> Entry 
 }
 
 /// Compare the content of a file. `state` is the state if the content is different.
-fn entry_of(path: str, state: FileState, old: Vec<u8>, new: Vec<u8>, compare: diff.Options) -> Entry {
+fn entry_of(path: str, state: FileState, old: Vec<u8>, new: Vec<u8>, compare: Compare) -> Entry {
     let a = old.view_of()
     let b = new.view_of()
     let e = Entry { path: path.clone(), state }
     if state is .Changed && a.eq(b) { e.state = .Same; return e }
     if binary(a) || binary(b) { e.note = binary_note(path); return e }
-    let c = diff.compare(a, b, compare, 0)
+    let c = compare_texts(a, b, compare, (language_in(path, a), language_in(path, b)), 0)
     if state is .Changed && !c.changed(a, b) { e.state = .Same; return e }
-    let s = c.visible_stats(a, b)
+    let s = c.stats(a, b)
     e.added = s.added
     e.deleted = s.deleted
     e

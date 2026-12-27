@@ -44,7 +44,7 @@ priv fn split(text: str, by: str) -> Vec<str> {
 fn load_git(dir: str, o: Options) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     let root = git_line(dir, ["rev-parse", "--show-toplevel"])?
     let g = Git { root, old: tree_of(dir, o.left)?, new: if o.right == "" { "" } else { tree_of(dir, o.right)? } }
-    let f = Files { left: o.left.clone(), right: if o.right == "" { "Working tree" } else { o.right.clone() }, compare: o.compare, git: g }
+    let f = Files { left: o.left.clone(), right: if o.right == "" { "Working tree" } else { o.right.clone() }, compare: o.compare.clone(), git: g }
     f.scan()?
     f.step_first()
     f
@@ -63,7 +63,7 @@ priv fn tree_of(dir: str, rev: str) -> str needs { std.sys.Process } fails { std
 }
 
 /// List the files that are different, in the order of their paths.
-fn scan_git(g: Git, compare: diff.Options) -> Vec<Entry> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+fn scan_git(g: Git, compare: Compare) -> Vec<Entry> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     let args: Vec<str> = ["diff", "--raw", "--numstat", "-z", "-M", "--no-abbrev", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", g.old.clone()]
     if g.new != "" { args.push(g.new.clone()) }
     args.push("--")
@@ -83,7 +83,7 @@ fn scan_git(g: Git, compare: diff.Options) -> Vec<Entry> needs { std.sys.Fs, std
     out
 }
 
-priv fn untracked(root: str, path: str, compare: diff.Options) -> Entry needs { std.sys.Fs } {
+priv fn untracked(root: str, path: str, compare: Compare) -> Entry needs { std.sys.Fs } {
     let full = std.path.join(root, path)
     try {
         if std.sys.Fs.lstat(full)?.kind is .Symlink { return Entry { path: path.clone(), state: .Odd, note: "a new link" } }

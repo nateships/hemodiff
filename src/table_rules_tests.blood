@@ -62,7 +62,7 @@ test "a near number has the text of its partner in the comparison, and its own t
 }
 
 test "a view marks only the numbers that are not near" {
-    let a = App.new(Pane.new("a.csv", "id,x,y\n1,1.00,5\n2,2.00,6\n"), Pane.new("b.csv", "id,x,y\n2,2.01,8\n1,1.01,5\n"), diff.Options {})
+    let a = App.new(Pane.new("a.csv", "id,x,y\n1,1.00,5\n2,2.00,6\n"), Pane.new("b.csv", "id,x,y\n2,2.01,8\n1,1.01,5\n"), Compare {})
     a.panes[0].path = "a.csv"
     a.panes[1].path = "b.csv"
     let v = a.meant(TableRules { keys: ["id"], near: .Some(near_of("0.1")?) })?
@@ -81,7 +81,7 @@ test "row pairs keep their order, and a large group is not slow" {
 }
 
 test "the panel changes the rules of a table, and the texts stay" {
-    let a = App.new(Pane.new("a.csv", "id,x\n1,1.00\n2,2.00\n"), Pane.new("b.csv", "id,x\n2,2.01\n1,1.00\n"), diff.Options {})
+    let a = App.new(Pane.new("a.csv", "id,x\n1,1.00\n2,2.00\n"), Pane.new("b.csv", "id,x\n2,2.01\n1,1.00\n"), Compare {})
     let d = Desk.one(move a)
     d.app.panes[0].path = "a.csv"
     d.app.panes[1].path = "b.csv"

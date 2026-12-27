@@ -113,7 +113,7 @@ test "files that are not text open as bytes" {
 }
 
 test "the user can see the bytes of two texts and go back" {
-    let d = Desk.one(App.new(Pane.new("a.txt", "one\r\ntwo\n"), Pane.new("b.txt", "one\ntwo\n"), diff.Options {}))
+    let d = Desk.one(App.new(Pane.new("a.txt", "one\r\ntwo\n"), Pane.new("b.txt", "one\ntwo\n"), Compare {}))
     let hex = place_of("Hex")
     d.speak(hex)
     assert d.app.hex && d.app.meaning && d.app.panes[0].language_label() == "Hex"

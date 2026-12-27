@@ -1,0 +1,150 @@
+namespace hemodiff
+
+priv fn hiding(presets: Vec<str>, patterns: Vec<str>) -> Compare fails { BadUsage } {
+    let c = Compare {}
+    for name in presets { c.hide.add_preset(name)? }
+    for text in patterns { c.hide.add_pattern(text)? }
+    c
+}
+
+/// The number of changes between two texts.
+priv fn changes(a: str, b: str, c: Compare, language: str) -> u64 {
+    let old = std.bytes.of_str(a)
+    let new = std.bytes.of_str(b)
+    compare_texts(old.view_of(), new.view_of(), c, (language.clone(), language.clone()), 3).chunks(old.view_of(), new.view_of()).len()
+}
+
+test "each form of a time does not count" {
+    let c = hiding(["time"], [])?
+    for (a, b) in [
+        ("2026-12-27", "2025-01-02"), ("2026-12-27T05:06:26Z", "2026-12-27T05:07:44.123Z"), ("2026-12-27 05:06:26,120", "2026-12-28 15:06:26,9")
+        ("2026-12-27T05:06:26+01:00", "2026-12-27T05:06:26-0800"), ("05:06:26", "5:06:27.5"), ("Dec 27 05:06:26", "Jan  2 05:06:26")
+        ("27/Dec/2026:05:06:26 +0000", "28/Dec/2026:05:06:26 +0100")
+    ] { assert changes("[${a}] start\n", "[${b}] start\n", c, "") == 0 }
+    assert changes("[05:06:26] start\n", "[05:06:27] stop\n", c, "") == 1
+    assert changes("version 1.2.3\n", "version 1.2.4\n", c, "") == 1
+}
+
+test "IDs and addresses do not count, but numbers do" {
+    let c = hiding(["uuid", "address"], [])?
+    assert changes("id 123e4567-e89b-12d3-a456-426614174000 at 0x7ffee3b0\n", "id 00000000-e89b-12d3-a456-426614174000 at 0x7ffee3c8\n", c, "") == 0
+    assert changes("mask 0xff\n", "mask 0xfe\n", c, "") == 1
+}
+
+test "comments do not count, on their own lines and after code" {
+    let c = hiding(["comments"], [])?
+    assert changes("let a = 1\nlet b = 2\n", "// The first.\nlet a = 1 // one\n/* two\n   lines */\nlet b = 2\n", c, "rust") == 0
+    assert changes("let a = \"// one\"\n", "let a = \"// two\"\n", c, "rust") == 1
+    // A text with no language has no comments.
+    assert changes("// one\n", "// two\n", c, "") == 1
+}
+
+test "an empty line of the text counts, unless the user ignores it" {
+    let c = hiding([], ["id=\\d+"])?
+    assert changes("id=1\none\n", "id=2\n\none\n", c, "") == 1
+    c.ignore_blank = true
+    assert changes("id=1\none\n", "id=2\n\none\n", c, "") == 0
+}
+
+test "the last line can lose its text" {
+    let c = hiding([], ["id=\\d+"])?
+    assert changes("one\nid=1", "one\nid=2\n", c, "") == 0
+    assert changes("one\nid=1", "two\nid=2", c, "") == 1
+    assert changes("one\n", "one\nid=2", c, "") == 0
+}
+
+test "a pattern that is not correct is a usage error" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.write("/a", std.bytes.of_str("05:06:26 one\ntwo\n"))?
+        std.sys.Fs.write("/b", std.bytes.of_str("05:06:27 one\nTwo\n"))?
+        assert run(["--ignore-text", "(", "/a", "/b"]) is .Exit(2)
+        assert run(["--ignore-text", "", "/a", "/b"]) is .Exit(2)
+        assert run(["--ignore-preset", "date", "/a", "/b"]) is .Exit(2)
+        assert run(["--ignore-preset", "time", "/a", "/b"]) is .Exit(1)
+        assert run(["--ignore-preset", "time", "--ignore-text", "[Tt]wo", "/a", "/b"]) is .Exit(0)
+        assert run(["--ignore-preset", "time", "/a", "/b", "/b"]) is .Exit(2)
+    }
+}
+
+test "a patch has the lines of the files" {
+    let a = std.bytes.of_str("05:06:26 one\ntwo\n05:06:28 end\n")
+    let b = std.bytes.of_str("05:07:00 one\nTwo\n05:07:01 end\n")
+    let c = compare_texts(a.view_of(), b.view_of(), hiding(["time"], [])?, ("", ""), 3)
+    assert unified(a.view_of(), b.view_of(), c, "a", "b", 3, false, []).into_str_lossy() == "--- a\n+++ b\n@@ -1,3 +1,3 @@\n 05:06:26 one\n-two\n+Two\n 05:06:28 end\n"
+    let s = c.stats(a.view_of(), b.view_of())
+    assert s.added == 1 && s.deleted == 1
+}
+
+test "the marks of words leave out the text that does not count" {
+    let a = App.new(Pane.new("l", "05:06:26 the old value\n"), Pane.new("r", "05:07:44 the new value\n"), hiding(["time"], [])?)
+    assert a.links[0].words.left == [ui.doc.ByteSpan { start: 13, end: 16 }]
+    assert a.links[0].words.right == [ui.doc.ByteSpan { start: 13, end: 16 }]
+}
+
+test "the settings keep the presets and the patterns" {
+    let s = Settings { hide: false, presets: ["time", "uuid"], patterns: ["id = \\d+", "x"], same: ["a = b=c"] }
+    assert settings_of(s.text()) == s
+    assert s.compare().hide.is_empty() && s.hides()
+    s.apply(.Ignore { kind: .Preset, text: "time", on: false })
+    s.apply(.Ignore { kind: .Pattern, text: "x", on: true })
+    assert s.hide && s.presets == ["uuid"] && s.patterns == ["id = \\d+", "x"]
+}
+
+test "the field adds a pattern, and keeps a pattern that is not correct" {
+    let d = Desk.one(App.new(Pane.new("a", "id=1\n"), Pane.new("b", "id=2\n"), Compare {}))
+    let cmds = ui.Cmds<Msg>.new()
+    let g = d.geo()
+    d.panel = true
+    desk_on(mut d, .HideField { field: 0, column: 0.0, clicks: 1 }, mut cmds)
+    desk_on(mut d, .Text { g, text: "id=(\n" }, mut cmds)
+    desk_on(mut d, .Key { g, key: .Enter, mods: ui.Mods {} }, mut cmds)
+    assert d.app.note.starts_with("The pattern 'id=('") && d.set_asks.is_empty()
+    desk_on(mut d, .Key { g, key: .Backspace, mods: ui.Mods {} }, mut cmds)
+    desk_on(mut d, .Text { g, text: "\\d" }, mut cmds)
+    desk_on(mut d, .AddHide { field: 0 }, mut cmds)
+    assert d.set_asks.len() == 1 && d.hide_fields[0].doc.len() == 0
+    assert d.app.panes[0].doc.text() == "id=1\n"
+    // Escape leaves the field first, and then it closes the panel.
+    desk_on(mut d, .Key { g, key: .Escape, mods: ui.Mods {} }, mut cmds)
+    assert d.panel && d.hiding is .None
+    desk_on(mut d, .Key { g, key: .Escape, mods: ui.Mods {} }, mut cmds)
+    assert !d.panel
+}
+
+test "a known name does not count, on both sides" {
+    let c = Compare {}
+    c.hide.add_same("id=key")?
+    assert changes("the id of getId\n", "the key of getId\n", c, "") == 0
+    assert changes("key and id\n", "id and key\n", c, "") == 0
+    // "id" is a part of "width". The two lines are equal, so they stay equal.
+    assert changes("width\none\n", "width\ntwo\n", c, "") == 1
+    assert changes("id one\n", "key two\n", c, "") == 1
+    let a = App.new(Pane.new("l", "an old id = 1\n"), Pane.new("r", "an old key = 2\n"), c)
+    assert a.links[0].words.left == [ui.doc.ByteSpan { start: 12, end: 13 }]
+    assert a.links[0].words.right == [ui.doc.ByteSpan { start: 13, end: 14 }]
+}
+
+test "one name of a pair can contain the other name" {
+    for pair in ["id=user_id", "user_id=id"] {
+        let c = Compare {}
+        c.hide.add_same(pair)?
+        assert changes("id = 1\n", "user_id = 1\n", c, "") == 0
+        assert changes("user_id = 1\n", "id = 1\n", c, "") == 0
+        assert changes("id = 1\n", "user_id = 2\n", c, "") == 1
+    }
+}
+
+test "a pair needs two different texts" {
+    for pair in ["id", "id=", "=key", "id=id"] { let h = Hide {}; assert h.takes(.Same, pair) != "" }
+    // Only the first sign divides the two texts.
+    assert names_of("a=b=c") == ("a", "b=c")
+}
+
+test "a known name can change the width of a column" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Test } {
+        std.sys.Fs.write("/a.csv", std.bytes.of_str("name,n\nAda,1\nBo,2\n"))?
+        std.sys.Fs.write("/b.csv", std.bytes.of_str("name,n\nAda Lovelace,1\nBo,2\n"))?
+        assert run(["--by-meaning", "--same-text", "Ada=Ada Lovelace", "/a.csv", "/b.csv"]) is .Exit(0)
+        assert run(["--by-meaning", "/a.csv", "/b.csv"]) is .Exit(1)
+    }
+}

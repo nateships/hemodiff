@@ -3,7 +3,7 @@ namespace hemodiff
 priv fn jumped(mut a: App, text: str) { a.open_jump(1); a.jump_text(text); a.jump_key(.Enter) }
 
 test "a line number goes to its line, and a number that is too large goes to the last line" {
-    let a = App.new(Pane.new("a.txt", "one\ntwo\n"), Pane.new("b.txt", "one\n\ttwo\nthree"), diff.Options {})
+    let a = App.new(Pane.new("a.txt", "one\ntwo\n"), Pane.new("b.txt", "one\n\ttwo\nthree"), Compare {})
     jumped(mut a, "x2:6")
     assert a.active == 1 && a.jump is .None
     assert a.panes[1].sel.caret == 6
@@ -32,7 +32,7 @@ test "the details name the encoding and the line endings" {
 }
 
 test "a language from the menu changes the texts that had the same language" {
-    let a = App.new(Pane.new("a.txt", "let x = 1\n"), Pane.new("b.txt", "let x = 2\n"), diff.Options {})
+    let a = App.new(Pane.new("a.txt", "let x = 1\n"), Pane.new("b.txt", "let x = 2\n"), Compare {})
     assert a.panes[0].language_label() == "Plain text" && a.panes[0].colors_of(0).is_empty()
     for i in 0..LANGUAGES.len() {
         if LANGUAGES[i].0 == "Rust" { a.speak(i) }

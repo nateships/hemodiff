@@ -42,7 +42,7 @@ fn App.meant(a: App, rules: TableRules) -> App fails { BadUsage } {
     }
     let values = data_values(a.panes[0].doc.text(), a.panes[1].doc.text(), a.kinds(), a.panes[0].name, a.panes[1].name, rules)?
     let language = if values.table { "plain" } else { "yaml" }
-    let v = App.new(value_pane(a.panes[0], values.left, language), value_pane(a.panes[1], values.right, language), meant(a.compare))
+    let v = App.new(value_pane(a.panes[0], values.left, language), value_pane(a.panes[1], values.right, language), meant(a.compare, values.table))
     // The rows of a table need a different search for what changed in them.
     if values.table { v.table = true; v.head = values.head; v.rows = values.rows.clone(); if !values.missing.is_empty() { v.note = "A rule has no effect: ${values.missing[0]}." }; v.rediff() }
     v.follow(a)

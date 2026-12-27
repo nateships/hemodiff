@@ -47,7 +47,7 @@ pub struct Files {
     pub right: str = ""
     /// The two folders, archives or databases. It is empty for a Git repository.
     pub trees: Vec<Tree> = []
-    pub compare: diff.Options = diff.Options {}
+    pub compare: Compare = Compare {}
     pub rules: TableRules = TableRules {}
     /// The tolerance for the pixels of images.
     pub pixels: u8 = 0
@@ -223,7 +223,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Step { n } => { f.note = ""; f.step(n) }
         .Close => f.asks.push(.Quit)
         .Back => f.asks.push(.Back)
-        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } => {}
+        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } => {}
     }
 }
 
@@ -326,6 +326,9 @@ pub struct Desk {
     pub setup: Setup = Setup {}
     /// True while the panel of the settings shows.
     pub panel: bool = false
+    /// The fields for a new pattern to ignore and for a known name, and the one that has the keys.
+    pub hide_fields: Vec<Pane> = [Pane.new("A pattern, such as id=\\d+", ""), Pane.new("old=new", "")]
+    pub hiding: Option<u64> = .None
     /// True if macOS uses its dark look.
     pub night: bool = true
 }
@@ -335,19 +338,20 @@ fn Desk.one(move app: App) -> Desk { Desk { app } }
 fn Desk.list(move files: Files) -> Desk { Desk { app: blank(), files, listing: true } }
 
 /// A comparison of nothing, for a window that shows something else.
-fn blank() -> App { App.new(Pane.new("", ""), Pane.new("", ""), diff.Options {}) }
+fn blank() -> App { App.new(Pane.new("", ""), Pane.new("", ""), Compare {}) }
 
 /// True if there is nothing behind what the window shows, so ⌘W closes the window.
 fn Desk.at_end(d: Desk) -> bool { d.starting || (!d.home && (d.listing || !d.app.child)) }
 
 pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Set { what } {
-        if what is .Panel { open } { d.panel = open && !d.panel } else { d.set_asks.push(what.clone()) }
+        if what is .Panel { open } { d.panel = open && !d.panel; d.hiding = .None } else { d.set_asks.push(what.clone()) }
         // The keys go to the texts again.
         if !d.starting { cmds.focus(area_id()) }
         return
     }
     if msg is .Rule { what } { d.rule_on(what); cmds.focus(area_id()); return }
+    if d.hide_on(msg, mut cmds) { return }
     if msg is .Setup { what } { d.setup.asks.push(what); return }
     if msg is .Tick { d.set_asks.push(.Read) }
     if d.setup.open {

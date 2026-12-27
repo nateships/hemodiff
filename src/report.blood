@@ -22,7 +22,7 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
             if s.inode == page.inode && s.dev == page.dev { fail BadUsage { message: "--html would replace '${path}', which is a file to compare" } }
         }
     }
-    let w = Paper { html: o.html != "" }
+    let w = Paper { html: o.html != "", hide: o.compare.hide.clone() }
     let status = report_paths(o, mut w)?
     // Without a comparison there is nothing to write.
     if w.html && (status != TROUBLE || !w.list.is_empty()) { std.sys.Fs.write(o.html, w.page(o).into_vec())? }
@@ -182,7 +182,7 @@ priv fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left:
                 std.sys.Stdio.eprintln("hemodiff: --key, --skip-column and --number-tolerance need two CSV or TSV files")
                 return TROUBLE
             }
-            if kinds.0 == "" || (!o.by_meaning && !table_kind(kinds.0)) { return report_lines(o, mut w, o.compare, a, b, b, left, right, "", [], .None)? }
+            if kinds.0 == "" || (!o.by_meaning && !table_kind(kinds.0)) { return report_lines(o, mut w, o.compare, a, b, b, left, right, "", [], (language_in(old_path, a), language_in(new_path, b)), .None)? }
             let v = data_values(from, to, kinds, left, right, o.rules)?
             if named && !v.missing.is_empty() {
                 for text in v.missing { std.sys.Stdio.eprintln("hemodiff: ${text}") }
@@ -191,13 +191,13 @@ priv fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left:
             let head = if v.table { "The tables, with their columns in line" } else { "The values, in the order of their keys" }
             let shown = std.bytes.of_str(v.right).view_of()
             let seen = if v.rows.seen == "" { shown } else { std.bytes.of_str(v.rows.seen).view_of() }
-            return report_lines(o, mut w, meant(o.compare), std.bytes.of_str(v.left).view_of(), shown, seen, left, right, head, [], if v.table { .Some(v.rows.clone()) } else { .None })?
+            return report_lines(o, mut w, meant(o.compare, v.table), std.bytes.of_str(v.left).view_of(), shown, seen, left, right, head, [], ("", ""), if v.table { .Some(v.rows.clone()) } else { .None })?
         } catch {
             BadUsage { message } => std.sys.Stdio.eprintln("hemodiff: ${message}. This is a comparison of the text")
             _ => ?
         }
     }
-    report_lines(o, mut w, o.compare, a, b, b, left, right, "", [], .None)?
+    report_lines(o, mut w, o.compare, a, b, b, left, right, "", [], (language_in(old_path, a), language_in(new_path, b)), .None)?
 }
 
 /// Compare the text of two PDF files that are not the same.
@@ -212,7 +212,7 @@ priv fn report_pdf(o: Options, mut w: Paper, a: [u8], b: [u8], left: str, right:
         w.say("PDF files ${left} and ${right} have the same text, but they differ")?
         return DIFFERENT
     }
-    report_lines(o, mut w, o.compare, std.bytes.of_str(old.text).view_of(), std.bytes.of_str(new.text).view_of(), std.bytes.of_str(new.text).view_of(), left, right, "The text of the PDF files", new.pages, .None)?
+    report_lines(o, mut w, o.compare, std.bytes.of_str(old.text).view_of(), std.bytes.of_str(new.text).view_of(), std.bytes.of_str(new.text).view_of(), left, right, "The text of the PDF files", new.pages, ("", ""), .None)?
 }
 
 /// Compare the bytes of two files that are not the same.
@@ -227,8 +227,8 @@ priv fn report_hex(o: Options, mut w: Paper, a: [u8], b: [u8], left: str, right:
         return DIFFERENT
     }
     if w.html {
-        let from = Half { name: left.clone(), text: std.bytes.Bytes.from_vec(std.bytes.of_str(h.left)), starts: line_starts(std.bytes.of_str(h.left).view_of()), at: h.left_at.clone() }
-        let to = Half { name: right.clone(), text: std.bytes.Bytes.from_vec(std.bytes.of_str(h.right)), starts: line_starts(std.bytes.of_str(h.right).view_of()), at: h.right_at.clone() }
+        let from = Half { name: left.clone(), text: std.bytes.Bytes.from_vec(std.bytes.of_str(h.left)), starts: starts_of(std.bytes.of_str(h.left).view_of()), at: h.left_at.clone() }
+        let to = Half { name: right.clone(), text: std.bytes.Bytes.from_vec(std.bytes.of_str(h.right)), starts: starts_of(std.bytes.of_str(h.right).view_of()), at: h.right_at.clone() }
         w.texts(from, to, hex_parts(h, o.context), "The bytes, with the place of each row in its file", .None)
         return DIFFERENT
     }
@@ -239,22 +239,23 @@ priv fn report_hex(o: Options, mut w: Paper, a: [u8], b: [u8], left: str, right:
 
 /// Compare two texts. `head` says what the texts are, and goes before a unified diff. The comparison uses `seen`
 /// and the output shows `b`. The two have the same number of lines, and are usually the same text.
-/// `pages` has the first line of each page of the right text, if it has pages.
-priv fn report_lines(o: Options, mut w: Paper, compare: diff.Options, a: [u8], b: [u8], seen: [u8], left: str, right: str, head: str, pages: Vec<u64>, rows: Option<RowMatch>) -> u8
+/// `pages` has the first line of each page of the right text, if it has pages. `languages` are for
+/// `compare_texts`.
+priv fn report_lines(o: Options, mut w: Paper, compare: Compare, a: [u8], b: [u8], seen: [u8], left: str, right: str, head: str, pages: Vec<u64>, languages: (str, str), rows: Option<RowMatch>) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
-    let c = diff.compare(a, seen, compare, o.context)
+    let c = compare_texts(a, seen, compare, languages, o.context)
     if !c.changed(a, seen) { return SAME }
     if o.brief {
         w.say("Files ${left} and ${right} differ")?
     } else if o.stat {
-        let s = c.visible_stats(a, seen)
+        let s = c.stats(a, seen)
         std.sys.Stdio.write_out("+${s.added} -${s.deleted} ${if right == "/dev/null" { left } else { right }}\n")?
     } else {
-        if !seen.eq(b) { c.right = line_starts(b) }
+        if !seen.eq(b) { c.right = starts_of(b) }
         if w.html {
-            let from = Half { name: left.clone(), text: diff.copy_bytes(a), starts: c.left.clone() }
-            let to = Half { name: right.clone(), text: diff.copy_bytes(b), starts: c.right.clone() }
+            let from = Half { name: left.clone(), text: diff.copy_bytes(a), starts: c.left.clone(), hidden: c.hidden[0].clone() }
+            let to = Half { name: right.clone(), text: diff.copy_bytes(b), starts: c.right.clone(), hidden: if seen.eq(b) { c.hidden[1].clone() } else { compare.hide.parts_of(b, languages.1) } }
             w.texts(from, to, parts_of(a, b, c, o.context, pages), head, rows)
             return DIFFERENT
         }
@@ -264,27 +265,20 @@ priv fn report_lines(o: Options, mut w: Paper, compare: diff.Options, a: [u8], b
     DIFFERENT
 }
 
-/// The start of each line, and the end of the text.
-priv fn line_starts(d: [u8]) -> Vec<u64> {
-    let out: Vec<u64> = [0]
-    for i in 0..d.len { if d[i] == '\n' { out.push(i + 1) } }
-    out
-}
-
 /// Unified format. The lines come from the inputs, so an ignore option never changes them.
-fn unified(a: [u8], b: [u8], c: diff.Comparison, left: str, right: str, context: u64, color: bool, pages: Vec<u64>) -> std.bytes.Bytes {
+fn unified(a: [u8], b: [u8], c: Seen, left: str, right: str, context: u64, color: bool, pages: Vec<u64>) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     paint(mut out, color, BOLD, "--- ${left}\n+++ ${right}\n")
     let at: u64 = 0
     while c.next(a, b, context, mut at) is .Some(h) {
         let page = ""
         for k in 0..h.parts() {
-            let e = h.part(c.edits.view_of(), k)
+            let e = h.part(c.found.edits.view_of(), k)
             if page == "" && !pages.is_empty() && !(e.op is .Equal) { page = " page ${page_of(pages, e.b_start) + 1}" }
         }
         paint(mut out, color, CYAN, "@@ -${range(h.a0, h.a1)} +${range(h.b0, h.b1)} @@${page}\n")
         for k in 0..h.parts() {
-            let e = h.part(c.edits.view_of(), k)
+            let e = h.part(c.found.edits.view_of(), k)
             match e.op {
                 .Equal => put_lines(mut out, a, c.left, e.a_start, e.a_len, " ", "")
                 .Delete => put_lines(mut out, a, c.left, e.a_start, e.a_len, "-", if color { RED } else { "" })

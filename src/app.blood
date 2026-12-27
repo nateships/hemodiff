@@ -94,6 +94,10 @@ pub enum Msg {
     /// ⌘W or Escape.
     Back
     Set { what: SetDo }
+    /// A click in a field for text to ignore, or the button to add the text. Field 0 is for a
+    /// pattern, and field 1 is for a known name.
+    HideField { field: u64, column: f32, clicks: u32 }
+    AddHide { field: u64 }
     /// An input of the start screen.
     Begin { what: StartDo }
     /// An input of the page for the setup of Git.
@@ -123,7 +127,7 @@ pub struct App {
     pub theme: Theme = Theme {}
     /// The conflicts of a merge. Their places are the marks of the result pane.
     pub conflicts: Vec<Conflict> = []
-    pub compare: diff.Options = diff.Options {}
+    pub compare: Compare = Compare {}
     pub geo: Geo = Geo {}
     pub row: f64 = 0.0
     pub scroll_x: f32 = 0.0
@@ -166,8 +170,8 @@ pub struct App {
 
 fn Side.ix(s: Side) -> u64 { match s { .Left => 0, .Right => 1 } }
 
-pub fn App.new(move left: Pane, move right: Pane, compare: diff.Options) -> App {
-    let a = App { panes: [move left, move right], compare }
+pub fn App.new(move left: Pane, move right: Pane, compare: Compare) -> App {
+    let a = App { panes: [move left, move right], compare: compare.clone() }
     for p in 0..2 { if a.panes[p].kind is .None { a.panes[p].detect() } }
     // Start in the text that the user can edit.
     if a.panes[0].read_only && !a.panes[1].read_only { a.active = 1 }
@@ -213,8 +217,10 @@ fn App.rediff(mut a: App) {
             links.push(move l)
             break
         }
-        let left = a.panes[k].doc.text()
-        let l = Link { chunks: if seen.is_empty() { chunks_of(left, a.panes[k + 1].doc.text(), a.compare) } else { chunks_of(left, a.rows.seen, a.compare) } }
+        let old = std.bytes.of_str(a.panes[k].doc.text())
+        let new = if seen.is_empty() { std.bytes.of_str(a.panes[k + 1].doc.text()) } else { std.bytes.of_str(a.rows.seen) }
+        let result = compare_texts(old.view_of(), new.view_of(), a.compare, (a.panes[k].lexer_name(), a.panes[k + 1].lexer_name()), 0)
+        let l = Link { chunks: result.chunks(old.view_of(), new.view_of()) }
         // The result is the right side of the first link and the left side of the second link.
         let side: Side = if k == 0 { .Right } else { .Left }
         let places: Vec<(u64, u64)> = []
@@ -233,8 +239,13 @@ fn App.rediff(mut a: App) {
             let (r0, r1) = a.panes[k + 1].bytes_of(c.b0, c.b1)
             let from = a.panes[k].doc.text()[l0..l1]
             let to = a.panes[k + 1].doc.text()[r0..r1]
+            let (m0, m1) = (l.words.left.len(), l.words.right.len())
             if a.table { a.rows.mark(c, from, l0, to, r0, seen, mut l.words) } else { mark_words(from, l0, to, r0, mut l.words) }
+            a.compare.hide.drop_renamed(a.panes[k].doc.text(), a.panes[k + 1].doc.text(), mut l.words, m0, m1)
         }
+        drop_hidden(mut l.words.left, result.hidden[0])
+        // The marks are places in the text of the pane, and not in `rows.seen`.
+        drop_hidden(mut l.words.right, if seen.is_empty() { result.hidden[1] } else { a.compare.hide.parts_of(std.bytes.of_str(a.panes[k + 1].doc.text()), "") })
         links.push(move l)
     }
     a.bands = if links.len() == 2 { bands_of_three(links[0].chunks, links[1].chunks) } else { bands_of(links[0].chunks) }
@@ -656,7 +667,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
-        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } => {}
+        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } => {}
     }
 }
 
