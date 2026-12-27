@@ -4,7 +4,7 @@ import { defineConfig } from "blume";
 // content/ goes to /docs.
 export default defineConfig({
   title: "hemodiff",
-  description: "Compare text files in the terminal and merge them side by side. For macOS.",
+  description: "Diff text, folders, Git changes and images, and merge text files.",
   basePath: "/docs",
   content: { sources: [] },
   github: { owner: "nateships", repo: "hemodiff", branch: "main", dir: "docs" },

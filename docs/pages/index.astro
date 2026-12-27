@@ -9,9 +9,13 @@ import Vessel from "../components/Vessel.astro";
 import "../components/page.css";
 
 const github = "https://github.com/nateships/hemodiff";
-const title = "hemodiff: compare in the terminal, merge side by side";
-const description =
-  "A diff and merge tool for macOS. The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.";
+// Each sentence is on its own line.
+const tagline = ["Diff anything.", "It’s in our blood."];
+// Only what the current release compares.
+const things = "Text, folders, Git changes, merges and images.";
+const about = "The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.";
+const title = `hemodiff: ${tagline.join(" ")}`;
+const description = `${things} ${about}`;
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
 
 const install = "brew install --cask nateships/tap/hemodiff";
@@ -60,8 +64,8 @@ const [, venous, , , , signal] = blood;
       </header>
 
       <main class="wrap intro">
-        <h1>Compare in the terminal. Merge side by side.</h1>
-        <p>The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.</p>
+        <h1>{tagline[0]} <br />{tagline[1]}</h1>
+        <p><strong>{things}</strong> {about}</p>
         <div class="install">
           <Command text={install} label="Copy the Homebrew install command" />
           <p>
