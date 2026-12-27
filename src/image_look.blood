@@ -60,10 +60,10 @@ fn pic_details(p: Pics, t: Theme, g: Geo, mut v: ui.View<Msg>) {
     let bright = v.style(ui.Style { color: .Some(t.text()), font: small })
     let quiet = v.style(ui.Style { color: .Some(t.ash()), font: small })
     let place = p.under()
-    let half = (g.w - GUTTER) / 2.0
+    let half = (g.w - PIC_GUTTER) / 2.0
     v.row("details", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: DETAILS_H } }) { mut v =>
         for i in 0u64..2 {
-            if i == 1 { v.stack("gap", ui.Box { w: .Fixed { pt: GUTTER }, h: .Fill }) { _ => } }
+            if i == 1 { v.stack("gap", ui.Box { w: .Fixed { pt: PIC_GUTTER }, h: .Fill }) { _ => } }
             v.row_at("side", i, ui.Box { w: .Fixed { pt: half }, h: .Fill, align: .Center, gap: 8.0 }) { mut v =>
                 v.stack("inset", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill }) { _ => }
                 if place is .Some((x, y)) {

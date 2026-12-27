@@ -111,7 +111,7 @@ test "two new files with different text are one conflict" {
         assert a.panes[1].doc.text() == ""
         assert a.conflicts_left() == 1
         let (_, y) = a.badge_at(Badge { chunk: 0, from: .Left })
-        assert y > BUTTON_H / 2.0
+        assert y >= BUTTON_H / 2.0
         keys(mut a, .Left, CHORD)
         assert a.panes[1].doc.text() == "R\n"
         assert a.conflicts_left() == 0

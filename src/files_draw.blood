@@ -132,7 +132,7 @@ priv fn joints(f: Files, g: Geo, first: u64, last: u64, mut v: ui.View<Msg>) {
             if f.lit(i) { v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, g.gutter_w(), BAND), fill: if differs_at(f, i) { ui.Color.clear() } else { f.theme.text().with_alpha(0.08) } }) }
             let .Some(at) = f.rows[i].entry else {
                 // The buttons of a folder have the colors of a file that is on the two sides.
-                if f.offers(i, .Left) || f.offers(i, .Right) { capsule(f, g, i, Entry { path: "", state: .Changed }, mut v) }
+                row_buttons(f, i, Entry { path: "", state: .Changed }, mut v)
                 continue
             }
             let e = f.entries[at].clone()
@@ -141,8 +141,8 @@ priv fn joints(f: Files, g: Geo, first: u64, last: u64, mut v: ui.View<Msg>) {
             let middle = y + ROW_H / 2.0
             let (l0, l1) = if e.has(.Left) { (y, y + BAND) } else { (middle, middle) }
             let (r0, r1) = if e.has(.Right) { (y, y + BAND) } else { (middle, middle) }
-            vessel(g.gutter_w(), l0, l1, r0, r1, entry_ink(f.theme, e, .Left).with_alpha(alpha), entry_ink(f.theme, e, .Right).with_alpha(alpha), mut v)
-            if f.offers(i, .Left) || f.offers(i, .Right) { capsule(f, g, i, e, mut v) }
+            vessel(g.gutter_w(), BUTTONS_W, l0, l1, r0, r1, entry_ink(f.theme, e, .Left).with_alpha(alpha), entry_ink(f.theme, e, .Right).with_alpha(alpha), mut v)
+            row_buttons(f, i, e, mut v)
         }
         // One canvas for each side, because one canvas holds a limited number of strokes.
         for from in [Side.Left, Side.Right] {
@@ -161,18 +161,15 @@ priv fn joints(f: Files, g: Geo, first: u64, last: u64, mut v: ui.View<Msg>) {
 
 priv fn differs_at(f: Files, row: u64) -> bool { f.rows[row].entry is .Some(at) && f.entries[at].differs() }
 
-priv fn capsule(f: Files, g: Geo, row: u64, e: Entry, mut v: ui.View<Msg>) {
-    let top = f.row_y(row) + (ROW_H - BUTTON_H) / 2.0
-    // The two buttons are one capsule. A list of Git has only one button.
-    let half = if f.in_git() { BUTTON_W / 2.0 } else { BUTTON_W }
-    let whole = ui.Rect.new(g.gutter_w() / 2.0 - half, top, half * 2.0, BUTTON_H)
-    v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: f.theme.ground() })
-    if f.hover is .Some(b) && b.chunk == row {
-        let (x, _) = f.badge_at(b)
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: entry_ink(f.theme, e, b.from) })
+/// The buttons of a row.
+priv fn row_buttons(f: Files, row: u64, e: Entry, mut v: ui.View<Msg>) {
+    for from in [Side.Left, Side.Right] {
+        if !f.offers(row, from) { continue }
+        let b = Badge { chunk: row, from }
+        let (x, y) = f.badge_at(b)
+        let blood = entry_ink(f.theme, e, if e.has(from) { from } else { from.other() })
+        change_button(x, y, if f.hover == .Some(b) { blood } else { f.theme.ground() }, f.theme.text().with_alpha(if row == f.at { 0.55 } else { 0.28 }), mut v)
     }
-    let line = f.theme.text().with_alpha(if row == f.at { 0.55 } else { 0.28 })
-    let _ = v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ui.Color.clear(), border_w: 1.0, border_color: line })
 }
 
 /// One strip for each side, with the whole list.

@@ -393,8 +393,9 @@ to go to that change.
 | ⌘Z / ⇧⌘Z | Undo or redo |
 | ⌘W | Close (press again to discard unsaved text) |
 
-The buttons between the texts also copy (← →) or remove (×) a change. Each
-button is on the side of the text that it changes.
+The buttons between the texts also copy (← →) or remove (×) a change. An
+arrow is next to the lines that it copies, and × is next to the lines that it
+removes.
 
 A search ignores the case of letters. A capital letter in the search makes it
 exact. In the replacement field, ⏎ replaces one match and ⌘⏎ replaces all.

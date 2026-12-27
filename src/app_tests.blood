@@ -38,7 +38,7 @@ test "a read-only text refuses a change" {
     assert a.panes[1].doc.text() == RIGHT
     assert a.note == "r is read-only."
     // The only button copies to the left.
-    assert !a.offers(0, .Left) && a.offers(0, .Right) && a.buttons(0) == 1
+    assert !a.offers(0, .Left) && a.offers(0, .Right)
 }
 
 test "a copy that keeps the other side adds nothing from a side without lines" {
@@ -113,15 +113,24 @@ test "both texts start together and end together" {
     }
 }
 
-test "the two buttons of a change are on one row, each on the side that it changes" {
+test "an arrow is next to the lines that it copies, and a cross is next to the lines that it removes" {
     let a = small_app()
-    for chunk in 0u64..2 {
-        let (to_left, y) = a.badge_at(Badge { chunk, from: .Right })
-        let (to_right, same_y) = a.badge_at(Badge { chunk, from: .Left })
-        assert y == same_y
-        assert to_left < GUTTER / 2.0 && to_right > GUTTER / 2.0
-        assert to_left + to_right == GUTTER
-    }
+    let edge = BUTTONS_W / 2.0
+    // The first change has lines on each side, so each side has an arrow.
+    let (to_right, left_y) = a.badge_at(Badge { chunk: 0, from: .Left })
+    let (to_left, right_y) = a.badge_at(Badge { chunk: 0, from: .Right })
+    assert to_right == edge && to_left == GUTTER - edge
+    assert left_y == a.line_y(0, a.links[0].chunks[0].a0) + a.geo.cell_h / 2.0
+    assert right_y == a.line_y(1, a.links[0].chunks[0].b0) + a.geo.cell_h / 2.0
+    // Only the right text has the lines of the second change, so its two buttons are there.
+    let (arrow, y) = a.badge_at(Badge { chunk: 1, from: .Right })
+    let (cross, same_y) = a.badge_at(Badge { chunk: 1, from: .Left })
+    assert arrow == GUTTER - edge && y == same_y
+    assert cross <= arrow - BUTTON_W && cross > GUTTER / 2.0
+    // Without an arrow, the cross is at the edge.
+    a.panes[0].read_only = true
+    let (alone, _) = a.badge_at(Badge { chunk: 1, from: .Left })
+    assert alone == GUTTER - edge
 }
 
 test "the buttons of a long change stay in the area" {

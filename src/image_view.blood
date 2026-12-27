@@ -134,7 +134,7 @@ fn Shot.rect(s: Shot, i: u64, x0: u64, y0: u64, x1: u64, y1: u64) -> ui.Rect {
 /// The picture that the area must show now.
 fn Pics.shot(p: Pics, g: Geo, light: bool) -> Shot {
     let s = Shot {
-        w: (g.w * p.dpr).to_u64(), h: (g.h * p.dpr).to_u64(), gutter: (GUTTER * p.dpr).to_u64(), dpr: p.dpr
+        w: (g.w * p.dpr).to_u64(), h: (g.h * p.dpr).to_u64(), gutter: (PIC_GUTTER * p.dpr).to_u64(), dpr: p.dpr
         view: p.view, split: p.split, light, side: if p.view is .Blink { p.side } else { 0 }, load: p.load
     }
     s.zoom = if p.zoom > 0.0 { p.zoom } else { p.fit_zoom(s) }
