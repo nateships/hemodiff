@@ -262,7 +262,7 @@ test("git mergetool resolves a conflict in the window", options, async (t) => {
 test("the app menu shows the version", options, async (t) => {
   const { cwd, env, read } = setup(t, "menu:0 >about cmd+w");
   const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
-  assert.equal(r.code, 1, r.err);
+  assert.equal(r.code, 0, r.err);
   const { out } = await run(hemodiff, ["--version"], { cwd, env: clean(cwd) });
   const about = read("about");
   assert.ok(about.includes(out.trim().split(" ")[1]), about);
@@ -279,7 +279,7 @@ for (const [release, words] of [
   test(`a check for updates with the answer "${release}"`, options, async (t) => {
     const { cwd, env, read } = setup(t, "menu:1 >notice cmd+w");
     const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env: { ...env, HEMODIFF_RELEASE: release }, timeout });
-    assert.equal(r.code, 1, r.err);
+    assert.equal(r.code, 0, r.err);
     assert.match(read("notice"), words);
   });
 }

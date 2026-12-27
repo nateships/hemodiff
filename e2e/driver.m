@@ -12,7 +12,7 @@
 #import <AppKit/AppKit.h>
 
 static NSWindow *window(void) {
-    for (NSWindow *w in NSApp.windows) if (w.delegate && w.isVisible) return w;
+    for (NSWindow *w in NSApp.windows) if (w.delegate && w.isVisible && ![w isKindOfClass:NSPanel.class]) return w;
     return nil;
 }
 
@@ -48,7 +48,7 @@ static void add_texts(NSView *view, NSMutableArray<NSString *> *texts) {
 // The texts of the message above the window, or of the panel next to it.
 static NSString *other_texts(void) {
     NSWindow *other = window().attachedSheet;
-    for (NSWindow *w in NSApp.windows) if (!other && w.isVisible && !w.delegate && [w isKindOfClass:NSPanel.class]) other = w;
+    for (NSWindow *w in NSApp.windows) if (!other && w.isVisible && [w isKindOfClass:NSPanel.class]) other = w;
     if (!other) return nil;
     NSMutableArray<NSString *> *texts = [NSMutableArray array];
     add_texts(other.contentView, texts);
