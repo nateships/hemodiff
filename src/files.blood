@@ -212,8 +212,9 @@ fn Files.on(mut f: Files, move msg: Msg) {
             if text == "=" && !f.in_git() { f.all = !f.all; f.arrange() }
         }
         .Step { n } => { f.note = ""; f.step(n) }
-        .Close | .Back => f.asks.push(.Quit)
-        .Start | .Find { .. } | .Field { .. } | .Tick => {}
+        .Close => f.asks.push(.Quit)
+        .Back => f.asks.push(.Back)
+        .Start | .Find { .. } | .Field { .. } | .Tick | .Begin { .. } => {}
     }
 }
 
@@ -281,22 +282,40 @@ priv fn Files.select_parent(mut f: Files) {
     if f.rows[i].depth < depth { f.select(i.to_i64()) }
 }
 
-// The window has the list, one comparison, or a comparison that the user opened from the list.
+// The window has the start screen, the list, one comparison, or a comparison that the user opened
+// from the list.
 
 pub struct Desk {
     pub app: App
     pub files: Files = Files {}
     /// True while the window shows the list.
     pub listing: bool = false
+    pub start: Start = Start {}
+    /// True if the user opened the app without files. ⌘W goes back to the start screen.
+    pub home: bool = false
+    /// True while the window shows the start screen.
+    pub starting: bool = false
 }
 
 fn Desk.one(move app: App) -> Desk { Desk { app } }
 
-fn Desk.list(move files: Files) -> Desk {
-    Desk { app: App.new(Pane.new("", ""), Pane.new("", ""), diff.Options {}), files, listing: true }
-}
+fn Desk.list(move files: Files) -> Desk { Desk { app: blank(), files, listing: true } }
+
+/// A comparison of nothing, for a window that shows something else.
+fn blank() -> App { App.new(Pane.new("", ""), Pane.new("", ""), diff.Options {}) }
+
+/// True if there is nothing behind what the window shows, so ⌘W closes the window.
+fn Desk.at_end(d: Desk) -> bool { d.starting || (!d.home && (d.listing || !d.app.child)) }
 
 pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if d.starting {
+        match msg {
+            .Begin { what } => d.start.on(move what)
+            .Close | .Back => d.app.asks.push(.Quit)
+            _ => {}
+        }
+        return
+    }
     if !d.listing { on(mut d.app, move msg, mut cmds); return }
     if msg is .Start | .Step { .. } { cmds.focus(area_id()) }
     d.files.on(move msg)

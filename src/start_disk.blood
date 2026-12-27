@@ -1,0 +1,152 @@
+/// The work of the start screen that needs the disk or the dialogs of macOS.
+namespace hemodiff
+
+/// The start screen with the paths from the command line, if there are any.
+fn load_start(o: Options) -> Desk needs { std.sys.Fs, std.sys.Env } {
+    let d = Desk.one(blank())
+    d.home = true
+    d.starting = true
+    d.start.recent = read_recent()
+    if std.sys.Env.var("HOME") is .Some(home) { d.start.home = home }
+    let slot = d.start.free_slot()
+    d.start.put(slot, o.slots)
+    d.start.find_repo()
+    d
+}
+
+priv fn recent_file() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/Library/Application Support/hemodiff/recent"
+        .None => ""
+    }
+}
+
+/// Each line has the paths of one comparison, with a tab between two paths.
+priv fn read_recent() -> Vec<Vec<str>> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Vec<str>> = []
+    let text = try { utf8_of(std.sys.Fs.read(recent_file())?, "")? } catch {
+        // There is no list before the first comparison.
+        std.sys.IoError { .. } | BadUsage { .. } => return out
+    }
+    for line in std.text.split(text, "\n") {
+        let paths = split(line, "\t")
+        if out.len() < RECENT_MAX && !paths.contains("") && (paths.len() == 1 || paths.len() == 2 || paths.len() == 4) { out.push(move paths) }
+    }
+    out
+}
+
+/// Write the list. A different window can have a newer list, so read it first.
+priv fn Start.save_recent(mut s: Start, paths: Vec<str>, keep: bool) needs { std.sys.Fs, std.sys.Env } {
+    s.recent = read_recent()
+    if keep { s.remember(paths) } else { s.recent.retain({ r => r != paths }) }
+    s.at = .None
+    let text = ""
+    for r in s.recent {
+        let line = std.text.join(r, "\t")
+        // A path with a line break has no place in this file.
+        if !line.contains("\n") && std.text.split(line, "\t").len() == r.len() { text = "${text}${line}\n" }
+    }
+    let file = recent_file()
+    if file == "" { return }
+    try {
+        std.sys.Fs.make_dir_all(parent_of(file))?
+        std.sys.Fs.write(file, std.bytes.of_str(text))?
+    } catch {
+        std.sys.IoError { kind, .. } => s.note = "The recent list: ${kind.message()}"
+    }
+}
+
+/// Look for a Git repository in the slots.
+fn Start.find_repo(mut s: Start) needs { std.sys.Fs } {
+    s.repo = ""
+    for path in s.paths {
+        if path == "" || s.repo != "" { continue }
+        let found = try { std.sys.Fs.exists("${path}/.git")? } catch { std.sys.IoError { .. } => continue }
+        if found { s.repo = path.clone() }
+    }
+}
+
+/// Do everything that the start screen asks for. A dialog can fill the last slot, and then the
+/// comparison starts. Returns false if there was nothing to do.
+fn Desk.begin_all(mut d: Desk) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.desktop.Host } {
+    let some = false
+    while !d.start.asks.is_empty() {
+        for ask in std.mem.take(mut d.start.asks) { d.begin(ask) }
+        some = true
+    }
+    some
+}
+
+/// Do what the user selected on the start screen.
+priv fn Desk.begin(mut d: Desk, ask: StartAsk) needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.desktop.Host } {
+    try { d.try_begin(ask)? } catch {
+        std.sys.IoError { kind, path } => d.start.note = "${path}: ${kind.message()}"
+        BadUsage { message } => d.start.note = move message
+        ui.desktop.Error.Failed { message } | ui.desktop.Error.InvalidInput { message } | ui.desktop.Error.InvalidUrl { message } => d.start.note = move message
+        ui.desktop.Error.Unsupported => d.start.note = "This system has no file dialogs."
+    }
+    if d.starting { d.start.find_repo() }
+}
+
+priv fn Desk.try_begin(mut d: Desk, ask: StartAsk)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.desktop.Host } fails { std.sys.IoError, BadUsage, ui.desktop.Error }
+{
+    match ask {
+        .Pick { slot } => {
+            if ui.desktop.Host.open_files(ui.desktop.OpenFileOptions {
+                title: .Some("Select a file or a folder"), prompt: .Some("Select"), can_choose_directories: true, allows_multiple: true
+            })? is .Some(paths) { d.start.put(slot, paths) }
+        }
+        .PasteFiles => {
+            let paths = ui.desktop.Host.clipboard_read_files()?
+            if paths.is_empty() { d.start.note = "Copy one or more files in Finder first."; return }
+            let slot = d.start.free_slot()
+            d.start.put(slot, paths)
+        }
+        .PickGit => {
+            // A repository in a slot is what the button names.
+            if d.start.repo != "" { d.enter([d.start.repo.clone()])?; return }
+            if ui.desktop.Host.open_files(ui.desktop.OpenFileOptions {
+                title: .Some("Select a Git repository"), prompt: .Some("Select"), can_choose_files: false, can_choose_directories: true
+            })? is .Some(paths) && !paths.is_empty() { d.enter(paths)? }
+        }
+        .Go => {
+            let paths = d.start.paths.clone()
+            if d.start.merges() {
+                for path in paths { if std.sys.Fs.stat(path)?.kind is .Dir { fail BadUsage { message: "A merge needs three files, and ${path} is a folder." } } }
+                let .Some(output) = ui.desktop.Host.save_file(ui.desktop.SaveFileOptions {
+                    title: .Some("Save the result of the merge"), prompt: .Some("Merge"), directory: .Some(parent_of(paths[1])), default_name: .Some(leaf_of(paths[1]))
+                })? else { return }
+                paths.push(output)
+            }
+            d.enter(paths)?
+        }
+        .Recent { n } => {
+            if n >= d.start.recent.len() { return }
+            let paths = d.start.recent[n].clone()
+            try { d.enter(paths)? } catch {
+                std.sys.IoError { kind, path } => {
+                    // The files can be gone since then.
+                    if kind is .NotFound { d.start.save_recent(paths, false) }
+                    fail std.sys.IoError { kind, path }
+                }
+                _ => ?
+            }
+        }
+    }
+}
+
+/// Open a comparison from its paths in the recent list.
+priv fn Desk.enter(mut d: Desk, paths: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, BadUsage } {
+    let next = if paths.len() == 1 {
+        Desk.list(load_git(paths[0], Options { left: "HEAD" })?)
+    } else if paths.len() == 2 {
+        load_desk(Options { left: paths[0].clone(), right: paths[1].clone() })?
+    } else {
+        load_desk(Options { left: paths[0].clone(), base: paths[1].clone(), right: paths[2].clone(), output: paths[3].clone() })?
+    }
+    d.start.save_recent(paths, true)
+    next.start = std.mem.replace(mut d.start, Start {})
+    next.home = true
+    d = move next
+}

@@ -1,0 +1,111 @@
+/// The start screen: the user selects what to compare. The state, and what each input does to it.
+namespace hemodiff
+
+/// The most recent comparisons that hemodiff keeps.
+pub const RECENT_MAX: u64 = 8
+
+/// The things that the user can do here. Most of them need the disk or a dialog of macOS.
+@derive(Copy)
+pub enum StartAsk {
+    /// Select the file or the folder of a slot.
+    Pick { slot: u64 }
+    PickGit
+    /// Use the files that the user copied in Finder.
+    PasteFiles
+    /// Compare or merge what is in the slots.
+    Go
+    Recent { n: u64 }
+}
+
+@derive(Copy)
+pub enum StartDo {
+    Ask { ask: StartAsk }
+    /// Change between a comparison of two and a merge of three.
+    Three
+    Clear
+    /// Move the selection in the list of recent comparisons.
+    Move { n: i64 }
+    /// Open the selected comparison, or compare what is in the slots.
+    Enter
+}
+
+pub struct Start {
+    /// The left path and the right path, or the left path, the base and the right path. An empty
+    /// path is a slot with nothing in it.
+    pub paths: Vec<str> = ["", ""]
+    /// The comparisons that the user opened here before, with the newest first. One path is a Git
+    /// repository, two are a comparison, and four are a merge and its output.
+    pub recent: Vec<Vec<str>> = []
+    pub at: Option<u64> = .None
+    /// The slot below the files that the user drags.
+    pub over: Option<u64> = .None
+    /// A folder in a slot that is a Git repository.
+    pub repo: str = ""
+    /// The home folder of the user.
+    pub home: str = ""
+    pub note: str = ""
+    pub asks: Vec<StartAsk> = []
+}
+
+pub fn Start.full(s: Start) -> bool { !s.paths.contains("") }
+
+pub fn Start.merges(s: Start) -> bool { s.paths.len() == 3 }
+
+/// The slot at a place in the width of the window, from 0 to 1.
+pub fn Start.slot_at(s: Start, x: f32) -> u64 {
+    std.num.min((std.num.max<f32>(x, 0.0) * s.paths.len().to_f32()).to_u64(), s.paths.len() - 1)
+}
+
+/// The first slot with nothing in it. Without one, a new comparison starts.
+fn Start.free_slot(mut s: Start) -> u64 {
+    if s.full() { s.clear() }
+    for i in 0..s.paths.len() { if s.paths[i] == "" { return i } }
+    0
+}
+
+fn Start.clear(mut s: Start) {
+    for i in 0..s.paths.len() { s.paths[i] = "" }
+    s.at = .None
+    s.note = ""
+}
+
+/// Put files in the slots. One file goes in `slot`. More files go in the slots from left to right.
+/// A comparison starts immediately, but a merge waits, because its order is important.
+fn Start.put(mut s: Start, slot: u64, paths: Vec<str>) {
+    s.note = ""
+    if paths.is_empty() { return }
+    if paths.len() > 3 { s.note = "Select two files to compare, or three to merge."; return }
+    if paths.len() == 1 {
+        s.paths[slot] = paths[0].clone()
+    } else {
+        if paths.len() != s.paths.len() { s.paths = if paths.len() == 3 { ["", "", ""] } else { ["", ""] } }
+        for i in 0..paths.len() { s.paths[i] = paths[i].clone() }
+    }
+    if s.full() && !s.merges() { s.asks.push(.Go) }
+}
+
+/// Put a comparison at the start of the recent list.
+fn Start.remember(mut s: Start, paths: Vec<str>) {
+    let all: Vec<Vec<str>> = [paths.clone()]
+    for r in s.recent { if r != paths && all.len() < RECENT_MAX { all.push(r.clone()) } }
+    s.recent = move all
+}
+
+pub fn Start.on(mut s: Start, move what: StartDo) {
+    match what {
+        .Ask { ask } => { s.note = ""; s.asks.push(move ask) }
+        .Three => {
+            s.note = ""
+            if s.merges() { s.paths = [s.paths[0].clone(), s.paths[2].clone()] }
+            else { s.paths = [s.paths[0].clone(), "", s.paths[1].clone()] }
+        }
+        .Clear => s.clear()
+        .Move { n } => {
+            if s.recent.is_empty() { return }
+            let last = s.recent.len().to_i64() - 1
+            let from = match s.at { .Some(i) => i.to_i64(), .None => if n > 0 { -1 } else { last + 1 } }
+            s.at = .Some(std.num.min<i64>(std.num.max<i64>(from + n, 0), last).to_u64())
+        }
+        .Enter => if s.at is .Some(n) { s.asks.push(.Recent { n }) } else if s.full() { s.asks.push(.Go) }
+    }
+}

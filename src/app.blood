@@ -46,8 +46,10 @@ pub enum Ask {
     Save, Copy { text: str }, Paste, Poll, Quit
     /// The list of files: open a file, copy a file from one side to the other, or read the folders.
     Open { entry: u64 }, CopyFile { entry: u64, from: Side }, Refresh
-    /// From a file of the list: go to the list, or to the next (1) or the previous (-1) file.
-    Back, NextFile { n: i64 }
+    /// Go to what is behind this: the list, the start screen, or no window.
+    Back
+    /// From a file of the list, go to the next (1) or the previous (-1) file.
+    NextFile { n: i64 }
 }
 
 pub enum Msg {
@@ -66,8 +68,10 @@ pub enum Msg {
     Field { field: u64, column: f32, clicks: u32 }
     Tick
     Close
-    /// ⌘W or Escape. In a file of the list it goes back to the list.
+    /// ⌘W or Escape.
     Back
+    /// An input of the start screen.
+    Begin { what: StartDo }
 }
 
 pub struct App {
@@ -446,7 +450,8 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Field { field, column, clicks } => { a.press_field(field, column, clicks); cmds.focus(area_id()) }
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
-        .Back => a.leave(if a.child { .Back } else { .Quit })
+        .Back => a.leave(.Back)
+        .Begin { .. } => {}
     }
 }
 

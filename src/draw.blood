@@ -14,7 +14,7 @@ pub const FOOTER_H: f32 = 32.0
 
 fn ink() -> ui.Color { ui.Color.from_rgb(0x141318, 1.0) }
 fn ivory() -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
-priv fn signal() -> ui.Color { ui.Color.from_rgb(0xff3448, 1.0) }
+fn signal() -> ui.Color { ui.Color.from_rgb(0xff3448, 1.0) }
 /// The bars: ink with a little ivory.
 fn raised() -> ui.Color { ui.Color.from_rgb(0x1f1d22, 1.0) }
 /// Text with less importance: ivory that goes back into the ink.
@@ -56,11 +56,11 @@ fn tint(here: bool) -> f32 { if here { 0.22 } else { 0.1 } }
 fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
 
 pub fn draw_desk(d: Desk, mut v: ui.View<Msg>) {
-    if d.listing { draw_files(d.files, geo_of(2, 0.0, mut v), mut v) } else { draw(d.app, mut v) }
+    if d.starting { draw_start(d.start, mut v) } else if d.listing { draw_files(d.files, geo_of(2, 0.0, mut v), mut v) } else { draw(d.app, mut v) }
 }
 
 /// The area between the bars. `used` is the height of the search bar.
-priv fn geo_of(panes: u64, used: f32, mut v: ui.View<Msg>) -> Geo {
+fn geo_of(panes: u64, used: f32, mut v: ui.View<Msg>) -> Geo {
     let cell_w = v.measure_text("MMMMMMMMMM", mono(FONT_PT)) / 10.0
     Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H - used, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, panes }
 }
@@ -221,7 +221,7 @@ priv fn title(a: App, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
 /// A name and a state after its drop. The drop is hollow when the text is saved, and full when
 /// the text needs a save. A path that is too long for its space shows only the file name.
 fn title_of(name: str, state: str, blood: ui.Color, full: bool, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
-    let leaf = try { std.path.file_name_in(.Posix, name)? } catch { std.NotFound => name.clone() }
+    let leaf = leaf_of(name)
     let at = try { std.text.rfind(name, leaf)? } catch { std.NotFound => 0 }
     let dir = name[0..at].clone()
     let clip = v.style(ui.Style { clip_children: true })
@@ -388,7 +388,7 @@ priv fn gutter(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
     ui.Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: a.a + (b.a - a.a) * t }
 }
 

@@ -7,6 +7,7 @@ pub const HELP: str = "Compare two files or two directories, or merge three file
 Usage: hemodiff [options] LEFT RIGHT
        hemodiff [options] LEFT BASE RIGHT
        hemodiff --open --git [REV [REV]]
+       hemodiff --open
 
 hemodiff prints the differences and exits. With three files, it merges the
 changes from BASE to LEFT and from BASE to RIGHT, and prints the result.
@@ -30,7 +31,8 @@ Merge
       --diff3            show the BASE text in each conflict
 
 Window
-      --open             open the comparison in a window and return immediately
+      --open             open the comparison in a window and return immediately.
+                         Without paths, select what to compare in the window
       --git              with --open, list the changes in the Git repository from
                          REV (default HEAD) to the files on disk or to a second REV
       --wait             with --open, return when the window closes
@@ -62,6 +64,9 @@ pub struct Options {
     pub wait: bool = false
     /// `left` and `right` are revisions. An empty `right` is the working tree.
     pub git: bool = false
+    /// Show the start screen, with `slots` in it.
+    pub start: bool = false
+    pub slots: Vec<str> = []
     pub help: bool = false
     pub version: bool = false
     pub color: bool = false
@@ -90,6 +95,8 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--open" => o.open = true
             "--wait" => o.wait = true
             "--git" => o.git = true
+            // The app uses this option for a new window of its own.
+            "--start" => { o.start = true; o.open = true; o.wait = true }
             "-U" | "--context" => { o.context = count(arg, value(args, mut i, arg)?)?; compares = true }
             "-o" | "--output" => o.output = value(args, mut i, arg)?
             "--diff3" => o.diff3 = true
@@ -116,6 +123,11 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
         if o.stat || o.brief || o.diff3 || o.output != "" || !o.labels.is_empty() { fail BadUsage { message: "--git has only comparison and window options" } }
         o.left = if paths.is_empty() { "HEAD" } else { paths[0].clone() }
         if paths.len() == 2 { o.right = paths[1].clone() }
+        return o
+    }
+    if o.start || (o.open && paths.is_empty()) {
+        o.start = true
+        o.slots = move paths
         return o
     }
     if paths.len() != 2 && paths.len() != 3 {

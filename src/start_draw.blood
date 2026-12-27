@@ -1,0 +1,200 @@
+/// The look of the start screen: an empty comparison. The left slot is blue, the right slot is red,
+/// and a vessel joins them. The base of a merge is ivory.
+namespace hemodiff
+
+priv const MARGIN: f32 = 44.0
+priv const SLOT_TOP: f32 = 40.0
+priv const RECENT_ROW: f32 = 34.0
+
+pub fn draw_start(s: Start, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(ink()) })
+    let w = v.width()
+    let area = v.height() - HEADER_H - FOOTER_H
+    let slot_h = std.num.min<f32>(std.num.max<f32>(area * 0.42, 150.0), 300.0)
+    v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(raised()), color: .Some(ash()), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) })
+        v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H }, align: .Center }) { mut v =>
+            v.text_box("name", "hemodiff", .Fill, .Hug, v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) }))
+        }
+        v.col("area", ui.Box { w: .Fill, h: .Fixed { pt: area } }) { mut v =>
+            v.stack("top", ui.Box { w: .Fill, h: .Fixed { pt: SLOT_TOP } }) { _ => }
+            slots(s, w, slot_h, mut v)
+            v.stack("middle", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 } }) { _ => }
+            actions(s, mut v)
+            v.stack("low", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 } }) { _ => }
+            recents(s, w, area - SLOT_TOP - slot_h - 22.0 - 30.0 - 26.0, mut v)
+        }
+        start_foot(s, w, mut v)
+    }
+    start_keys(mut v)
+}
+
+/// The color of a slot.
+priv fn slot_ink(s: Start, i: u64) -> ui.Color {
+    if i == 0 { venous() } else if i + 1 == s.paths.len() { arterial() } else { ivory() }
+}
+
+/// Ivory is much brighter than the blood, so its color is weaker.
+priv fn strength(s: Start, i: u64) -> f32 { if s.merges() && i == 1 { 0.4 } else { 1.0 } }
+
+/// A folder with `~` for the home folder. A long path loses its start, because its end is what makes
+/// two paths different.
+priv fn short_path(s: Start, path: str, font: ui.Font, width: f32, mut v: ui.View<Msg>) -> str {
+    let short = if s.home != "" && (path == s.home || path.starts_with("${s.home}/")) { "~${path[s.home.len..path.len]}" } else { path.clone() }
+    if v.measure_text(short, font) <= width { return short }
+    let from: u64 = 1
+    while from < short.len {
+        from = std.text.find_byte_in(short, from, short.len, '/')
+        let tail = "…${short[from..short.len]}"
+        if v.measure_text(tail, font) <= width { return tail }
+        from += 1
+    }
+    short
+}
+
+priv fn slots(s: Start, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let n = s.paths.len()
+    let gap: f32 = if n == 3 { MERGE_GUTTER } else { GUTTER }
+    let width = (w - MARGIN * 2.0 - gap * (n - 1).to_f32()) / n.to_f32()
+    v.row("slots", ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v =>
+        v.stack("margin", ui.Box { w: .Fixed { pt: MARGIN }, h: .Fill }) { _ => }
+        for i in 0..n {
+            if i > 0 {
+                // The vessel is narrow in the middle. It gets its full color when both sides have a
+                // file.
+                let alpha: f32 = if s.paths[i - 1] != "" && s.paths[i] != "" { 0.6 } else { 0.2 }
+                let from = slot_ink(s, i - 1).with_alpha(alpha * strength(s, i - 1))
+                let to = slot_ink(s, i).with_alpha(alpha * strength(s, i))
+                let middle = mix(from, to, 0.5)
+                v.stack("out${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, h * 0.24, h * 0.76, h * 0.42, h * 0.58, from, middle, mut v) }
+                v.stack("in${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, h * 0.42, h * 0.58, h * 0.24, h * 0.76, middle, to, mut v) }
+            }
+            slot(s, i, width, h, mut v)
+        }
+    }
+}
+
+priv fn slot(s: Start, i: u64, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let blood = slot_ink(s, i)
+    let path = s.paths[i].clone()
+    let full = path != ""
+    let over = s.over == .Some(i)
+    let name = if s.merges() { ["Left", "Base", "Right"][i] } else { ["Left", "Right"][i] }
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(blood.with_alpha(0.1)), radius: 18.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR) })
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("slot${i}", ui.Box { style: clip, w: .Fixed { pt: w }, h: .Fill }) { mut v =>
+        v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(1.0, 1.0, w - 2.0, h - 2.0), radius: 18.0
+            fill: blood.with_alpha((if over { 0.3 } else if full { 0.16 } else { 0.07 }) * strength(s, i))
+            border_w: if over { 2.5 } else { 1.5 }, border_color: blood.with_alpha((if full || over { 0.9 } else { 0.4 }) * strength(s, i))
+        })
+        v.button_box("pick", "${name}: ${if full { path.clone() } else { "select a file or a folder" }}", .Fill, .Fill, clear, .Begin { what: .Ask { ask: .Pick { slot: i } } })
+        // A box paints below its children, so the words need a box after the button.
+        v.stack("words", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            // The drop is the same as in the title of a comparison: hollow, or full with a file.
+            let y = h / 2.0 - 58.0
+            v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(w / 2.0 - 17.0, y, 34.0, 34.0), radius: 17.0
+                fill: if full { blood } else { blood.with_alpha(0.18) }, border_w: 2.0, border_color: blood
+            })
+            let title = if full { leaf_of(path) } else { name.clone() }
+            let small = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center)
+            let detail = if over { "Drop it here" } else if full { short_path(s, parent_of(path), small, w - 40.0, mut v) } else { "Drop a file or a folder, or click" }
+            v.paint_text(title, ui.PaintText { at: ui.Rect.new(16.0, y + 52.0, w - 32.0, 24.0), font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center), color: ivory() })
+            v.paint_text(detail, ui.PaintText { at: ui.Rect.new(16.0, y + 80.0, w - 32.0, 20.0), font: small, color: ash() })
+            // The last child, because the box paints nothing after a canvas.
+            if !full {
+                v.canvas_static("plus", ui.Size { w, h }, |mut c| { Icon.Add.paint(mut c, w / 2.0, y + 17.0, 18.0, ivory()) })
+            }
+        }
+    }
+}
+
+/// The buttons below the slots.
+priv fn actions(s: Start, mut v: ui.View<Msg>) {
+    v.row("actions", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+        if s.full() {
+            let strong = v.style(ui.Style {
+                bg: .Some(arterial()), hover_bg: .Some(signal()), radius: 15.0, color: .Some(ivory()), font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center)
+            })
+            v.button_box("go", if s.merges() { "Merge…" } else { "Compare" }, .Fixed { pt: 110.0 }, .Fill, strong, .Begin { what: .Ask { ask: .Go } })
+        }
+        let plain = v.style(ui.Style {
+            bg: .Some(raised()), hover_bg: .Some(signal().with_alpha(0.3)), radius: 15.0, color: .Some(ivory()), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center)
+        })
+        v.button_box("three", if s.merges() { "Compare two files" } else { "Merge three files" }, .Fixed { pt: 160.0 }, .Fill, plain, .Begin { what: .Three })
+        let label = if s.repo == "" { "Git repository…" } else { "Git changes in ${leaf_of(s.repo)}" }
+        let width = v.measure_text(label, ui.Font.sized(13.0, ui.FACE_MEDIUM)) + 40.0
+        v.button_box("git", label, .Fixed { pt: std.num.max<f32>(width, 160.0) }, .Fill, plain, .Begin { what: .Ask { ask: .PickGit } })
+    }
+}
+
+priv fn recents(s: Start, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let shown = std.num.min(s.recent.len(), (std.num.max<f32>(h - 30.0, 0.0) / RECENT_ROW).to_u64())
+    if shown == 0 { return }
+    let width = std.num.min<f32>(w - MARGIN * 2.0, 820.0)
+    v.row("recent", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 + shown.to_f32() * RECENT_ROW }, justify: .Center }) { mut v =>
+        v.col("list", ui.Box { w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+            v.text_box("title", "Recent", .Fill, .Fixed { pt: 30.0 }, v.style(ui.Style { color: .Some(ash()), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 14.0, top: 4.0, right: 0.0, bottom: 0.0 } }))
+            for n in 0..shown { recent_row(s, n, width, mut v) }
+        }
+    }
+}
+
+priv fn recent_row(s: Start, n: u64, w: f32, mut v: ui.View<Msg>) {
+    let paths = s.recent[n].clone()
+    let here = s.at == .Some(n)
+    let (name, places) = recent_words(paths)
+    let half = (w - 60.0) / 2.0
+    let small = ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right)
+    let place = if paths.len() == 1 { "Git changes in " } else { "" }
+    for i in 0..places.len() {
+        if i > 0 { place = "${place} ⇄ " }
+        place = "${place}${short_path(s, places[i], small, (half - 120.0) / places.len().to_f32(), mut v)}"
+    }
+    let row = v.style(ui.Style {
+        bg: .Some(if here { ivory().with_alpha(0.1) } else { ui.Color.clear() }), hover_bg: .Some(ivory().with_alpha(0.07)), radius: 8.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    v.stack("recent${n}", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: RECENT_ROW } }) { mut v =>
+        v.button_box("open", "${name}, ${place}", .Fill, .Fill, row, .Begin { what: .Ask { ask: .Recent { n } } })
+        v.stack("words", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let drops: Vec<ui.Color> = if paths.len() == 1 { [plasma()] } else if paths.len() == 2 { [venous(), arterial()] } else { [venous(), ivory(), arterial()] }
+            for i in 0..drops.len() {
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(16.0 + i.to_f32() * 11.0, RECENT_ROW / 2.0 - 4.0, 8.0, 8.0), radius: 4.0, fill: drops[i] })
+            }
+            let y = (RECENT_ROW - CELL_H) / 2.0
+            v.paint_text(name, ui.PaintText { at: ui.Rect.new(60.0, y, half - 10.0, CELL_H), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: ivory() })
+            let _ = v.paint_text(place, ui.PaintText { at: ui.Rect.new(60.0 + half, y, half - 14.0, CELL_H), font: small, color: ash() })
+        }
+    }
+}
+
+/// The names of a recent comparison and its folders.
+fn recent_words(paths: Vec<str>) -> (str, Vec<str>) {
+    let place = parent_of(paths[0])
+    if paths.len() == 1 { return (leaf_of(paths[0]), [place]) }
+    if paths.len() == 4 { return ("Merge ${leaf_of(paths[3])}", [parent_of(paths[3])]) }
+    let other = parent_of(paths[1])
+    let name = if leaf_of(paths[0]) == leaf_of(paths[1]) { leaf_of(paths[0]) } else { "${leaf_of(paths[0])} ⇄ ${leaf_of(paths[1])}" }
+    if place == other { (name, [place]) } else { (name, [place, other]) }
+}
+
+priv fn start_foot(s: Start, w: f32, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
+    let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
+    v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
+        v.text_box("note", s.note, .Fill, .Hug, note)
+        v.text_box("keys", if w < 1000.0 && s.note != "" { "" } else { "⌘O open   ⌘V paste files   ↑↓ recent   Esc clear" }, .Fixed { pt: 330.0 }, .Hug, keys)
+    }
+}
+
+priv fn start_keys(mut v: ui.View<Msg>) {
+    let paste: u8 = 'v'
+    v.key(.Char { ch: paste.to_u32() }, ui.Mods { cmd: true }, .Begin { what: .Ask { ask: .PasteFiles } })
+    v.key(.Down, ui.Mods {}, .Begin { what: .Move { n: 1 } })
+    v.key(.Up, ui.Mods {}, .Begin { what: .Move { n: -1 } })
+    v.key(.Enter, ui.Mods {}, .Begin { what: .Enter })
+    v.key(.Escape, ui.Mods {}, .Begin { what: .Clear })
+    window_keys(mut v)
+}
