@@ -74,7 +74,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                 _ => .Pass
             }
         }
-        footer(a, mut v)
+        footer(a, g, mut v)
     }
     let close: u8 = 'w'
     let quit: u8 = 'q'
@@ -442,7 +442,7 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn footer(a: App, mut v: ui.View<Msg>) {
+priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
     let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
@@ -455,6 +455,7 @@ priv fn footer(a: App, mut v: ui.View<Msg>) {
             v.text_box("count", counter(a), .Fixed { pt: 120.0 }, .Hug, count)
             step_button("next", "Next change", .Next, .Step { n: 1 }, mut v)
         }
-        v.text_box("keys", if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" } else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }, .Fill, .Hug, keys)
+        // A narrow window has no space for the keys.
+        v.text_box("keys", if g.w < 1000.0 { "" } else if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" } else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }, .Fill, .Hug, keys)
     }
 }
