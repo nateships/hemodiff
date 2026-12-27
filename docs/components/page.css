@@ -1,12 +1,23 @@
-/* The colors and the type of brand/palette.css. */
+/* The colors and the type of brand/palette.css. The page follows the look of the
+   system: these are the dark colors, and the light colors are below. */
 :root {
+  color-scheme: light dark;
   --ink: #141318;
   --signal: #ff3448;
   --ivory: #fff4e9;
+  --page: var(--ink);
+  --text: var(--ivory);
   --quiet: #b9b0ab;
-  /* Dark blood, and the pale liquid that stays when the red cells are gone. */
-  --venous: #4a0a18;
+  --link: var(--signal);
+  --field: #29262e;
+  /* The section in the middle: dark blood in the dark look, and blood that is
+     mixed with much water in the light look. */
+  --tint-edge: #2a0a12;
+  --tint: #4a0a18;
+  /* The other tools: the liquid that stays when the red cells are gone. */
   --plasma: #e6bf86;
+  --terminal: #050506;
+  --shadow: rgb(0 0 0 / 0.8);
   /* The space at the left and the right of the page */
   --edge: clamp(1.25rem, 3.4vw, 3rem);
   --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -15,20 +26,35 @@
   --drop: 1.5rem 1.5rem 1.5rem 0;
 }
 
+@media (prefers-color-scheme: light) {
+  :root {
+    --page: var(--ivory);
+    --text: var(--ink);
+    --quiet: #655a57;
+    --link: #d4102f;
+    --field: #e8dcd2;
+    --tint-edge: #ffe2d8;
+    --tint: #ffcfc6;
+    --plasma: #cb9343;
+    --terminal: var(--ink);
+    --shadow: rgb(74 10 24 / 0.45);
+  }
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
 }
 
 html {
-  background: var(--ink);
+  background: var(--page);
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
 }
 
 body {
   overflow-x: clip;
-  color: var(--ivory);
+  color: var(--text);
   font: 1.0625rem/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
@@ -48,6 +74,19 @@ a {
 
 a:hover {
   text-decoration-thickness: 2px;
+}
+
+/* The picture and the text of a link stay on one line. */
+.icon {
+  display: inline-block;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-right: 0.4em;
+  vertical-align: -0.2em;
+}
+
+a:has(.icon) {
+  white-space: nowrap;
 }
 
 :focus-visible {
@@ -95,11 +134,10 @@ kbd {
   padding: 0.3rem;
   border: 0;
   border-radius: 1.65rem 1.65rem 1.65rem 0.3rem;
-  background: #29262e;
+  background: var(--field);
 }
 
-.tabs button,
-.tabs label {
+.tabs button {
   display: flex;
   align-items: center;
   min-height: 2.75rem;
@@ -107,31 +145,20 @@ kbd {
   border: 0;
   border-radius: 1.4rem 1.4rem 1.4rem 0;
   background: none;
-  color: var(--ivory);
+  color: inherit;
   font: 500 1rem/1 var(--sans);
   white-space: nowrap;
   cursor: pointer;
 }
 
-.tabs :is(button, label):hover {
-  background: rgb(255 244 233 / 0.12);
+.tabs button:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
-.tabs [aria-selected="true"],
-.tabs label:has(:checked) {
+.tabs [aria-selected="true"] {
   background: var(--signal) !important;
   color: var(--ink);
   font-weight: 700;
-}
-
-.tabs label:has(:focus-visible) {
-  outline: 3px solid var(--ivory);
-  outline-offset: 3px;
-}
-
-.tabs input {
-  position: absolute;
-  opacity: 0;
 }
 
 /* All the panels are in one place, so the page keeps its height. */
@@ -156,8 +183,8 @@ kbd {
   gap: 0.5rem;
   padding: 0.5rem;
   border-radius: var(--drop);
-  background: var(--ivory);
-  color: var(--ink);
+  background: var(--text);
+  color: var(--page);
 }
 
 .command pre {
@@ -187,8 +214,8 @@ kbd {
 }
 
 .command button:hover {
-  background: var(--ink);
-  color: var(--ivory);
+  background: var(--page);
+  color: var(--text);
 }
 
 /* First screen */
@@ -203,19 +230,22 @@ kbd {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
   gap: clamp(2rem, 4vw, 3.5rem);
-  align-items: center;
+  align-items: start;
   padding-block: 0.25rem 0.5rem;
 }
 
+/* The tagline is on the blood in both looks. */
 h1 {
-  font-size: clamp(3.75rem, 7vw, 6.5rem);
+  max-width: 5em;
+  color: var(--ivory);
+  font-size: inherit;
   font-weight: 700;
   letter-spacing: -0.05em;
   line-height: 0.92;
 }
 
 .intro > p {
-  margin-top: 1rem;
+  margin-top: 1.25rem;
 }
 
 .intro > .made {
@@ -225,7 +255,7 @@ h1 {
 }
 
 .intro .made a {
-  color: var(--signal);
+  color: var(--link);
   font-weight: 700;
 }
 
@@ -244,21 +274,23 @@ h1 {
 }
 
 .intro .other a {
-  color: var(--ivory);
+  color: var(--text);
 }
 
 /* The stream comes in at the top, goes behind the window, and carries the
    tagline. Its lower edge is just below the tagline. */
 .tagline {
   position: relative;
+  margin-top: 0.8em;
+  font-size: clamp(3.75rem, 7.6vw, 7.25rem);
 }
 
 .stream {
   position: absolute;
   z-index: -1;
-  top: calc(100% - 49.9rem);
+  bottom: -1.02em;
   left: calc(-1 * var(--edge));
-  width: 90rem;
+  width: 14.3em;
   max-width: none;
   overflow: visible;
 }
@@ -293,6 +325,7 @@ header img {
 }
 
 header nav {
+  flex: none;
   display: flex;
   gap: 0.25rem;
 }
@@ -300,15 +333,15 @@ header nav {
 header nav a {
   padding: 0.6rem 1rem;
   border-radius: 999px;
-  background: var(--ink);
+  background: var(--page);
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
 
 header nav a:hover {
-  background: var(--ivory);
-  color: var(--ink);
+  background: var(--text);
+  color: var(--page);
 }
 
 .window {
@@ -317,8 +350,8 @@ header nav a:hover {
   overflow: hidden;
   border-radius: clamp(0.5rem, 1vw, 0.9rem);
   box-shadow:
-    0 0 0 1px rgb(255 244 233 / 0.18),
-    0 3rem 6rem -1.5rem rgb(0 0 0 / 0.8);
+    0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent),
+    0 3rem 6rem -1.5rem var(--shadow);
 }
 
 /* macOS draws these buttons. The screenshot option of hemodiff leaves their
@@ -346,20 +379,7 @@ header nav a:hover {
   background: #28c840;
 }
 
-.window .light,
-.showcase:has([value="light"]:checked) .dark {
-  display: none;
-}
-
-.showcase:has([value="light"]:checked) .light {
-  display: block;
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.75rem;
+.showcase .tabs {
   margin-bottom: 1rem;
 }
 
@@ -403,11 +423,6 @@ header nav a:hover {
 }
 
 /* Print and exit */
-.exits {
-  background: var(--ivory);
-  color: var(--ink);
-}
-
 .exits > .wrap {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
@@ -425,23 +440,8 @@ header nav a:hover {
   font-size: 1.25rem;
 }
 
-.exits .tabs {
-  background: rgb(20 19 24 / 0.1);
-}
-
-.exits .tabs button {
-  color: inherit;
-}
-
 .exits .command {
   margin-top: 0.75rem;
-  background: var(--ink);
-  color: var(--ivory);
-}
-
-.exits .command button:hover {
-  background: var(--ivory);
-  color: var(--ink);
 }
 
 .exits .command pre {
@@ -459,7 +459,7 @@ header nav a:hover {
   overflow-x: auto;
   padding: 1.75rem;
   border-radius: 1.5rem 1.5rem 0 1.5rem;
-  background: var(--ink);
+  background: var(--terminal);
   color: var(--ivory);
   font-size: 0.9375rem;
   line-height: 1.85;
@@ -470,7 +470,7 @@ header nav a:hover {
 }
 
 .terminal .say {
-  color: var(--plasma);
+  color: #e6bf86;
 }
 
 .terminal del,
@@ -519,8 +519,9 @@ td {
 
 /* Speed */
 .speed,
-.onto-ivory {
-  background: var(--venous);
+.onto-page,
+footer {
+  background: var(--tint);
 }
 
 .speed .wrap {
@@ -547,7 +548,7 @@ td {
 }
 
 .speed .tabs {
-  background: #2a0a12;
+  background: var(--tint-edge);
 }
 
 .rack {
@@ -599,8 +600,8 @@ td {
   overflow: hidden;
   height: 1.375rem;
   border-radius: 0 999px 999px 0;
-  background: rgb(255 244 233 / 0.1);
-  box-shadow: inset 0 0 0 1px rgb(255 244 233 / 0.28);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 28%, transparent);
 }
 
 .tube::after {
@@ -657,7 +658,7 @@ td {
 }
 
 .method {
-  color: #ecd3cb;
+  color: color-mix(in srgb, var(--text) 85%, var(--tint));
   font-size: 0.9375rem;
   line-height: 1.5;
 }
@@ -688,8 +689,8 @@ td {
 }
 
 .terminal button:hover {
-  background: var(--ink);
-  color: var(--ivory);
+  background: var(--text);
+  color: var(--page);
 }
 
 .terminal button[hidden] {
@@ -750,8 +751,7 @@ footer nav {
     font-size: 0.8125rem;
   }
 
-  .tabs button,
-  .tabs label {
+  .tabs button {
     flex: 1 0 auto;
     justify-content: center;
     padding: 0 0.6rem;
@@ -790,6 +790,21 @@ footer nav {
 
   footer img {
     height: 11rem;
+  }
+}
+
+@media (max-width: 30rem) {
+  header {
+    gap: 0.5rem;
+  }
+
+  header img {
+    width: 9rem;
+  }
+
+  header nav a {
+    padding-inline: 0.75rem;
+    font-size: 1rem;
   }
 }
 
