@@ -13,8 +13,8 @@ pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { style: root, w: .Fixed { pt: g.w }, h: .Fill }) { mut v =>
         let bar = v.style(ui.Style { bg: .Some(f.theme.raised()) })
         v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
-            title_of(f.theme, f.left, "", f.theme.venous(), false, 0, LIGHTS, g.pane_w() + g.gutter_w(), mut v)
-            title_of(f.theme, f.right, "", f.theme.arterial(), false, 1, 0.0, g.pane_w() + g.gutter_w(), mut v)
+            title_of(f.theme, f.left, pack_note(f, 0), f.theme.venous(), false, 0, LIGHTS, g.pane_w() + g.gutter_w(), mut v)
+            title_of(f.theme, f.right, pack_note(f, 1), f.theme.arterial(), false, 1, 0.0, g.pane_w() + g.gutter_w(), mut v)
         }
         let clip = v.style(ui.Style { clip_children: true })
         v.row("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
@@ -30,10 +30,12 @@ pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
     window_keys(mut v)
 }
 
+priv fn pack_note(f: Files, side: u64) -> str { if f.packed() && f.trees[side].packed() { "read-only" } else { "" } }
+
 priv fn files_keys(f: Files) -> str {
     if f.git.new != "" { return "⏎ open   ⌥⌘↑↓ next" }
     if f.in_git() { return "⏎ open   ⌥⌘↑↓ next   ⌥⌘→ restore   ⌘R refresh" }
-    "⏎ open   ⌥⌘↑↓ next   ⌥⌘←→ copy   = ${if f.all { "hide" } else { "show" }} equal files"
+    "⏎ open   ⌥⌘↑↓ next   ${if f.packed() { "" } else { "⌥⌘←→ copy   " }}= ${if f.all { "hide" } else { "show" }} equal files"
 }
 
 fn files_counter(f: Files) -> str {

@@ -7,13 +7,11 @@ priv const HEIGHT: f32 = 820.0
 
 priv fn width_of(a: App) -> f32 { if a.merges() { MERGE_WIDTH } else { WIDTH } }
 
-/// Read what the window shows: a Git repository, two folders, or the texts of a comparison or a
+/// Read what the window shows: a Git repository, two folders or archives, or the texts of a comparison or a
 /// merge.
 fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     if o.git { return Desk.list(load_git(".", o)?) }
-    if o.base == "" && std.sys.Fs.stat(o.left)?.kind is .Dir && std.sys.Fs.stat(o.right)?.kind is .Dir {
-        return Desk.list(load_files(o)?)
-    }
+    if o.base == "" && open_trees(o)? is .Some(trees) { return Desk.list(load_files(o, move trees)?) }
     if o.base == "" && load_pics(o)? is .Some(p) { let d = Desk.one(blank()); d.take_pics(move p); return d }
     Desk.one(load(o)?)
 }

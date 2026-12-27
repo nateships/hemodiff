@@ -7,9 +7,9 @@
 
 **Diff anything.**
 
-hemodiff compares text, folders, Git changes, images, CSV, JSON, YAML and TOML,
-and it merges text files. It never makes a script or an agent wait for a person.
-It is written in [Blood](https://blood-lang.org).
+hemodiff compares text, folders, archives, Git changes, images, CSV, JSON, YAML
+and TOML, and it merges text files. It never makes a script or an agent wait for
+a person. It is written in [Blood](https://blood-lang.org).
 
 ![The hemodiff window: blue changes on the left join red changes on the right](docs/window.png)
 
@@ -29,6 +29,7 @@ sudo install hemodiff /usr/local/bin/
 ```sh
 hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
+hemodiff v1.tar.gz v2.zip         # compare the files in two archives
 hemodiff old.png new.png          # print how much two images differ
 hemodiff --by-meaning a.json b.yml # print the values that changed
 hemodiff --stat old/ new/         # print only the number of changed lines
@@ -109,6 +110,22 @@ Click "Table" in the bottom bar or press ⌥⌘E to edit the text. In the CLI,
 - 1042 │ Ada Moreno   │     12 │          │ Lisbon
 + 1042 │ Ada Moreno   │     13 │ 555-0101 │ Lisbon
 ```
+
+### Archives
+
+An archive is a folder, in the CLI and in the GUI. Compare two archives, or an
+archive and a folder. hemodiff opens zip files and tar files, also with gzip, xz
+or zstd. Other formats that are zip files inside, such as `.jar` and `.docx`,
+open in the same way.
+
+If all the files are in one folder with a different name on each side, such as
+`app-1.0/` and `app-1.1/`, the comparison starts in that folder. Two archives with
+the same files are equal, although the times or the compression can be different.
+Use `--as text` to compare the archives and not their files.
+
+The files stay in memory. hemodiff never writes them to the disk and never changes
+an archive. It does not open an archive that has a path out of its folder, or that
+is too large.
 
 ### Agents and scripts
 
@@ -319,6 +336,9 @@ the usual conflict markers there.
   different profiles look the same. For an animation, hemodiff compares the first
   frame. A photo from a camera is upright if it is a JPEG file. SVG files
   open as text.
+- hemodiff does not open archives with bzip2 or a password, or an archive in
+  another archive. The limits are 512 MB for an archive, 256 MB for one file in
+  it, 200,000 files, and 1 GB of files for tar or 4 GB for zip.
 - hemodiff does not merge images. A merge conflict in an image stays in the Git
   list.
 - The Git list shows links, submodules and deleted files in a conflict, but it does

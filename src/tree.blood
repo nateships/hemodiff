@@ -1,0 +1,82 @@
+/// One side of a comparison of folders: a folder on the disk, or an archive.
+namespace hemodiff
+
+pub struct Tree {
+    pub root: str
+    /// The folder in the archive that is the start of the comparison.
+    pub inner: str = ""
+    pub pack: Option<Pack> = .None
+    /// The time and the size of the archive when hemodiff read it.
+    pub stamp: Option<(i64, u64)> = .None
+}
+
+/// Open two folders. An archive is a folder too. The result is `.None` if one of the paths is
+/// a file of a different type, or if the user gives the type of the files.
+fn open_trees(o: Options) -> Option<Vec<Tree>> needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    if o.kind != "" && !(std.sys.Fs.stat(o.left)?.kind is .Dir && std.sys.Fs.stat(o.right)?.kind is .Dir) { return .None }
+    let .Some(a) = open_tree(o.left)? else { return .None }
+    let .Some(b) = open_tree(o.right)? else { return .None }
+    let top = (a.only_folder(b)?, b.only_folder(a)?)
+    a.inner = top.0.clone()
+    b.inner = top.1.clone()
+    let out: Vec<Tree> = []
+    out.push(move a)
+    out.push(move b)
+    .Some(out)
+}
+
+priv fn open_tree(path: str) -> Option<Tree> needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    match std.sys.Fs.stat(path)?.kind {
+        .Dir => .Some(Tree { root: path.clone() })
+        .File => {
+            let stamp = stamp_of(path)?
+            let .Some(p) = unpack(path, std.sys.Fs.read(path)?)? else { return .None }
+            .Some(Tree { root: path.clone(), pack: .Some(p), stamp: .Some(stamp) })
+        }
+        _ => .None
+    }
+}
+
+/// Many archives have all their files in one folder with the version in its name. Two such folders
+/// never have the same name, so the comparison starts in them.
+priv fn Tree.only_folder(t: Tree, other: Tree) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if t.pack is .None { return "" }
+    let top = t.list("")?
+    if top.len() != 1 || !(top[0].kind is .Dir) { return "" }
+    for e in other.list("")? { if e.name == top[0].name { return "" } }
+    top[0].name.clone()
+}
+
+/// True if another program did not change the archive.
+fn Tree.fresh(t: Tree) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { t.pack is .None || t.stamp == .Some(stamp_of(t.root)?) }
+
+fn Tree.packed(t: Tree) -> bool { t.pack is .Some(_) }
+
+priv fn Tree.inside(t: Tree, path: str) -> str {
+    if t.inner == "" { path.clone() } else if path == "" { t.inner.clone() } else { "${t.inner}/${path}" }
+}
+
+/// The full name of a path in the folder.
+fn Tree.at(t: Tree, path: str) -> str {
+    let inside = t.inside(path)
+    if inside == "" { t.root.clone() } else { std.path.join(t.root, inside) }
+}
+
+/// The sorted names in a folder, without the names that a comparison skips.
+fn Tree.list(t: Tree, dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if t.pack is .Some(p) { return p.list(t.inside(dir)) }
+    let out: Vec<std.sys.DirEntry> = []
+    for e in std.sys.Fs.list(t.at(dir))? {
+        if !skipped(e.name) { out.push(e.clone()) }
+    }
+    out.sort_by { a, b => std.text.cmp(a.name, b.name) }
+    out
+}
+
+fn Tree.read(t: Tree, path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    if t.pack is .Some(p) { p.read(t.root, t.inside(path))? } else { std.sys.Fs.read(t.at(path))? }
+}
+
+fn Tree.link(t: Tree, path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    if t.pack is .Some(p) { p.link(t.root, t.inside(path))? } else { std.sys.Fs.read_link(t.at(path))? }
+}

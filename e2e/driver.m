@@ -34,7 +34,9 @@ static void press(NSString *name) {
 }
 
 // Send one key, then wait for the program to do its work. The first key waits
-// for the window and its menus.
+// for the window and its menus. A new key window can lose a letter, so the key
+// also waits until the window has the focus for a moment.
+static int ready;
 static void step(NSMutableArray<NSString *> *left) {
     if (left.count == 0) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -43,7 +45,8 @@ static void step(NSMutableArray<NSString *> *left) {
             // Only the key window gets a key with the command key.
             [NSApp activateIgnoringOtherApps:YES];
             [w makeKeyAndOrderFront:nil];
-        } else if (w && NSApp.mainMenu.numberOfItems > 3) {
+            ready = 0;
+        } else if (w && NSApp.mainMenu.numberOfItems > 3 && ready++ > 1) {
             press(left.firstObject);
             [left removeObjectAtIndex:0];
         }
