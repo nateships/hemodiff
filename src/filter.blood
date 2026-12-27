@@ -56,7 +56,23 @@ priv fn Sieve.read_rules(mut s: Sieve, side: u64, t: Tree, dir: str, names: Vec<
 
 priv fn Sieve.keeps(s: Sieve, dir: str, e: std.sys.DirEntry) -> bool {
     let path = if dir == "" { e.name.clone() } else { "${dir}/${e.name}" }
-    let kind: walk.EntryKind = if e.kind is .Dir { .Dir } else { .File }
-    if s.given.verdict(path, kind) is .Some(out) { return !out }
-    !s.own[0].ignored(path, kind) && !s.own[1].ignored(path, kind)
+    !s.drops_name(path, if e.kind is .Dir { .Dir } else { .File })
+}
+
+/// True if a comparison leaves out this path, or a folder that contains it.
+fn Sieve.drops(s: Sieve, path: str) -> bool {
+    let at: u64 = 0
+    while at <= path.len {
+        let end = at
+        while end < path.len && path.byte(end) != '/' { end += 1 }
+        if skipped(path[at..end]) { return true }
+        if s.drops_name(path[0..end], if end < path.len { .Dir } else { .File }) { return true }
+        at = end + 1
+    }
+    false
+}
+
+priv fn Sieve.drops_name(s: Sieve, path: str, kind: walk.EntryKind) -> bool {
+    if s.given.verdict(path, kind) is .Some(out) { return out }
+    s.own[0].ignored(path, kind) || s.own[1].ignored(path, kind)
 }

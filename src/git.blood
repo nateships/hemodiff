@@ -23,7 +23,9 @@ pub fn Git.fixed(g: Git) -> bool { g.new != "" || g.staged }
 priv fn git(dir: str, args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
     let cmd = std.sys.command("git")
     // The pathspecs are names of files, not patterns.
-    for arg in ["-C", dir.clone(), "--literal-pathspecs", "--no-optional-locks"] { std.sys.arg(mut cmd, arg) }
+    for arg in ["-C", dir.clone(), "--no-optional-locks"] { std.sys.arg(mut cmd, arg) }
+    // git check-ignore reads its paths as names, and refuses this option.
+    if args[0] != "check-ignore" { std.sys.arg(mut cmd, "--literal-pathspecs") }
     for arg in args { std.sys.arg(mut cmd, arg) }
     let out = std.sys.run_bytes(cmd, BLOB_LIMIT)?
     if out.truncated { fail BadUsage { message: "the file in Git is too large for the GUI" } }
@@ -201,7 +203,7 @@ fn Files.open_git(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Proce
         let base = blob(g, e.base, e.path, e.path)?.text
         return merge_app(blob_pane(g, e.old, e.path, "Ours")?, blob_pane(g, e.new, e.path, "Theirs")?, base, full, e.path)?
     }
-    let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+    let from = e.at(.Left)
     let left = blob_pane(g, if e.has(.Left) { e.old.clone() } else { "" }, from, "${f.left}:${from}")?
     let right = if g.fixed() { blob_pane(g, if e.has(.Right) { e.new.clone() } else { "" }, e.path, "${f.right}:${e.path}")? }
         else if e.has(.Right) { load_pane(full, e.path)? }
@@ -213,9 +215,11 @@ fn Files.open_git(f: Files, entry: u64) -> App needs { std.sys.Fs, std.sys.Proce
 /// the Trash. The index of Git does not change.
 fn Files.restore(f: Files, e: Entry) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
     let full = std.path.join(f.git.root, e.path)
-    if std.sys.Fs.exists(full)? { trash(full)? }
+    if std.sys.Fs.exists(full)? && !trash([std.sys.Fs.resolve(full)?])?.is_empty() {
+        fail BadUsage { message: "macOS could not move ${full} to the Trash, so this file did not change." }
+    }
     if !e.has(.Left) { return }
-    let from = if e.from == "" { e.path.clone() } else { e.from.clone() }
+    let from = e.at(.Left)
     let _ = git(f.git.root, ["restore", "--source=${f.git.old}", "--worktree", "--", from])?
 }
 

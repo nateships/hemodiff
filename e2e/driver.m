@@ -3,6 +3,7 @@
 // accessibility then, and the keys take the same path as those of a person.
 //
 // HEMODIFF_KEYS has the keys, with a space between them: "alt+cmd+right cmd+s".
+// The item "@name" waits until the current folder has a file with this name.
 #import <AppKit/AppKit.h>
 
 static NSWindow *window(void) {
@@ -41,7 +42,13 @@ static void step(NSMutableArray<NSString *> *left) {
     if (left.count == 0) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         NSWindow *w = window();
-        if (w && !w.isKeyWindow) {
+        // Where macOS does not protect its own commands, they get this library
+        // too, and it stops them. No test opens a second window from the first, so
+        // the program with the window does not pass the library on.
+        if (w) unsetenv("DYLD_INSERT_LIBRARIES");
+        if ([left.firstObject hasPrefix:@"@"]) {
+            if ([NSFileManager.defaultManager fileExistsAtPath:[left.firstObject substringFromIndex:1]]) [left removeObjectAtIndex:0];
+        } else if (w && !w.isKeyWindow) {
             // Only the key window gets a key with the command key.
             [NSApp activateIgnoringOtherApps:YES];
             [w makeKeyAndOrderFront:nil];

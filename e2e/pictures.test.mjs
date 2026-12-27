@@ -21,6 +21,8 @@ const screens = {
   // The settings are next to a comparison, so this picture shows both.
   settings: ["--settings", "old/transfusion.py", "new/transfusion.py"],
   folders: ["old", "new"],
+  // What a copy of all the files to the right changes.
+  plan: ["--plan", "old", "new"],
   merge: ["-o", "bank.toml", "merge/ours/bank.toml", "merge/base/bank.toml", "merge/theirs/bank.toml"],
   // The pointer is on a cell that is not in the right image.
   images: ["--pointer", "305", "427", "images/before.png", "images/after.png"],

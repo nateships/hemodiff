@@ -92,13 +92,16 @@ priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Bad
 }
 
 /// Show the window until the user closes it.
-fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.WindowHost, ui.desktop.Host, ShellSys, PdfSys } {
+fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.WindowHost, ui.desktop.Host, ShellSys, PdfSys, std.os.Libc, std.sys.Clock } {
     let d = move start
     // The descriptor that wakes the loop for the events of the menu and Finder.
     let shell = ShellSys.prepare()
     let width = width_of(d.app)
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
+    let live = Live.new()
+    defer live.close()
+    let ticks: u64 = 0
     let ready = false
     let font = ""
     while r.next(mut d,
@@ -111,7 +114,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
             sh.on_close(.Close)
             // A new size can move the text to different rows.
             sh.on_change({ _ => .Leave })
-            sh.every("poll", std.time.millis(1000), .Tick)
+            sh.every("poll", std.time.millis(250), .Tick)
             if d.blinking() { sh.every("blink", std.time.millis(700), .Pic { what: .Flip { timer: true } }) }
             if shell >= 0 { sh.fd(shell, .Leave) }
         },
@@ -171,10 +174,15 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                     }
                 }
                 .Page { n, any } => { d.turn_page(n, any); r.invalidate(ui.app.MAIN) }
-                .Poll => if d.poll() || d.pics.poll() { r.invalidate(ui.app.MAIN) }
+                .Poll => {
+                    // The open files need fewer looks than the list.
+                    ticks += 1
+                    if ticks % 4 == 0 && (d.poll() || d.pics.poll()) { r.invalidate(ui.app.MAIN) }
+                }
                 _ => { d.work(ask); r.invalidate(ui.app.MAIN) }
             }
         }
+        if d.listing && !d.starting && live.update(mut d.files) { r.invalidate(ui.app.MAIN) }
         if d.sheets.wanted { d.show_pages(); r.invalidate(ui.app.MAIN) }
         if r.window(ui.app.MAIN) is .Some(info) {
             d.pics.dpr = info.scale
@@ -221,6 +229,7 @@ fn Desk.work(mut d: Desk, ask: Ask) needs { std.sys.Fs, std.sys.Process } {
         .Meaning { leave } => { d.turn(); if leave { d.app.leave(.Quit) } }
         .Open { entry } => d.open(entry)
         .CopyFile { entry, from } => d.files.copy_file(entry, from)
+        .CopyMany => d.files.copy_many()
         .View { n } => d.files.turn_to(n)
         .Refresh => { d.files.refresh(); if d.files.note == "" { d.files.note = "The list is up to date." } }
         .Back => if !d.listing && d.app.child { d.listing = true; d.files.refresh() } else { d.starting = true }

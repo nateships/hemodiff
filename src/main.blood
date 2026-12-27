@@ -1,7 +1,7 @@
 namespace hemodiff
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ShellSys, PdfSys, ui.desktop.DesktopSys } {
+    provide { std.sys.Host, ui.WindowHost, ShellSys, PdfSys, ui.desktop.DesktopSys, std.os.Libc } {
         let args = std.os.args()
         // Info.plist sets this variable, so only Finder and the Dock start the app this way. The
         // command without paths is an error, as before.
@@ -39,7 +39,7 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
 }
 
 /// Read the input, and open the window here or in a separate process.
-fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, ui.WindowHost, ShellSys, PdfSys, ui.desktop.DesktopSys } {
+fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, ui.WindowHost, ShellSys, PdfSys, ui.desktop.DesktopSys, std.os.Libc, std.sys.Clock } {
     let kept = false
     defer { if !kept { o.drop_stored() } }
     try {
@@ -60,6 +60,7 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         a.by_meaning = o.by_meaning
         a.rules = o.rules.clone()
         a.columns = o.columns
+        if o.plan { a.files.pick_all(); a.files.send(a.files.at, .Left) }
         a.prefer()
         if o.page { a.setup.asks.push(.Show); let _ = a.set_up() }
         // The hidden option --view selects the pictures of a PDF file too.

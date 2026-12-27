@@ -1,0 +1,149 @@
+/// The copy of many files: the rows that the user selected, and the list of what a copy changes.
+/// Nothing changes on disk before the user accepts that list.
+namespace hemodiff
+
+pub struct CopyPlan {
+    pub open: bool = false
+    pub from: Side = .Left
+    /// The paths of the files and folders that the user wants to copy.
+    pub roots: Vec<str> = []
+    /// The files that change.
+    pub items: Vec<Entry> = []
+    /// The number of files that hemodiff cannot copy.
+    pub skipped: u64 = 0
+    pub top: f32 = 0.0
+    pub note: str = ""
+}
+
+/// What a copy does to the side that gets the files. The list starts with what goes away.
+@derive(Copy, Eq)
+enum Effect { Replace, Remove, Add }
+
+/// One line of the plan: the title of a group, a file, or the space between two groups.
+enum PlanLine { Space, Title { effect: Effect, n: u64 }, File { item: u64, effect: Effect } }
+
+fn Entry.effect(e: Entry, from: Side) -> Effect { if !e.has(from) { .Remove } else if e.has(from.other()) { .Replace } else { .Add } }
+
+fn CopyPlan.lines(p: CopyPlan) -> Vec<PlanLine> {
+    let out: Vec<PlanLine> = []
+    for effect in [Effect.Replace, Effect.Remove, Effect.Add] {
+        let title = out.len() + (if out.is_empty() { 0 } else { 1 })
+        let n: u64 = 0
+        for i in 0..p.items.len() {
+            if p.items[i].effect(p.from) != effect { continue }
+            if n == 0 && title > 0 { out.push(.Space) }
+            if n == 0 { out.push(.Title { effect, n: 0 }) }
+            n += 1
+            out.push(.File { item: i, effect })
+        }
+        if n > 0 { out[title] = .Title { effect, n } }
+    }
+    out
+}
+
+fn CopyPlan.scroll(mut p: CopyPlan, by: f32, h: f32) {
+    let most = std.num.max<f32>(p.lines().len().to_f32() * ROW_H - h, 0.0)
+    p.top = std.num.min<f32>(std.num.max<f32>(p.top + by, 0.0), most)
+}
+
+/// The files with a change in these files and folders, and the number that hemodiff cannot copy. A
+/// file that the filter hides is not in it, so the list never changes a file that does not show.
+fn Files.wanted(f: Files, roots: Vec<str>) -> (Vec<Entry>, u64) {
+    let known = std.Map.new<str, bool>()
+    for r in roots { known.insert(r.clone(), true) }
+    let out: Vec<Entry> = []
+    let skipped: u64 = 0
+    for e in f.entries {
+        if !e.differs() || !f.shows(e) || !under(known, e.path) { continue }
+        if e.state is .Odd | .Conflict { skipped += 1 } else { out.push(e.clone()) }
+    }
+    (out, skipped)
+}
+
+/// True if the map has the path or a folder that contains it.
+priv fn under(known: std.Map<str, bool>, path: str) -> bool {
+    if known.contains(path) { return true }
+    for i in 0..path.len { if path.byte(i) == '/' && known.contains(path[0..i].clone()) { return true } }
+    false
+}
+
+/// Show what a copy of these files and folders changes.
+fn Files.propose(mut f: Files, move roots: Vec<str>, from: Side) {
+    let (items, skipped) = f.wanted(roots)
+    if items.is_empty() { f.note = "There is no file to copy in the selection."; return }
+    f.hover = .None
+    f.plan = CopyPlan { open: true, from, roots: move roots, items: move items, skipped }
+}
+
+/// True if this list is still the list that the user saw.
+fn same_items(a: Vec<Entry>, b: Vec<Entry>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].path != b[i].path || a[i].from != b[i].from || a[i].state != b[i].state || a[i].added != b[i].added || a[i].deleted != b[i].deleted || a[i].old != b[i].old { return false }
+    }
+    true
+}
+
+fn Files.plan_on(mut f: Files, move msg: Msg) {
+    match msg {
+        .Plan { go } => if go { f.asks.push(.CopyMany) } else { f.plan.open = false }
+        .Close => f.asks.push(.Quit)
+        .Back => f.plan.open = false
+        .Wheel { g, dy, .. } => f.plan.scroll(dy, g.h)
+        .Key { g, key, .. } => {
+            match key {
+                .Enter => f.asks.push(.CopyMany)
+                .Escape => f.plan.open = false
+                .Down => f.plan.scroll(ROW_H, g.h)
+                .Up => f.plan.scroll(0.0 - ROW_H, g.h)
+                .PageDown => f.plan.scroll(g.h - ROW_H, g.h)
+                .PageUp => f.plan.scroll(ROW_H - g.h, g.h)
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+// The selection of more than one row.
+
+/// True if the row has the color of the selection.
+fn Files.lit(f: Files, row: u64) -> bool { row == f.at || f.picked.contains(f.rows[row].path) }
+
+/// Select the rows from the last selected row to this one.
+fn Files.extend(mut f: Files, row: i64) {
+    if f.rows.is_empty() { return }
+    let start = f.at
+    for i in 0..f.rows.len() { if f.rows[i].path == f.anchor { start = i } }
+    f.select(row)
+    f.anchor = f.rows[start].path.clone()
+    for i in std.num.min(start, f.at)..std.num.max(start, f.at) + 1 { f.picked.push(f.rows[i].path.clone()) }
+}
+
+/// Add a row to the selection, or remove it.
+fn Files.toggle(mut f: Files, row: u64) {
+    let picked = std.mem.take(mut f.picked)
+    if picked.is_empty() && f.at < f.rows.len() { picked.push(f.rows[f.at].path.clone()) }
+    let path = f.rows[row].path.clone()
+    let to = row
+    if picked.contains(path) && picked.len() > 1 {
+        picked.retain({ p => p != path })
+        for i in 0..f.rows.len() { if f.rows[i].path == picked[picked.len() - 1] { to = i } }
+    } else if !picked.contains(path) { picked.push(move path) }
+    f.select(to.to_i64())
+    f.picked = move picked
+}
+
+fn Files.pick_all(mut f: Files) {
+    f.picked = []
+    for r in f.rows { f.picked.push(r.path.clone()) }
+}
+
+/// The files and folders that a copy from this row takes. It is empty if the row is one file, which
+/// needs no list.
+fn Files.many(f: Files, row: u64) -> Vec<str> {
+    if row >= f.rows.len() { return [] }
+    let path = f.rows[row].path.clone()
+    if f.picked.len() > 1 && f.picked.contains(path) { return f.picked.clone() }
+    if f.rows[row].entry is .None { [path] } else { [] }
+}

@@ -63,6 +63,8 @@ Directories
                          option again for each pattern
       --gitignore        also leave out what the .gitignore files in the two
                          directories ignore
+  -M, --moves            find moved and renamed files by their content. Such a file
+                         is one file with its changes, not an old and a new file
 
 Merge
   -o, --output FILE      write the result to FILE
@@ -121,6 +123,8 @@ pub struct Options {
     pub exclude: Vec<str> = []
     /// Also leave out what the .gitignore files in the two folders ignore.
     pub gitignore: bool = false
+    /// Show a moved file as one file in the text output. The GUI always does this.
+    pub moves: bool = false
     pub open: bool = false
     pub wait: bool = false
     /// `left` and `right` are revisions. An empty `right` is the working tree.
@@ -139,6 +143,8 @@ pub struct Options {
     pub settings: bool = false
     /// The hidden --columns option opens the window with the panel for the rules of a table.
     pub columns: bool = false
+    /// The hidden --plan option opens the list of what a copy of all the files to the right changes.
+    pub plan: bool = false
     /// The hidden --pointer option puts the pointer at a place in the area of a screenshot.
     pub pointer: Option<(f32, f32)> = .None
     /// The hidden --view option selects how the window shows images.
@@ -197,6 +203,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
                 compares = true
             }
             "--gitignore" => { o.gitignore = true; compares = true }
+            "-M" | "--moves" => { o.moves = true; compares = true }
             "--open" => o.open = true
             "--wait" => o.wait = true
             "--git" => o.git = true
@@ -214,6 +221,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--settings" => o.settings = true
             "--pointer" => o.pointer = .Some((count(arg, value(args, mut i, arg)?)?.to_f32(), count(arg, value(args, mut i, arg)?)?.to_f32()))
             "--columns" => o.columns = true
+            "--plan" => o.plan = true
             "--setup-page" => o.page = true
             "--git-setup" => {
                 o.git_setup = value(args, mut i, arg)?

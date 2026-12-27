@@ -140,6 +140,20 @@ test("never reads an excluded folder", async (t) => {
   assert.doesNotMatch(r.out, /node_modules|run\.log/);
 });
 
+test("finds a file that moved", async (t) => {
+  const { cwd, hemo } = setup(t);
+  for (const dir of ["a/old", "b/new"]) mkdirSync(join(cwd, dir), { recursive: true });
+  writeFileSync(join(cwd, "a/old/word.txt"), text("three"));
+  writeFileSync(join(cwd, "b/new/name.txt"), text("THREE"));
+  const diff = DIFF.replace("old.txt", "a/old/word.txt").replace("new.txt", "b/new/name.txt");
+  assert.deepEqual(await hemo("--moves", "a", "b"), { code: 1, out: `Moved a/old/word.txt to b/new/name.txt\n${diff}`, err: "" });
+  // The option is necessary, because the output without it is the output of diff.
+  assert.doesNotMatch((await hemo("a", "b")).out, /Moved/);
+  // A file with a new name and the same content is a difference too.
+  writeFileSync(join(cwd, "b/new/name.txt"), text("three"));
+  assert.deepEqual(await hemo("-M", "a", "b"), { code: 1, out: "Moved a/old/word.txt to b/new/name.txt\n", err: "" });
+});
+
 test("compares a tar archive with a folder", async (t) => {
   const { cwd, hemo, env } = setup(t);
   for (const [dir, word] of [["app-1", "one"], ["app-2", "two"]]) {

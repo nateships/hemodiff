@@ -80,6 +80,30 @@ hemodiff does not read a directory that is left out, so a comparison without
 `node_modules` is also faster. The filters are off until you use them, and they
 work for archives and in the GUI too.
 
+### Moved files
+
+`-M` finds the files that moved or got a new name. It compares the content of the
+files that only one side has, and pairs two of them if they share half of their
+lines or more. The two folders do not need Git.
+
+```sh
+hemodiff -M old/ new/
+```
+
+```diff
+Moved old/notes.txt to new/docs/notes.md
+--- old/notes.txt
++++ new/docs/notes.md
+@@ -1,2 +1,2 @@
+ Bring the red pen.
+-Call on Monday.
++Call on Tuesday.
+```
+
+A binary file has a partner only if the two files are equal. Without `-M`, the
+output shows one file that is gone and one new file, the same as `diff`. The GUI
+always finds moved files.
+
 ### File types
 
 hemodiff finds the type of each file by itself: an image, a PDF, JSON, YAML, TOML,
@@ -463,10 +487,18 @@ The list shows each file that is different, in the same colors. A file that
 only one side has becomes a thin line on the other side. Open a file to compare
 or edit it, and go on to the next file without a return to the list.
 
+A file that moved or got a new name is one row, with the old path on the left and
+the new name on the right. A copy of that row also copies the name.
+
 The bar above the list filters it by a part of the path, and by the kind of
 difference. The bar at the bottom counts the files that a filter hides, so a short
 list never looks like two equal folders. A folder that `-x` or `--gitignore`
 leaves out counts as one.
+
+The list follows the disk. When another program changes, adds or removes a file, the
+list shows it in about a second. Your selection and your closed folders stay, and
+text that you did not save stays too. Changes in the folders that `-x` or
+`--gitignore` leaves out do not cause a new read.
 
 | Key | Action |
 | --- | --- |
@@ -474,7 +506,9 @@ leaves out counts as one.
 | ← / → | Close or open a folder |
 | ⏎ | Open the file |
 | ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous file with a change |
-| ⌥⌘→ / ⌥⌘← | Copy the file to the right or to the left |
+| ⌥⌘→ / ⌥⌘← | Copy the file, the folder or the selection to the right or to the left |
+| ⇧↑ / ⇧↓ | Select more than one row. ⇧-click and ⌘-click do the same |
+| ⌘A | Select each row |
 | ⌘F | Filter by name. ⏎ goes back to the list, and Esc also clears the filter |
 | = | Show or hide the files that are the same |
 | ⌘R | Read the folders again |
@@ -482,6 +516,12 @@ leaves out counts as one.
 In an open file, ⌘W or Esc goes back to the list. After the last change, a
 second ⌥⌘↓ goes to the next file. When a copy replaces or removes a file, the
 old file goes to the Trash.
+
+A copy of a folder or of more than one row shows a list first: the files that it
+replaces, the files that it removes, and the new files. Nothing changes before you
+accept the list. If a file changed on disk since then, hemodiff shows a new list. A
+file that a filter hides is never in the list. In the list of Git changes, the same
+keys restore many files.
 
 ### Git changes
 
@@ -495,6 +535,8 @@ range such as `main...topic` starts at the last common commit, the same as
 `git diff main...topic`. The bar above the list changes between all changes, the
 staged changes and the commits since your main branch. Revisions and staged
 versions are read-only.
+
+The list also follows your edits, `git add` and new commits.
 
 - ⌥⌘→ restores a file from the left revision. The file with your changes goes to
   the Trash, and so does a new file that you remove.

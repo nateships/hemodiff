@@ -1,0 +1,107 @@
+namespace hemodiff
+
+/// Look at the list as the window does, until it reads again or the time is over.
+priv fn soon(mut l: Live, mut f: Files, ms: u64) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let end = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < end {
+        if l.update(mut f) { return true }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    false
+}
+
+/// Wait until the list has these files.
+priv fn becomes(mut l: Live, mut f: Files, want: str) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    for _ in 0..20 {
+        if paths_of(f) == want { return true }
+        let _ = soon(mut l, mut f, 500)
+    }
+    false
+}
+
+/// Wait until the changes from before this moment are read.
+priv fn settle_down(mut l: Live, mut f: Files) needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    while soon(mut l, mut f, 700) {}
+}
+
+priv fn paths_of(f: Files) -> str {
+    let out = ""
+    for r in f.rows { if r.entry is .Some(_) { out = "${out}${r.path} " } }
+    out
+}
+
+test "a folder list follows the disk, and keeps the selection and the closed folders" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-live")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "mkdir -p a/sub b/sub a/build b/build; echo 1 > a/m; echo 2 > b/m; echo 1 > a/sub/x; echo 2 > b/sub/x; echo build/ > a/.gitignore; cp a/.gitignore b")?
+        let f = load_desk(Options { left: "${root}/a", right: "${root}/b", gitignore: true })?.files.clone()
+        let l = Live.new()
+        defer l.close()
+        settle_down(mut l, mut f)
+        assert paths_of(f) == "m sub/x "
+        for i in 0..f.rows.len() { if f.rows[i].path == "sub" { f.at = i } }
+        f.on(.Key { g: GEO, key: .Left, mods: ui.Mods {} })
+        assert f.closed.contains("sub") && paths_of(f) == "m "
+        f.note = "Copied m."
+        sh(root, "echo new > b/c")?
+        assert becomes(mut l, mut f, "c m ")
+        assert f.rows[f.at].path == "sub" && f.closed.contains("sub") && f.note == "Copied m."
+        // A build in an ignored folder does not cause a read.
+        settle_down(mut l, mut f)
+        sh(root, "for i in 1 2 3; do echo $$i > b/build/$$i; done")?
+        assert !soon(mut l, mut f, 900)
+        sh(root, "rm b/c")?
+        assert becomes(mut l, mut f, "m ")
+        // The list tells about a folder that is gone, and the message goes when the folder is back.
+        sh(root, "mv b gone")?
+        assert soon(mut l, mut f, 5000) && f.note != ""
+    }
+}
+
+test "the Git list follows edits, the index and commits, and not the ignored files" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-live")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "git init -q -b main; echo 1 > a; echo 1 > b; mkdir site; echo out/ > site/.gitignore; git add .; git commit -qm one; mkdir site/out; echo 2 > a")?
+        let f = load_git(root, Options { left: "HEAD" })?
+        let l = Live.new()
+        defer l.close()
+        settle_down(mut l, mut f)
+        assert paths_of(f) == "a "
+        sh(root, "echo 2 > b")?
+        assert becomes(mut l, mut f, "a b ")
+        settle_down(mut l, mut f)
+        sh(root, "echo x > site/out/x; echo y > site/out/y")?
+        assert !soon(mut l, mut f, 900)
+        sh(root, "git add b; git commit -qm two")?
+        assert becomes(mut l, mut f, "a ")
+        // In the view of the staged changes only the index is important.
+        f.turn_to(1)
+        settle_down(mut l, mut f)
+        assert paths_of(f) == ""
+        sh(root, "echo 3 > b")?
+        assert !soon(mut l, mut f, 900)
+        sh(root, "git add b")?
+        assert becomes(mut l, mut f, "b ")
+    }
+}
+
+test "the Git list of a second working tree follows its own index" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.with_prefix("hemodiff-live")?
+        defer dir.close_quiet()
+        let root = dir.path()
+        sh(root, "mkdir one; cd one; git init -q -b main; echo 1 > a; git add .; git commit -qm one; git worktree add -q ../two -b topic")?
+        let f = load_git("${root}/two", Options { left: "HEAD", staged: true })?
+        let l = Live.new()
+        defer l.close()
+        settle_down(mut l, mut f)
+        sh(root, "cd one; echo 2 > a; git add a")?
+        assert !soon(mut l, mut f, 900)
+        sh(root, "cd two; echo 3 > a; git add a")?
+        assert becomes(mut l, mut f, "a ")
+    }
+}
