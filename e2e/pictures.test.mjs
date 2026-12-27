@@ -27,6 +27,7 @@ const screens = {
   changes: ["--view", "changes", "images/before.png", "images/after.png"],
   meaning: ["--by-meaning", "data/ward.json", "data/ward.yml"],
   table: ["data/donors-old.csv", "data/donors-new.csv"],
+  hex: ["../../e2e/bytes/old.bin", "../../e2e/bytes/new.bin"],
   start: ["--start"],
 };
 

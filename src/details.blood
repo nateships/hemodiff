@@ -10,17 +10,18 @@ pub struct Jump { pub pane: u64, pub text: str = "" }
 
 /// The languages of the menu: the label, and the name for `syntax.start`. The first item uses the
 /// name of the file.
-const LANGUAGES: [(str, str); 18] = [
-    ("Automatic", ""), ("Plain text", "plain"), ("Blood", "blood"), ("C/C++", "cpp"), ("Diff", "diff"), ("JS/TS", "tsx"), ("JSON", "json")
+const LANGUAGES: [(str, str); 19] = [
+    ("Automatic", ""), ("Plain text", "plain"), ("Hex", "hex"), ("Blood", "blood"), ("C/C++", "cpp"), ("Diff", "diff"), ("JS/TS", "tsx"), ("JSON", "json")
     ("Kotlin", "kotlin"), ("Python", "python"), ("Rust", "rust"), ("Shell", "sh"), ("SQL", "sql"), ("Swift", "swift"), ("YAML", "yaml"), ("TOML", "toml"), ("CSV", "csv"), ("TSV", "tsv"), ("Code", "generic")
 ]
 
 /// The name for `syntax.start`: the choice of the user, or the language of the file.
-fn Pane.lexer_name(p: Pane) -> str { if p.language != "" { p.language.clone() } else if p.data() != "" { p.data() } else { language_of(p.path, p.doc.text()) } }
+fn Pane.lexer_name(p: Pane) -> str { if p.data() == "hex" { "plain" } else if p.language != "" { p.language.clone() } else if p.data() != "" { p.data() } else { language_of(p.path, p.doc.text()) } }
 
 /// The label of the type of a text: its data format, or the language that gives the colors.
 fn Pane.language_label(p: Pane) -> str {
     let kind = if p.data() != "" { p.data() } else { p.language.clone() }
+    if kind == "hex" { return "Hex" }
     if data_kind(".${kind}") != "" { return std.text.ascii_upper_str(kind) }
     match syntax.lang_from_name(p.lexer_name()) {
         .Plain => "Plain text", .Generic => "Code", .Blood => "Blood", .Rust => "Rust", .Swift => "Swift", .Kotlin => "Kotlin"
@@ -43,8 +44,9 @@ fn Pane.endings(p: Pane) -> str {
 fn App.speak(mut a: App, choice: u64) {
     if choice >= LANGUAGES.len() { return }
     let before = a.panes[a.menu].language_label()
+    let hex = LANGUAGES[choice].1 == "hex"
     for p in 0..a.panes.len() {
-        if p != a.menu && a.panes[p].language_label() != before { continue }
+        if p != a.menu && !hex && a.panes[p].language_label() != before { continue }
         a.panes[p].language = LANGUAGES[choice].1.clone()
         a.panes[p].detect()
         a.panes[p].read_colors()
@@ -62,7 +64,8 @@ fn App.jump_text(mut a: App, text: str) {
     let .Some(j) = a.jump.clone() else { return }
     for i in 0..text.len {
         let c = text.byte(i)
-        if j.text.len < 12 && ((c >= '0' && c <= '9') || (c == ':' && j.text != "" && !j.text.contains(":"))) { j.text = "${j.text}${text[i..i + 1]}" }
+        let digit = a.hex && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))
+        if j.text.len < 12 && (digit || (c >= '0' && c <= '9') || (!a.hex && c == ':' && j.text != "" && !j.text.contains(":"))) { j.text = "${j.text}${text[i..i + 1]}" }
     }
     a.jump = .Some(move j)
 }
@@ -79,10 +82,28 @@ fn App.jump_key(mut a: App, key: ui.KeyIn) {
 
 /// Go to a line of a text. A number after the last line goes to the last line.
 fn App.go_to(mut a: App, p: u64, place: str) {
+    if a.hex { a.go_to_byte(p, place); return }
     let parts = std.text.split(place, ":")
     let line = std.num.min(std.num.max(number_of(parts[0]), 1), a.panes[p].lines()) - 1
     let col = if parts.len() > 1 { std.num.max(number_of(parts[1]), 1) - 1 } else { 0 }
     let at = a.panes[p].starts[line] + byte_of(a.panes[p].line_text(line), col.to_f64(), a.panes[p].tab)
+    a.show_at(p, line, at)
+}
+
+/// Go to the byte at a place in a file. The place is a number in base 16.
+priv fn App.go_to_byte(mut a: App, p: u64, place: str) {
+    let n: u64 = 0
+    for i in 0..std.num.min(place.len, 12) {
+        let c = std.text.ascii_lower(place.byte(i))
+        n = n * 16 + (if c >= 'a' { c - 'a' + 10 } else { c - '0' }).to_u64()
+    }
+    let line: u64 = 0
+    while line + 1 < a.panes[p].places.len() && a.panes[p].places[line + 1] <= n { line += 1 }
+    let column = std.num.min((n - a.panes[p].places[line]) * 3, a.panes[p].line_text(line).len)
+    a.show_at(p, line, a.panes[p].starts[line] + column)
+}
+
+priv fn App.show_at(mut a: App, p: u64, line: u64, at: u64) {
     a.active = p
     a.panes[p].place(at, false)
     let y = a.line_y(p, line)
@@ -111,14 +132,16 @@ priv fn details_of(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
     v.stack("inset", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fill }) { _ => }
     if a.jump is .Some(j) && j.pane == p {
         let field = v.style(ui.Style { bg: .Some(t.raised()), radius: 9.0, border_w: 1.0, border: .Some(t.signal()), color: .Some(t.text()), font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Center) })
-        v.text_box("jump", "Go to line ${j.text}▏", .Fixed { pt: 150.0 }, .Fixed { pt: 18.0 }, field)
+        v.text_box("jump", "Go to ${if a.hex { "byte" } else { "line" }} ${j.text}▏", .Fixed { pt: 150.0 }, .Fixed { pt: 18.0 }, field)
     } else {
-        detail_button(t, "place", "Line ${line + 1}, column ${pane.caret_column() + 1}", .Detail { what: .Jump { pane: p } }, mut v)
+        let label = if a.hex { "Byte ${place_text(std.num.min(pane.places[line] + byte_at_column(pane.caret_column()), pane.places[pane.places.len() - 1]), 1)}" } else { "Line ${line + 1}, column ${pane.caret_column() + 1}" }
+        detail_button(t, "place", label, .Detail { what: .Jump { pane: p } }, mut v)
     }
     // A narrow text has no space for the other details.
     if g.pane_w() < 250.0 { return }
     detail_button(t, "language", pane.language_label(), .Detail { what: .Languages { pane: p } }, mut v)
     if g.pane_w() < 380.0 { return }
+    if a.hex { fact(a, p, "size", { p => "${grouped(p.places[p.places.len() - 1])} bytes" }, mut v); return }
     fact(a, p, "encoding", { p => p.encoding() }, mut v)
     fact(a, p, "endings", { p => p.endings() }, mut v)
 }

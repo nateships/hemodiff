@@ -31,8 +31,9 @@ Comparison
                                order of the keys, the format and the comments do
                                not count. CSV and TSV files are tables
       --as TYPE                do not find the type of the files, but use TYPE: text,
-                               json, yaml, toml, csv or tsv. Each type except text
-                               also selects --by-meaning
+                               hex, json, yaml, toml, csv or tsv. The type hex shows
+                               the bytes of each file. The data formats also select
+                               --by-meaning
 
 Merge
   -o, --output FILE      write the result to FILE
@@ -121,9 +122,9 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--as" => {
                 o.kind = value(args, mut i, arg)?
                 match o.kind {
-                    "text" => {}
+                    "text" | "hex" => {}
                     "json" | "yaml" | "toml" | "csv" | "tsv" => o.by_meaning = true
-                    _ => fail BadUsage { message: "--as needs text, json, yaml, toml, csv or tsv, not '${o.kind}'" }
+                    _ => fail BadUsage { message: "--as needs text, hex, json, yaml, toml, csv or tsv, not '${o.kind}'" }
                 }
                 compares = true
             }

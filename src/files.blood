@@ -301,6 +301,8 @@ pub struct Desk {
     /// The images, if the window compares images and not texts. `app` is empty then, but it has the
     /// requests, the message and the size of the area.
     pub pics: Pics = Pics {}
+    /// The two files of a comparison of bytes. The window looks at them again when they change.
+    pub raws: Vec<Raw> = []
     /// True while the window shows the list.
     pub listing: bool = false
     pub start: Start = Start {}

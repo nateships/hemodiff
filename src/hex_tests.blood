@@ -1,0 +1,138 @@
+namespace hemodiff
+
+/// Bytes that look random but are always the same.
+priv fn noise(n: u64, seed: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let x = seed
+    for _ in 0..n { x = (x * 1_103_515_245 + 12_345) % 2_147_483_648; out.push((x >> 16 & 255).to_u8()) }
+    out
+}
+
+priv fn joined(parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for p in parts { for x in p { out.push(x) } }
+    out
+}
+
+/// The rows must hold each byte of a file one time, in order.
+priv fn holds(at: Vec<u64>, text: str, d: Vec<u8>) -> bool {
+    let next: u64 = 0
+    let rows = lines_in(text)
+    for i in 0..rows.len() {
+        if at[i] != next { return false }
+        next += rows[i].1 - rows[i].0 - 48
+    }
+    next == d.len() && at.len() == rows.len() + 1 && at[rows.len()] == next
+}
+
+test "a changed byte stays on its row" {
+    let a = noise(100, 7)
+    let b = a.clone()
+    b[20] = b[20] ^ 255
+    let h = hex_of(a.view_of(), b.view_of())
+    assert h.chunks.len() == 1 && h.chunks[0] == Chunk { a0: 1, a1: 2, b0: 1, b1: 2 }
+    let w = h.words.left[0]
+    // The fifth byte of the second row, and its character.
+    assert w.start == 65 + 12 && w.end == 65 + 14
+    assert h.words.left.len() == 2 && h.words.left[1].len() == 1
+    assert holds(h.left_at, h.left, a) && holds(h.right_at, h.right, b)
+}
+
+test "added and removed bytes do not change the rows after them" {
+    let head = noise(1000, 1)
+    let tail = noise(5000, 2)
+    let end = noise(3000, 3)
+    let a = joined([head.clone(), tail.clone(), end.clone()])
+    let b = joined([head, [1, 2, 3], tail, noise(200, 9), end])
+    let h = hex_of(a.view_of(), b.view_of())
+    assert h.chunks.len() == 2
+    assert h.chunks[0].a1 == h.chunks[0].a0 && h.chunks[0].b1 - h.chunks[0].b0 == 1
+    assert h.chunks[1].a1 == h.chunks[1].a0 && h.chunks[1].b1 - h.chunks[1].b0 == 13
+    assert holds(h.left_at, h.left, a) && holds(h.right_at, h.right, b)
+    let back = hex_of(b.view_of(), a.view_of())
+    assert back.chunks.len() == 2 && back.chunks[0].b1 == back.chunks[0].b0
+}
+
+test "a file can be empty or have no byte in common" {
+    let a = noise(40, 5)
+    let h = hex_of([], a.view_of())
+    assert h.left == "" && h.chunks.len() == 1 && h.chunks[0] == Chunk { a0: 0, a1: 0, b0: 0, b1: 3 }
+    assert holds(h.right_at, h.right, a)
+    let other = hex_of(a.view_of(), noise(4000, 6).view_of())
+    assert other.chunks.len() == 1
+    assert hex_of(a.view_of(), a.view_of()).chunks.is_empty()
+}
+
+test "a large file leaves out the bytes that are the same" {
+    let a = noise(2_000_000, 4)
+    let b = a.clone()
+    b[1_000_000] = b[1_000_000] ^ 1
+    let h = hex_of(a.view_of(), b.view_of())
+    assert h.chunks.len() == 1 && h.left_at.len() < 200
+    assert h.left.contains("bytes are the same.")
+    assert h.left_at[h.chunks[0].a0] == 1_000_000
+}
+
+test "a large part that only one file has shows its start and its end" {
+    let a = noise(900_000, 8)
+    let b = joined([a.clone(), noise(300_000, 2)])
+    let h = hex_of(a.view_of(), b.view_of())
+    assert h.right.contains("more bytes.") && !h.left.contains("more bytes.")
+    assert h.right_at.len() < 200 && h.right_at[h.right_at.len() - 2] == 1_199_984
+}
+
+test "the text of the rows" {
+    let h = hex_of(std.bytes.of_str("Hello\0world, and more\n").view_of(), std.bytes.of_str("Hello\0World, and more\n").view_of())
+    let text = hex_lines(h, "a", "b", 3, false).into_str_lossy()
+    assert text == "--- a\n+++ b\n@@ -00000000 +00000000 @@\n-00000000  48 65 6c 6c 6f 00 77 6f 72 6c 64 2c 20 61 6e 64 Hello.world, and\n+00000000  48 65 6c 6c 6f 00 57 6f 72 6c 64 2c 20 61 6e 64 Hello.World, and\n 00000010  20 6d 6f 72 65 0a                                more.\n"
+    assert grouped(1_234_567) == "1,234,567" && grouped(12) == "12"
+}
+
+test "files that are not text open as bytes" {
+    provide { std.sys.MemFs, FakeTrash } {
+        std.sys.Fs.write("/a.bin", [0, 1, 2, 3])?
+        std.sys.Fs.write("/b.bin", [0, 1, 9, 3])?
+        let d = load_desk(Options { left: "/a.bin", right: "/b.bin" })?
+        assert d.app.hex && d.app.note == "" && d.app.bands.len() == 1 && d.app.panes[0].read_only
+        assert d.app.panes[1].doc.text().starts_with("00 01 09 03 ")
+        assert !d.app.has_meaning() && !d.poll()
+        // The bytes are the only view.
+        d.turn()
+        assert d.app.hex && d.app.note.starts_with("These files are not text")
+        std.sys.Fs.write("/b.bin", [0, 1, 2, 3, 4])?
+        assert d.poll()
+        assert d.app.panes[1].places[d.app.panes[1].places.len() - 1] == 5 && d.app.note.starts_with("/b.bin changed on disk")
+        // A text with a different encoding opens too, with the reason.
+        std.sys.Fs.write("/c.txt", [99, 97, 102, 233, 10])?
+        let other = load_desk(Options { left: "/c.txt", right: "/a.bin" })?
+        assert other.app.hex && other.app.note == "/c.txt is not UTF-8 text. The window shows the bytes."
+        std.sys.Fs.write("/bad.zip", [80, 75, 3, 4, 0, 0, 0])?
+        let damaged = load_desk(Options { left: "/bad.zip", right: "/a.bin" })?
+        assert damaged.app.hex && damaged.app.note.ends_with("The window shows the bytes.")
+    }
+}
+
+test "the user can see the bytes of two texts and go back" {
+    let d = Desk.one(App.new(Pane.new("a.txt", "one\r\ntwo\n"), Pane.new("b.txt", "one\ntwo\n"), diff.Options {}))
+    let hex = place_of("Hex")
+    d.speak(hex)
+    assert d.app.hex && d.app.meaning && d.app.panes[0].language_label() == "Hex"
+    assert d.app.panes[0].doc.text().contains("\n0d  ") && !d.by_meaning
+    d.turn()
+    assert !d.app.hex && d.app.panes[0].doc.text() == "one\r\ntwo\n"
+    let json = place_of("JSON")
+    d.speak(json)
+    assert !d.app.hex && d.app.panes[0].language_label() == "JSON"
+}
+
+test "go to a byte" {
+    let a = noise(100, 3)
+    let v = hex_app(Pane.new("a", ""), a.view_of(), Pane.new("b", ""), a.view_of())
+    v.open_jump(0)
+    v.jump_text("2Fz")
+    assert v.jump is .Some(j) && j.text == "2F"
+    v.jump_key(.Enter)
+    assert v.panes[0].line_of(v.panes[0].sel.caret) == 2 && v.panes[0].caret_column() == 45
+    v.go_to(0, "ffff")
+    assert v.panes[0].line_of(v.panes[0].sel.caret) == 7
+}

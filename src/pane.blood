@@ -21,6 +21,8 @@ pub struct Pane {
     pub language: str = ""
     /// The data format, or "" if the text has none. It is `.None` before a comparison starts.
     pub kind: Option<str> = .None
+    /// The place in the file of the first byte of each row. It is empty if the pane shows a text.
+    pub places: Vec<u64> = []
     /// The number of lines that end with a carriage return and a line feed.
     crlf: u64 = 0
     pub sel: ui.doc.Selection = ui.doc.Selection {}

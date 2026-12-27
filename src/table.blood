@@ -238,7 +238,7 @@ priv fn row_named(text: str, lines: Vec<(u64, u64)>, from: u64, name: str) -> Op
 }
 
 /// The start and the end of each line, without its line break.
-priv fn lines_in(text: str) -> Vec<(u64, u64)> {
+fn lines_in(text: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let from: u64 = 0
     while from < text.len {

@@ -135,10 +135,11 @@ test "a file opens from the list, and the steps go on to the next file" {
         let save: u8 = 's'
         tell(mut d, .Key { g: GEO, key: .Char { ch: save.to_u32() }, mods: ui.Mods { cmd: true } })
         assert read("/b/src/one.py")? == "1\n2\n"
-        // The binary file is next. The window cannot show it, so the list tells why.
+        // The binary file is next, and it opens as bytes.
         chord(mut d, .Down)
         chord(mut d, .Down)
-        assert d.listing && d.files.note.ends_with("is not a text file")
+        assert !d.listing && d.app.hex && d.app.child && d.app.panes[1].name == "/b/src/zz.bin"
+        hit(mut d, .Escape)
         assert paths(d.files) == "0:src 1:old 2:gone.py 1:zz.bin 0:z.txt "
         chord(mut d, .Down)
         hit(mut d, .Enter)

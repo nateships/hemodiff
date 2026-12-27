@@ -1,0 +1,371 @@
+/// The bytes of two files, 16 on each row. The same bytes are on the same row, also after one of
+/// the files gets more bytes or loses some.
+namespace hemodiff
+
+/// The number of bytes on a row.
+const WIDE: u64 = 16
+/// The column of the characters. The bytes are before it.
+priv const TEXT_AT: u64 = 48
+/// Rows of zeros and other bytes that do not change are not useful in a large file.
+priv const SMALL: u64 = 1_048_576
+priv const LONG: u64 = 1024
+priv const NEAR: u64 = 32
+/// A part that only one file has is a change, so more of it shows.
+priv const ONE_LONG: u64 = 65_536
+/// The view of two files with no byte in common must also have an end.
+priv const ROWS_MAX: u64 = 262_144
+priv const MARKS_MAX: u64 = 50_000
+
+/// A group of bytes that are the same in the two files.
+@derive(Copy, Eq, Show)
+struct Run { pub a: u64, pub b: u64, pub len: u64 }
+
+/// The rows of two files. Each row of a text has a place: the number of its first byte.
+struct Hex {
+    pub left: str
+    pub right: str
+    pub left_at: Vec<u64>
+    pub right_at: Vec<u64>
+    pub chunks: Vec<Chunk> = []
+    pub words: Words = Words {}
+}
+
+/// The next bytes at two places are a match if this many are the same.
+priv const SEED: u64 = 16
+/// A search for more bytes in a file with many repeated parts stops after this work.
+priv const WORK_MAX: u64 = 400_000_000
+
+/// Find the bytes that the two files share, in order.
+fn runs_of(a: [u8], b: [u8]) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let end = common_end(a, b, common_start(a, 0, b, 0))
+    let a_end = a.len - end
+    let b_end = b.len - end
+    let table = Seeds.new(a[0..a_end])
+    let work = WORK_MAX
+    let i: u64 = 0
+    let j: u64 = 0
+    loop {
+        let n = common_start(a[0..a_end], i, b[0..b_end], j)
+        if n > 0 { out.push(Run { a: i, b: j, len: n }) }
+        i += n
+        j += n
+        if i >= a_end || j >= b_end { break }
+        let .Some(r) = next_run(a[0..a_end], i, b[0..b_end], j, table, mut work) else { break }
+        i = r.a
+        j = r.b
+    }
+    if end > 0 { out.push(Run { a: a_end, b: b_end, len: end }) }
+    out
+}
+
+priv fn common_start(a: [u8], i: u64, b: [u8], j: u64) -> u64 {
+    let most = std.num.min(a.len - i, b.len - j)
+    let n: u64 = 0
+    while n + 8 <= most && std.bytes.load_u64_le(a, i + n) == std.bytes.load_u64_le(b, j + n) { n += 8 }
+    while n < most && a[i + n] == b[j + n] { n += 1 }
+    n
+}
+
+/// The number of bytes that are the same at the end, after the first `start` bytes.
+priv fn common_end(a: [u8], b: [u8], start: u64) -> u64 {
+    let most = std.num.min(a.len, b.len) - start
+    let n: u64 = 0
+    while n < most && a[a.len - 1 - n] == b[b.len - 1 - n] { n += 1 }
+    n
+}
+
+/// Find the nearest place after `i` and `j` where the bytes are the same again.
+priv fn next_run(a: [u8], i: u64, b: [u8], j: u64, table: Seeds, mut work: u64) -> Option<Run> {
+    // The number of bytes that are the same with no bytes added or removed.
+    let same: u64 = 0
+    let d: u64 = 0
+    while j + d < b.len {
+        if i + d < a.len {
+            same = if a[i + d] == b[j + d] { same + 1 } else { 0 }
+            if same == SEED { return .Some(Run { a: i + d + 1 - SEED, b: j + d + 1 - SEED, len: SEED }) }
+        }
+        if table.find(a, b, j + d) is .Some(p) && p >= i && work > 0 {
+            let from = p
+            let to = j + d
+            while from > i && to > j && a[from - 1] == b[to - 1] { from -= 1; to -= 1 }
+            let n = common_start(a, p, b, j + d)
+            work -= std.num.min(work, n + SEED)
+            // A match far away can be an accident, so it must be longer.
+            let left = from - i
+            let right = to - j
+            let shift = if left > right { left - right } else { right - left }
+            if n + (p - from) >= SEED + std.num.min(shift / 8, 4096) { return .Some(Run { a: from, b: to, len: n }) }
+        }
+        d += 1
+    }
+    .None
+}
+
+/// Where each group of 16 bytes of a file is.
+priv struct Seeds { slots: Vec<u32>, shift: u64 }
+
+priv fn Seeds.new(a: [u8]) -> Seeds {
+    let bits: u64 = 8
+    while bits < 24 && (1u64 << bits) < a.len / 8 { bits += 1 }
+    let slots: Vec<u32> = []
+    for _ in 0..1u64 << bits { slots.push(0) }
+    let s = Seeds { slots, shift: 64 - bits }
+    let at: u64 = 0
+    while at + SEED <= a.len && at / SEED < 4_000_000_000 {
+        // A group with one repeated byte is in many places, so it tells nothing.
+        let x = std.bytes.load_u64_le(a, at)
+        if x != std.bytes.load_u64_le(a, at + 8) || x != x.rotate_left(8) {
+            let k = s.slot(a, at)
+            if s.slots[k] == 0 { s.slots[k] = (at / SEED + 1).to_u32() }
+        }
+        at += SEED
+    }
+    s
+}
+
+@overflow(wrap)
+priv fn Seeds.slot(s: Seeds, d: [u8], at: u64) -> u64 {
+    let x = std.bytes.load_u64_le(d, at) * 0x9E3779B97F4A7C15
+    let y = (x ^ (x >> 32) ^ std.bytes.load_u64_le(d, at + 8)) * 0xC2B2AE3D27D4EB4F
+    (y ^ (y >> 29)) * 0x9E3779B97F4A7C15 >> s.shift
+}
+
+/// The place in `a` of the 16 bytes that are in `b` at a place.
+priv fn Seeds.find(s: Seeds, a: [u8], b: [u8], at: u64) -> Option<u64> {
+    if at + SEED > b.len { return .None }
+    let found = s.slots[s.slot(b, at)]
+    if found == 0 { return .None }
+    let p = (found.to_u64() - 1) * SEED
+    if std.bytes.load_u64_le(a, p) == std.bytes.load_u64_le(b, at) && std.bytes.load_u64_le(a, p + 8) == std.bytes.load_u64_le(b, at + 8) { .Some(p) } else { .None }
+}
+
+/// The rows while they grow.
+priv struct Rows {
+    left: std.bytes.Bytes
+    right: std.bytes.Bytes
+    left_at: Vec<u64> = []
+    right_at: Vec<u64> = []
+    chunks: Vec<Chunk> = []
+    words: Words = Words {}
+    /// True if the files are large, so the rows leave out long parts that are the same.
+    large: bool
+    full: bool = false
+}
+
+/// Make the rows of two files.
+fn hex_of(a: [u8], b: [u8]) -> Hex {
+    let r = Rows { left: std.bytes.Bytes.new(), right: std.bytes.Bytes.new(), large: a.len + b.len > SMALL }
+    // The start of a part with the same length in the two files, and its length.
+    let i: u64 = 0
+    let j: u64 = 0
+    let n: u64 = 0
+    for run in runs_of(a, b) {
+        if run.a - i != run.b - j {
+            // Bytes were added or removed, so the rows start again after them.
+            r.part(a, i, b, j, n)
+            r.odd(a[0..run.a], i + n, b[0..run.b], j + n)
+            i = run.a
+            j = run.b
+        }
+        n = run.a - i + run.len
+    }
+    if a.len - i == b.len - j { r.part(a, i, b, j, a.len - i) } else { r.part(a, i, b, j, n); r.odd(a, i + n, b, j + n) }
+    if r.full { r.note("The files continue, but this view stops here.", next_place(r.left_at, a.len), next_place(r.right_at, b.len)) }
+    r.left_at.push(a.len)
+    r.right_at.push(b.len)
+    Hex { left: r.left.into_str_lossy(), right: r.right.into_str_lossy(), left_at: r.left_at, right_at: r.right_at, chunks: r.chunks, words: r.words }
+}
+
+priv fn next_place(at: Vec<u64>, size: u64) -> u64 { if at.is_empty() { 0 } else { std.num.min(at[at.len() - 1] + WIDE, size) } }
+
+/// Add a part that has the same length in the two files.
+priv fn Rows.part(mut r: Rows, a: [u8], i: u64, b: [u8], j: u64, n: u64) {
+    let k: u64 = 0
+    while k < n && !r.full {
+        let same = common_start(a[0..i + n], i + k, b[0..j + n], j + k)
+        let stop = if same == n - k { n } else { k + same / WIDE * WIDE }
+        if stop == k {
+            let to = std.num.min(k + WIDE, n)
+            let row = (r.left_at.len(), r.right_at.len())
+            mark_bytes(a[i + k..i + to], r.left.len(), b[j + k..j + to], r.right.len(), mut r.words)
+            r.row(.Left, a, i + k, i + to)
+            r.row(.Right, b, j + k, j + to)
+            r.changed(row)
+            k = to
+            continue
+        }
+        let skip = r.large && stop - k > LONG
+        let near = if skip { k + NEAR * WIDE } else { stop }
+        r.both(a, i, b, j, k, near)
+        if skip {
+            let next = stop - NEAR * WIDE - (stop - k) % WIDE
+            r.note("${grouped(next - near)} bytes are the same.", i + near, j + near)
+            r.both(a, i, b, j, next, stop)
+        }
+        k = stop
+    }
+}
+
+priv fn Rows.both(mut r: Rows, a: [u8], i: u64, b: [u8], j: u64, from: u64, to: u64) {
+    let k = from
+    while k < to && !r.full {
+        let end = std.num.min(k + WIDE, to)
+        r.row(.Left, a, i + k, i + end)
+        r.row(.Right, b, j + k, j + end)
+        k = end
+    }
+}
+
+/// Add bytes that take the place of a different number of bytes.
+priv fn Rows.odd(mut r: Rows, a: [u8], i: u64, b: [u8], j: u64) {
+    if r.full { return }
+    let row = (r.left_at.len(), r.right_at.len())
+    r.one(.Left, a, i)
+    r.one(.Right, b, j)
+    r.changed(row)
+}
+
+/// Add bytes to one side. A very long part shows its start and its end.
+priv fn Rows.one(mut r: Rows, side: Side, d: [u8], from: u64) {
+    let skip = r.large && d.len - from > ONE_LONG
+    let near = if skip { from + NEAR * WIDE } else { d.len }
+    let k = from
+    while k < near { let to = std.num.min(k + WIDE, near); r.row(side, d, k, to); k = to }
+    if !skip { return }
+    let next = d.len - NEAR * WIDE
+    let text = "${NOTE} ${grouped(next - near)} more bytes.\n"
+    match side {
+        .Left => { r.left.push_str(text); r.left_at.push(near) }
+        .Right => { r.right.push_str(text); r.right_at.push(near) }
+    }
+    k = next
+    while k < d.len { r.row(side, d, k, k + WIDE); k += WIDE }
+}
+
+/// The rows after `row` are different. Changes that touch are one change.
+priv fn Rows.changed(mut r: Rows, row: (u64, u64)) {
+    let c = Chunk { a0: row.0, a1: r.left_at.len(), b0: row.1, b1: r.right_at.len() }
+    let last = r.chunks.len()
+    if last > 0 && r.chunks[last - 1].a1 == c.a0 && r.chunks[last - 1].b1 == c.b0 {
+        r.chunks[last - 1].a1 = c.a1
+        r.chunks[last - 1].b1 = c.b1
+    } else { r.chunks.push(c) }
+}
+
+priv fn Rows.row(mut r: Rows, side: Side, d: [u8], from: u64, to: u64) {
+    match side {
+        .Left => { put_row(mut r.left, d[from..to]); r.left_at.push(from) }
+        .Right => { put_row(mut r.right, d[from..to]); r.right_at.push(from) }
+    }
+    r.full = r.full || r.left_at.len() >= ROWS_MAX || r.right_at.len() >= ROWS_MAX
+}
+
+/// Add a row with words and no bytes.
+priv fn Rows.note(mut r: Rows, text: str, left: u64, right: u64) {
+    r.left.push_str("${NOTE} ${text}\n")
+    r.right.push_str("${NOTE} ${text}\n")
+    r.left_at.push(left)
+    r.right_at.push(right)
+}
+
+priv const NOTE: str = "⋯"
+
+priv const DIGITS: str = "0123456789abcdef"
+
+priv fn put_row(mut out: std.bytes.Bytes, d: [u8]) {
+    for x in d {
+        out.push_byte(DIGITS.byte((x >> 4).to_u64()))
+        out.push_byte(DIGITS.byte((x & 15).to_u64()))
+        out.push_byte(' ')
+    }
+    for _ in d.len * 3..TEXT_AT { out.push_byte(' ') }
+    for x in d { out.push_byte(if x >= 32 && x < 127 { x } else { '.' }) }
+    out.push_byte('\n')
+}
+
+/// Mark the bytes that differ between two rows. `a_at` and `b_at` are the places of the rows in
+/// their texts.
+priv fn mark_bytes(a: [u8], a_at: u64, b: [u8], b_at: u64, mut out: Words) {
+    if out.left.len() > MARKS_MAX { return }
+    let k: u64 = 0
+    while k < a.len {
+        let from = k
+        while k < a.len && a[k] != b[k] { k += 1 }
+        if k == from { k += 1; continue }
+        for (x, y) in [(from * 3, k * 3 - 1), (TEXT_AT + from, TEXT_AT + k)] {
+            out.left.push(ui.doc.ByteSpan { start: a_at + x, end: a_at + y })
+            out.right.push(ui.doc.ByteSpan { start: b_at + x, end: b_at + y })
+        }
+    }
+}
+
+/// The colors of a row: the zeros and the bytes with no character are quiet.
+fn hex_colors(row: str) -> Vec<syntax.Span> {
+    let out: Vec<syntax.Span> = []
+    if row.len <= TEXT_AT || row.starts_with(NOTE) {
+        out.push(syntax.Span { start: 0, end: row.len, tone: .Comment })
+        return out
+    }
+    let n = row.len - TEXT_AT
+    for k in 0..n { if row[k * 3..k * 3 + 2] == "00" { out.push(syntax.Span { start: k * 3, end: k * 3 + 2, tone: .Comment }) } }
+    for k in 0..n { out.push(syntax.Span { start: TEXT_AT + k, end: TEXT_AT + k + 1, tone: if row.byte(TEXT_AT + k) == '.' { .Comment } else { .StringLit } }) }
+    out
+}
+
+/// The byte of a row at a column.
+fn byte_at_column(column: u64) -> u64 { std.num.min(if column >= TEXT_AT { column - TEXT_AT } else { column / 3 }, WIDE - 1) }
+
+/// A number in base 16, with zeros before it.
+fn place_text(n: u64, digits: u64) -> str {
+    let out = ""
+    let left = n
+    while left > 0 || out.len < digits {
+        let d = left & 15
+        out = "${DIGITS[d..d + 1]}${out}"
+        left = left >> 4
+    }
+    out
+}
+
+/// A number with a comma after each three digits.
+fn grouped(n: u64) -> str {
+    let digits = "${n}"
+    let out = ""
+    for i in 0..digits.len {
+        if i > 0 && (digits.len - i) % 3 == 0 { out = "${out}," }
+        out = "${out}${digits[i..i + 1]}"
+    }
+    out
+}
+
+/// The changes as text, with the place of each row before its bytes.
+fn hex_lines(h: Hex, left: str, right: str, context: u64, color: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    paint(mut out, color, BOLD, "--- ${left}\n+++ ${right}\n")
+    let a = lines_in(h.left)
+    let b = lines_in(h.right)
+    let i: u64 = 0
+    while i < h.chunks.len() {
+        let last = i
+        while last + 1 < h.chunks.len() && h.chunks[last + 1].a0 - h.chunks[last].a1 <= context * 2 { last += 1 }
+        let before = std.num.min(context, h.chunks[i].a0)
+        let at = h.chunks[i].a0 - before
+        paint(mut out, color, CYAN, "@@ -${place_text(h.left_at[at], 8)} +${place_text(h.right_at[h.chunks[i].b0 - before], 8)} @@\n")
+        for k in i..last + 1 {
+            let c = h.chunks[k]
+            for x in at..c.a0 { put_hex(mut out, h.left, a[x], h.left_at[x], " ", "") }
+            for x in c.a0..c.a1 { put_hex(mut out, h.left, a[x], h.left_at[x], "-", if color { RED } else { "" }) }
+            for x in c.b0..c.b1 { put_hex(mut out, h.right, b[x], h.right_at[x], "+", if color { GREEN } else { "" }) }
+            at = c.a1
+        }
+        for x in at..std.num.min(at + context, a.len()) { put_hex(mut out, h.left, a[x], h.left_at[x], " ", "") }
+        i = last + 1
+    }
+    out
+}
+
+priv fn put_hex(mut out: std.bytes.Bytes, text: str, line: (u64, u64), at: u64, mark: str, ink: str) {
+    paint(mut out, ink != "", ink, "${mark}${place_text(at, 8)}  ${text[line.0..line.1]}")
+    out.push_byte('\n')
+}

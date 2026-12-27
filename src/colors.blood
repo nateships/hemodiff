@@ -41,6 +41,7 @@ fn Pane.read_colors(mut p: Pane) {
 
 /// The colored parts of a line, in order. A text with no language has none.
 fn Pane.colors_of(p: Pane, line: u64) -> Vec<syntax.Span> {
+    if !p.places.is_empty() { return hex_colors(p.line_text(line)) }
     let spans: Vec<syntax.Span> = []
     if line < p.lexers.len() {
         let lexer = p.lexers[line]
