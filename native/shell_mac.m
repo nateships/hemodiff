@@ -144,6 +144,7 @@ static void install_view_items(void) {
     [view addItem:NSMenuItem.separatorItem];
     g_wrap = add_item(view, @"Wrap Lines", HEMO_WRAP, @"l", cmd | NSEventModifierFlagOption);
     g_space = add_item(view, @"Ignore White Space", HEMO_SPACE, @"i", cmd | NSEventModifierFlagOption);
+    add_item(view, @"Compare by Meaning", HEMO_MEANING, @"e", cmd | NSEventModifierFlagOption);
     [view addItem:NSMenuItem.separatorItem];
     for (NSMenuItem *item in old) [view addItem:item];
 }

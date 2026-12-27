@@ -140,7 +140,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                         let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.geo(), text }, desk_on)
                     }
                 }
-                .Poll => if d.app.poll() || d.pics.poll() { r.invalidate(ui.app.MAIN) }
+                .Poll => if d.poll() || d.pics.poll() { r.invalidate(ui.app.MAIN) }
                 _ => { d.work(ask); r.invalidate(ui.app.MAIN) }
             }
         }
@@ -185,6 +185,7 @@ fn Desk.title(d: Desk) -> str {
 fn Desk.work(mut d: Desk, ask: Ask) needs { std.sys.Fs, std.sys.Process } {
     match ask {
         .Save => d.save()
+        .Meaning { leave } => { d.turn(); if leave { d.app.leave(.Quit) } }
         .Open { entry } => d.open(entry)
         .CopyFile { entry, from } => d.files.copy_file(entry, from)
         .Refresh => { d.files.refresh(); if d.files.note == "" { d.files.note = "The list is up to date." } }
@@ -204,6 +205,15 @@ fn Desk.work(mut d: Desk, ask: Ask) needs { std.sys.Fs, std.sys.Process } {
 
 /// Save the texts. Git has to know about a merge with no open conflict.
 priv fn Desk.save(mut d: Desk) needs { std.sys.Fs, std.sys.Process } {
+    if d.app.meaning {
+        // Save the real texts, and show their meaning again.
+        d.turn()
+        d.app.save()
+        let note = d.app.note.clone()
+        d.turn()
+        d.app.note = move note
+        return
+    }
     d.app.save()
     if !d.app.child || !d.app.merges() || d.app.status != SAME || d.app.note != "Saved." { return }
     try {
@@ -221,9 +231,10 @@ priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs, std.sys.Process }
     try {
         match d.files.pics(entry)? {
             .Some(p) => { d.take_pics(move p); d.app.child = true }
-            .None => { d.app = d.files.open(entry)?; d.pics.on = false }
+            .None => { d.app = d.files.open(entry)?; d.texts = .None; d.pics.on = false }
         }
         d.dress()
+        d.prefer()
         d.listing = false
     } catch {
         std.sys.IoError { kind, path } => d.files.note = "${path}: ${kind.message()}"

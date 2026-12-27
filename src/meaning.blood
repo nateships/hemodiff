@@ -1,0 +1,84 @@
+/// The view of a comparison by meaning: two read-only texts that show the values of two data files.
+/// The real texts wait in `Desk.texts`, with their edits and their undo history.
+namespace hemodiff
+
+/// The data format of each text. It is empty if a text has none.
+priv fn App.kinds(a: App) -> (str, str) { data_kinds(a.panes[0].path, a.panes[1].path) }
+
+fn App.has_meaning(a: App) -> bool { a.meaning || (!a.merges() && a.kinds().0 != "") }
+
+/// Make the view from the texts, with their unsaved edits.
+fn App.meant(a: App) -> App fails { BadUsage } {
+    let (left, right) = a.kinds()
+    let v = App.new(value_pane(a.panes[0], left)?, value_pane(a.panes[1], right)?, meant(a.compare))
+    v.meaning = true
+    v.behind = a.unsaved()
+    v.child = a.child
+    v.status = a.status
+    v.geo = a.geo
+    v
+}
+
+priv fn value_pane(p: Pane, kind: str) -> Pane fails { BadUsage } {
+    let out = Pane.new(p.name, meaning_of(p.doc.text(), kind, p.name)?)
+    out.path = p.path.clone()
+    out.read_only = true
+    out.language = "yaml"
+    out.read_colors()
+    out
+}
+
+/// Change between the texts and their meaning. If a text is not correct data, the texts stay.
+fn Desk.turn(mut d: Desk) {
+    let texts: Option<App> = std.mem.replace(mut d.texts, .None)
+    if texts is .Some(a) {
+        let old = std.mem.replace(mut d.app, move a)
+        d.by_meaning = false
+        d.app.geo = old.geo
+        d.app.note = ""
+        d.dress()
+        // The options can be new.
+        d.app.compare = d.set.compare()
+        d.app.rediff()
+        return
+    }
+    if !d.app.has_meaning() { d.app.note = "Only JSON, YAML and TOML files have a comparison by meaning."; return }
+    try {
+        let v = d.app.meant()?
+        d.texts = .Some(std.mem.replace(mut d.app, move v))
+        d.by_meaning = true
+        d.dress()
+        d.app.go(0)
+        if d.app.bands.is_empty() { d.app.note = "The two files have the same meaning." }
+    } catch {
+        BadUsage { message } => d.app.note = "${message}."
+    }
+}
+
+/// Show the meaning of a new comparison, if the user prefers it.
+fn Desk.prefer(mut d: Desk) {
+    if d.by_meaning && d.texts is .None && !d.listing && !d.starting && !d.viewing() && d.app.has_meaning() { d.turn(); d.by_meaning = true }
+}
+
+/// Load the texts again when another program changes them.
+fn Desk.poll(mut d: Desk) -> bool needs { std.sys.Fs } {
+    let texts: Option<App> = std.mem.replace(mut d.texts, .None)
+    let .Some(a) = move texts else { return d.app.poll() }
+    let changed = a.poll()
+    let note = a.note.clone()
+    if changed {
+        try {
+            let v = a.meant()?
+            v.row = d.app.row
+            d.app = move v
+            d.dress()
+            d.app.scroll_by(0.0)
+            d.app.note = move note
+        } catch {
+            // A program can still write the file. Keep the last values that were good.
+            BadUsage { message } => d.app.note = "${message}. The window shows the values from before."
+        }
+    }
+    d.texts = .Some(move a)
+    changed
+}

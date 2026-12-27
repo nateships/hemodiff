@@ -26,6 +26,9 @@ Comparison
   -b, --ignore-space-change    ignore changes in the amount of white space
   -B, --ignore-blank-lines     ignore changes that only add or remove blank lines
   -i, --ignore-case            ignore case
+      --by-meaning             compare the values in JSON, YAML and TOML files. The
+                               order of the keys, the format and the comments do
+                               not count
 
 Merge
   -o, --output FILE      write the result to FILE
@@ -66,6 +69,8 @@ pub struct Options {
     pub brief: bool = false
     pub labels: Vec<str> = []
     pub compare: diff.Options = diff.Options {}
+    /// Compare the values of data files and not their text.
+    pub by_meaning: bool = false
     pub open: bool = false
     pub wait: bool = false
     /// `left` and `right` are revisions. An empty `right` is the working tree.
@@ -106,6 +111,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "-b" | "--ignore-space-change" => { o.compare.space = .Change; compares = true }
             "-B" | "--ignore-blank-lines" => { o.compare.ignore_blank = true; compares = true }
             "-i" | "--ignore-case" => { o.compare.ignore_case = true; compares = true }
+            "--by-meaning" => { o.by_meaning = true; compares = true }
             "--open" => o.open = true
             "--wait" => o.wait = true
             "--git" => o.git = true

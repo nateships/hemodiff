@@ -1,0 +1,13 @@
+# The night shift reads this file.
+alarm: {high: 5.5, low: 2.0}
+beds: 24
+contact:
+  desk: B2
+  phone: 555-0142
+open: true
+stock:
+  - {group: O-, expires: 2027-01-14, units: 9}
+  - {group: A+, expires: 2027-01-20, units: 31}
+  - {group: AB-, expires: 2027-01-09, units: 4}
+  - {group: B+, expires: 2027-01-28, units: 18}
+ward: Hematology

@@ -70,8 +70,11 @@ fn next_native() -> Option<Native> needs { ShellSys } {
         24 => .Some(.Pinch { k: 1.0 + x })
         25 => .Some(press_of('l', false))
         26 => .Some(.Language { choice: x.to_u64() })
+        27 => .Some(option_e())
         _ => .None
     }
 }
 
 priv fn press_of(key: u8, shift: bool) -> Native { .Press { key: .Char { ch: key.to_u32() }, mods: ui.Mods { cmd: true, shift } } }
+
+priv fn option_e() -> Native { let key: u8 = 'e'; .Press { key: .Char { ch: key.to_u32() }, mods: ui.Mods { cmd: true, opt: true } } }
