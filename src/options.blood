@@ -22,6 +22,8 @@ Output
   -U, --context N        show N lines of context (default 3)
       --stat             show the number of changed lines for each file
   -q, --brief            show only the names of the files that differ
+      --html FILE        write the result to FILE as a web page, and print nothing.
+                         The page needs no other file and no network
       --label NAME       use NAME for a file (use one time for each file, in order)
 
 Comparison
@@ -86,6 +88,8 @@ pub struct Options {
     pub stat: bool = false
     pub brief: bool = false
     pub labels: Vec<str> = []
+    /// Write the result to this file as a web page.
+    pub html: str = ""
     pub compare: diff.Options = diff.Options {}
     /// Compare the values of data files and not their text.
     pub by_meaning: bool = false
@@ -166,6 +170,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "-U" | "--context" => { o.context = count(arg, value(args, mut i, arg)?)?; compares = true }
             "-o" | "--output" => o.output = value(args, mut i, arg)?
             "--diff3" => o.diff3 = true
+            "--html" => { o.html = value(args, mut i, arg)?; compares = true }
             "--label" => o.labels.push(value(args, mut i, arg)?)
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
             "--settings" => o.settings = true
@@ -193,6 +198,10 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
                 }
             }
         }
+    }
+    if o.html != "" {
+        if o.open || o.screenshot != "" { fail BadUsage { message: "--html writes a file, so it does not go with --open" } }
+        if o.stat || o.brief { fail BadUsage { message: "--html shows the changes, so it does not go with --stat or --brief" } }
     }
     if o.rules.any() && o.kind != "" && !table_kind(o.kind) { fail BadUsage { message: "--key, --skip-column and --number-tolerance are for tables, not for --as ${o.kind}" } }
     if o.git {

@@ -249,6 +249,30 @@ test("--pixel-tolerance ignores small color changes in images", async (t) => {
   assert.equal((await hemo("--pixel-tolerance", "256", "a", "b")).code, 2);
 });
 
+test("--html writes one page and prints nothing", async (t) => {
+  const { cwd, hemo } = setup(t);
+  mkdirSync(join(cwd, "a"));
+  mkdirSync(join(cwd, "b"));
+  writeFileSync(join(cwd, "a/x.bmp"), gray(100));
+  writeFileSync(join(cwd, "b/x.bmp"), gray(103));
+  writeFileSync(join(cwd, "a/y.html"), "<script src='https://example.com/x.js'></script>\n");
+  writeFileSync(join(cwd, "b/y.html"), "<p>\n");
+  assert.deepEqual(await hemo("--html", "page.html", "a", "b"), { code: 1, out: "", err: "" });
+  const page = readFileSync(join(cwd, "page.html"), "utf8");
+  // The image is in the page, and the code in the file is only text.
+  assert.ok(page.includes(`src="data:image/bmp;base64,${gray(103).toString("base64")}"`));
+  assert.ok(page.includes("&lt;script src=&#39;https://example.com/x.js&#39;&gt;"));
+  assert.doesNotMatch(page, /<(script|link|iframe|object|a href="[^#])|url\(|src="(?!data:)/);
+  assert.deepEqual(await hemo("--html", "same.html", "a", "a"), { code: 0, out: "", err: "" });
+  assert.match(readFileSync(join(cwd, "same.html"), "utf8"), /No differences/);
+  // The page never replaces a file to compare, also if the path is different.
+  const lost = await hemo("--html", "./a/y.html", "a/y.html", "b/y.html");
+  assert.equal(lost.code, 2);
+  assert.match(readFileSync(join(cwd, "a/y.html"), "utf8"), /^<script/);
+  const both = await hemo("--html", "x.html", "--open", "a", "b");
+  assert.equal(both.code, 2);
+});
+
 /** A BMP image of 4 by 4 pixels that all have the same gray. */
 function gray(level) {
   const data = Buffer.alloc(54 + 48, level);
