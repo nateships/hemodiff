@@ -1,0 +1,95 @@
+/// The file dialogs of Linux. The desktop shows them, and the window does not wait: the answer is an
+/// event. The dialogs of macOS wait, so src/start_disk.blood uses them directly.
+namespace hemodiff
+
+/// A dialog that the window has to open. The numbers are in native/shell.h.
+pub struct Pick {
+    pub kind: u32
+    pub title: str
+    pub folder: str = ""
+    pub name: str = ""
+}
+
+/// What the open dialog is for. `paths` is the start of a merge that needs a place for its result.
+pub struct Wanted { pub ask: StartAsk, pub paths: Vec<str> = [] }
+
+priv const FILES: u32 = 0
+priv const FOLDERS: u32 = 1
+priv const NEW_FILE: u32 = 2
+
+/// Ask for a dialog. Returns false if this request needs none.
+fn Desk.pick(mut d: Desk, ask: StartAsk) -> bool {
+    let paths: Vec<str> = []
+    let pick = match ask {
+        .Pick { .. } => Pick { kind: FILES, title: "Select files" }
+        .PickFolder => Pick { kind: FOLDERS, title: "Select folders" }
+        .PickGit if d.start.repo == "" => Pick { kind: FOLDERS, title: "Select a Git repository" }
+        .Go if d.start.merges() => {
+            paths = d.start.paths.clone()
+            let folder = if d.start.is_pasted(paths[1]) { "" } else { parent_of(paths[1]) }
+            Pick { kind: NEW_FILE, title: "Save the result of the merge", folder, name: d.start.name_of(paths[1]) }
+        }
+        _ => return false
+    }
+    if d.wanted is .Some(_) { d.start.note = "A dialog is open."; return true }
+    d.wanted = .Some(Wanted { ask, paths })
+    d.picks.push(pick)
+    true
+}
+
+/// Take the answer of the dialog. `failed` is true if the desktop has no dialogs.
+fn Desk.picked(mut d: Desk, paths: Vec<str>, failed: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let .Some(wanted) = std.mem.replace(mut d.wanted, .None) else { return }
+    // The user went on without the dialog.
+    if !d.starting { return }
+    d.start.note = ""
+    if failed { d.start.note = "The desktop has no file dialog. Install xdg-desktop-portal, or drop the files here."; return }
+    if paths.is_empty() { return }
+    try {
+        match wanted.ask {
+            .Pick { slot } => d.start.put(std.num.min(slot, d.start.paths.len() - 1), paths)
+            .PickFolder => { let slot = d.start.free_slot(); d.start.put(slot, paths) }
+            .PickGit => d.enter([paths[0].clone()])?
+            _ => {
+                let all = wanted.paths.clone()
+                all.push(paths[0].clone())
+                d.enter(all)?
+            }
+        }
+    } catch {
+        std.sys.IoError { kind, path } => d.start.note = "${path}: ${kind.message()}"
+        BadUsage { message } => d.start.note = move message
+    }
+    if d.starting { d.start.find_repo() }
+}
+
+/// The files that a file manager put on the clipboard as text: one path or address on each line.
+/// The list is empty if the text is something else.
+fn copied_files(text: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for line in std.text.split(std.text.trim(text), "\n") {
+        let path = std.text.trim(line).clone()
+        if path.starts_with("file://") { path = unescaped(path["file://".len..path.len]) }
+        if !path.starts_with("/") || out.len() == 3 { return [] }
+        let there = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+        if !there { return [] }
+        out.push(move path)
+    }
+    out
+}
+
+/// Change each %XX of an address to its byte.
+priv fn unescaped(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < bytes.len() {
+        let c = bytes[i]
+        if c == '%' && i + 2 < bytes.len() {
+            if hex_digit(bytes[i + 1]) is .Some(high) && hex_digit(bytes[i + 2]) is .Some(low) { out.push(high * 16 + low); i += 3; continue }
+        }
+        out.push(c)
+        i += 1
+    }
+    std.bytes.Bytes.from_vec(move out).into_str_lossy()
+}

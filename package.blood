@@ -29,6 +29,11 @@ Package {
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall"]
             frameworks: ["AppKit", "CoreGraphics"]
         }
-        linux: Link { c_sources: ["native/pdf_stub.c", "native/shell_stub.c"], c_flags: ["-std=c11", "-Wall"] }
+        linux: Link {
+            c_sources: ["native/x11_linux.c", "native/pdf_linux.c", "native/portal_linux.c", "native/shell_linux.c"]
+            c_flags: ["-std=c11", "-Wall", "-I/usr/include/dbus-1.0", "-I/usr/lib/x86_64-linux-gnu/dbus-1.0/include", "-I/usr/lib/aarch64-linux-gnu/dbus-1.0/include"]
+            // Only the build with the headers of a desktop links these.
+            libs: ["optional=xcb", "optional=fontconfig", "optional=dbus-1"]
+        }
     }
 }

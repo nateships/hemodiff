@@ -25,8 +25,6 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
         if o.help { std.sys.Stdio.write_out(HELP)?; return .Exit(SAME) }
         if o.version { std.sys.Stdio.write_out("hemodiff ${VERSION}\n")?; return .Exit(SAME) }
         if o.open || o.screenshot.len > 0 {
-            // Stop here, because --open starts a separate process that cannot report the problem.
-            if std.os.linux() { fail BadUsage { message: "the GUI needs macOS. Without --open, hemodiff prints the result" } }
             return .Window(move o)
         }
         if o.git_setup != "" { return .Setup(o.git_setup.clone()) }
@@ -41,6 +39,15 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
 
 /// Read the input, and open the window here or in a separate process.
 fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, ui.WindowHost, ShellSys, PdfSys, ui.desktop.DesktopSys, std.os.Libc, std.sys.Clock } {
+    // Look here, because --open starts a separate process that cannot report the problem.
+    match ShellSys.window() {
+        0 => return window_program(args)
+        1 => {}
+        // A picture needs no display.
+        2 if o.screenshot.len > 0 => {}
+        3 => return trouble("the GUI needs a Vulkan driver. Install the Vulkan package of your GPU, or mesa-vulkan-drivers. Without --open, hemodiff prints the result")
+        _ => return trouble("there is no display for the GUI. Without --open, hemodiff prints the result")
+    }
     let kept = false
     defer { if !kept { o.drop_stored() } }
     try {
@@ -81,7 +88,29 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
     }
 }
 
+/// The static command for Linux has no window. The program beside it does, and it needs the libraries
+/// of a desktop.
+priv fn window_program(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    try {
+        // A package has it in lib/hemodiff, beside the bin folder.
+        let here = parent_of(std.sys.Process.self_path()?)
+        let program = "${parent_of(here)}/lib/hemodiff/hemodiff-window"
+        if !std.sys.Fs.exists(program)? { program = "${here}/hemodiff-window" }
+        if !std.sys.Fs.exists(program)? { return trouble("this is only the CLI. The GUI is in the packages at https://github.com/nateships/hemodiff/releases. Without --open, hemodiff prints the result") }
+        let words: Vec<std.bytes.Bytes> = [raw_of(program)]
+        for arg in args { words.push(raw_of(arg)) }
+        let end = std.sys.run_raw_inherit(std.sys.RawCommand.new(move words), std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
+        match end { .Code { code } => code, _ => TROUBLE }
+    } catch { std.sys.IoError { kind, path } => trouble("${path}: ${kind.message()}") }
+}
+
 fn trouble(message: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("hemodiff: ${message}")
     TROUBLE
+}
+
+priv fn raw_of(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str(text)
+    out
 }

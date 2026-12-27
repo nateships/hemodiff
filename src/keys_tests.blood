@@ -1,0 +1,31 @@
+namespace hemodiff
+
+test "Linux keys become the keys that the state knows" {
+    let (key, mods) = linux_key(.Down, ui.Mods { opt: true })
+    assert key is .Down && mods.cmd && mods.opt
+    let (key, mods) = linux_key(.Left, ui.Mods { cmd: true, shift: true })
+    assert key is .Left && !mods.cmd && mods.opt && mods.shift
+    let (key, mods) = linux_key(.Home, ui.Mods { cmd: true })
+    assert key is .Up && mods.cmd
+    let y: u8 = 'y'
+    let (key, mods) = linux_key(.Char { ch: y.to_u32() }, ui.Mods { cmd: true })
+    assert letter(key, 'z') && mods.shift
+}
+
+test "texts name the keys of a Linux keyboard" {
+    assert linux_names("⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save") == "Alt+↑↓ change   Alt+←→ copy   Ctrl+S save"
+    assert linux_names("⌥⌘⏎ keep   ⌥⌘E text   ⏎ open") == "Ctrl+Alt+Enter keep   Ctrl+Alt+E text   Enter open"
+}
+
+priv fn menu_at(ch: u8, opt: bool, shift: bool) -> Option<u32> { menu_of(.Char { ch: ch.to_u32() }, ui.Mods { cmd: true, opt, shift }) }
+
+test "the keys of the menu items ask for the same events as the menus" {
+    if !std.os.linux() { return }
+    assert menu_at('o', false, false) == .Some(1) && menu_at('O', false, true) == .Some(2) && menu_at('o', true, false) == .Some(33)
+    assert menu_at('c', true, true) == .Some(32) && menu_at('=', false, false) == .Some(10)
+    assert menu_at('c', false, false) is .None && menu_at('s', false, false) is .None
+    let d = Desk.one(blank())
+    assert d.menu_item(28) is .Some(.Set { what: .Collapse { on: true } })
+    d.set.collapse = true
+    assert d.menu_item(28) is .Some(.Set { what: .Collapse { on: false } })
+}

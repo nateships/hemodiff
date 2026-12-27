@@ -1,4 +1,4 @@
-// What hemodiff takes from macOS and the toolkit does not have: the menus,
+// What hemodiff takes from the system and the toolkit does not have: the menus,
 // files that the user drops on the window, and files from Finder.
 #pragma once
 #include <stdbool.h>
@@ -43,7 +43,13 @@ enum {
     HEMO_ABOUT = 35,     // hemodiff > About hemodiff
     HEMO_CHECK = 36,     // hemodiff > Check for Updates
     HEMO_ANSWER = 37,    // the answer to the check. `x` is the HTTP status, and the paths have the newest release
+    HEMO_PICKED = 38,    // the file dialog of Linux closed. The paths are empty if the user cancelled it. `x` is 1 if there is no dialog
+    HEMO_CHOICES = 39,   // Linux shows this list in the window: the fonts (`x` is 0), the editors (1) or the languages (2)
 };
+
+// Returns 0 if this build has no window, 1 if it can open one, 2 if there is no
+// display, or 3 if there is no Vulkan driver. Call this one time, before everything else.
+uint32_t hemodiff_shell_window(void);
 
 // Get ready for the files that Finder gives to the app. Call this one time,
 // before the first window. The result is a file descriptor that is readable
@@ -63,6 +69,12 @@ uint64_t hemodiff_shell_paths(uint8_t *out, uint64_t cap);
 
 // Returns true if macOS uses its dark look.
 bool hemodiff_shell_dark(void);
+
+// Show a file dialog of the desktop: 0 selects files, 1 selects folders and 2
+// selects the place of a new file. The answer is a HEMO_PICKED event. Returns
+// false if the system has a dialog that waits (macOS), or none.
+bool hemodiff_shell_pick(uint32_t kind, const uint8_t *title, uint64_t title_len, const uint8_t *folder, uint64_t folder_len,
+                         const uint8_t *name, uint64_t name_len);
 
 // Show in the View menu which options are on.
 void hemodiff_shell_state(bool wrap, bool space, bool collapse, bool invisibles);

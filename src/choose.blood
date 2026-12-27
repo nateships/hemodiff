@@ -1,0 +1,70 @@
+/// A list in a panel on the right of the window. macOS shows these lists as menus, but the toolkit
+/// has no menus on Linux.
+namespace hemodiff
+
+/// What the list is for. The numbers are in native/shell.h.
+@derive(Copy)
+pub enum ListOf { Fonts, Editors, Languages }
+
+pub struct Chooser {
+    pub of: ListOf
+    pub names: Vec<str>
+    /// The place of the current choice in the list.
+    pub used: Option<u64> = .None
+}
+
+/// Show the list `n`. `names` are the installed fonts or editors, or the languages.
+fn Desk.choose(mut d: Desk, n: u64, names: Vec<str>) {
+    let of: ListOf = if n == 0 { .Fonts } else if n == 1 { .Editors } else { .Languages }
+    let all: Vec<str> = []
+    let now = match of {
+        .Fonts => { all.push("System"); d.set.font.clone() }
+        .Editors => { all.push("Automatic"); d.set.editor.clone() }
+        .Languages => ""
+    }
+    for name in names { all.push(name.clone()) }
+    // A command from the settings file.
+    if of is .Editors && now.starts_with("/") { all.push(now.clone()) }
+    let used: Option<u64> = if now == "" { .Some(0) } else { .None }
+    for i in 0..all.len() {
+        let here = if of is .Languages { i < LANGUAGES.len() && LANGUAGES[i].1 == d.app.panes[d.app.menu].language } else { i > 0 && all[i] == now }
+        if here { used = .Some(i) }
+    }
+    d.chooser = .Some(Chooser { of, names: move all, used })
+}
+
+/// Use an item of the list, and close the list.
+fn Desk.chosen(mut d: Desk, n: u64) {
+    let .Some(c) = std.mem.replace(mut d.chooser, .None) else { return }
+    if n >= c.names.len() { return }
+    let name = if n == 0 { "" } else { c.names[n].clone() }
+    match c.of {
+        .Fonts => d.set_asks.push(.Font { name })
+        .Editors => d.set_asks.push(.Editor { name })
+        .Languages => d.speak(n)
+    }
+}
+
+fn draw_chooser(d: Desk, c: Chooser, mut v: ui.View<Msg>) {
+    let t = d.theme()
+    let panel = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: INSET, top: HEADER_H, right: INSET, bottom: 0.0 } })
+    let (key, title) = match c.of { .Fonts => ("fonts", "Font"), .Editors => ("editors", "Editor"), .Languages => ("languages", "Language") }
+    v.scroll("choose_${key}", ui.Box { style: panel, w: .Fixed { pt: PANEL_W }, h: .Fill }) { mut v =>
+        v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center }) { mut v =>
+            v.text_box("title", title, .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) }))
+            step_button(t, "close", "Close the list", .Remove, .CloseList, mut v)
+        }
+        for i in 0..c.names.len() {
+            let on = c.used == .Some(i)
+            let row = v.style(ui.Style {
+                bg: .Some(if on { t.arterial() } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(if on { 1.0 } else { 0.2 })), radius: 8.0
+                color: .Some(if on { t.on_blood() } else { t.text() }), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets { left: 10.0, top: 7.0, right: 10.0, bottom: 7.0 }
+            })
+            let name = if c.names[i].starts_with("/") { leaf_of(c.names[i]) } else { c.names[i].clone() }
+            v.button_box("item${i}", name, .Fill, .Fixed { pt: 30.0 }, row, .Choose { n: i })
+        }
+        if c.of is .Editors && c.names.len() == 1 {
+            v.text_box("none", "No editor that hemodiff knows is installed. It uses the default app of the desktop.", .Fill, .Fixed { pt: 60.0 }, v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        }
+    }
+}

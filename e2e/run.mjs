@@ -62,3 +62,23 @@ export async function git(cwd, env, ...args) {
 
 /** The text of one side of a file, with one line that changed. */
 export const text = (word) => `one\ntwo\n${word}\nfour\nfive\n`;
+
+/** A PDF file of one page. The cross-reference table is after the objects, with the place of each one. */
+export const pdf = (words, info = "") => {
+  const page = `BT /F1 12 Tf 72 700 Td (Ward report) Tj 0 -14 Td (${words}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica ${info}>>`,
+  ];
+  let out = "%PDF-1.4\n";
+  const places = objects.map((o, i) => {
+    const at = String(out.length).padStart(10, "0");
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return `${at} 00000 n \n`;
+  });
+  const table = `xref\n0 6\n0000000000 65535 f \n${places.join("")}`;
+  return `${out}${table}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${out.length}\n%%EOF\n`;
+};

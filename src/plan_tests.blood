@@ -164,7 +164,7 @@ test "a file that cannot go to the Trash does not change" {
         d.files.select(row_of_path(d, "src").to_i64())
         stroke(mut d, .Right, SEND)
         stroke(mut d, .Enter, ui.Mods {})
-        assert d.files.note == "macOS could not move 2 files to the Trash, so these files did not change."
+        assert d.files.note == "The system could not move 2 files to the Trash, so these files did not change."
         assert read("/b/src/edit.py")? == "1\n3\n" && read("/b/src/zap.py")? == "z\n"
         // The new file replaces nothing, and the copies that did not finish are gone.
         assert read("/b/src/new/add.py")? == "n\n" && std.sys.Fs.list("/b/src")?.len() == 3

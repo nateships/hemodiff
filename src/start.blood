@@ -9,6 +9,8 @@ pub const RECENT_MAX: u64 = 8
 pub enum StartAsk {
     /// Select the file or the folder of a slot.
     Pick { slot: u64 }
+    /// Select folders. Only the dialogs of Linux need this.
+    PickFolder
     PickGit
     /// Use the files that the user copied in Finder, or the text that the user copied.
     PasteFiles

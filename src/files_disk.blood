@@ -269,8 +269,8 @@ priv fn Files.put_all(f: Files, items: Vec<Entry>, from: Side) needs { std.sys.F
         // Without its Trash, an old file stays, and so its new file goes.
         if n.olds.any({ old => left.contains(old) }) { forget(n.path) } else { std.sys.Fs.rename(n.path, n.target)? }
     }
-    if left.len() == 1 { fail BadUsage { message: "macOS could not move ${left[0]} to the Trash, so this file did not change." } }
-    if left.len() > 1 { fail BadUsage { message: "macOS could not move ${left.len()} files to the Trash, so these files did not change." } }
+    if left.len() == 1 { fail BadUsage { message: "The system could not move ${left[0]} to the Trash, so this file did not change." } }
+    if left.len() > 1 { fail BadUsage { message: "The system could not move ${left.len()} files to the Trash, so these files did not change." } }
 }
 
 /// A name in a folder that no file has. The search starts at the number `n`.
@@ -303,7 +303,9 @@ fn trash(paths: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fail
     let at: u64 = 0
     while at < paths.len() {
         let end = std.num.min<u64>(at + TRASH_FILES, paths.len())
-        let cmd = std.sys.command("/usr/bin/trash")
+        // The command of macOS, or of GLib, which each Linux desktop has.
+        let cmd = std.sys.command(if std.os.linux() { "gio" } else { "/usr/bin/trash" })
+        if std.os.linux() { std.sys.arg(mut cmd, "trash") }
         for i in at..end { std.sys.arg(mut cmd, paths[i].clone()) }
         // Without the command, the files stay, and the check after this finds them.
         try { let _ = std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => break }

@@ -1,10 +1,10 @@
-// The pages of PDF files as pictures. macOS draws them.
+// The pages of PDF files as pictures. macOS or Poppler draws them.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
 // Open a file at the place 0 or 1. The result is its number of pages, or 0 if
-// macOS cannot show it. An empty file closes the place.
+// the system cannot show it. An empty file closes the place.
 uint64_t hemodiff_pdf_open(uint32_t place, const uint8_t *bytes, uint64_t len);
 
 // The size of the picture of a page. The first page is 0.

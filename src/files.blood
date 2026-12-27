@@ -272,7 +272,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Show { what } => f.choose(what)
         .Field { column, clicks, .. } => { f.typing = true; f.name.press_column(column, clicks) }
         .View { n } => { f.note = ""; f.asks.push(.View { n }) }
-        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Plan { .. } => {}
+        .Choose { .. } | .CloseList | .Menu { .. } | .Start | .Find { .. } | .Detail { .. } | .Meaning | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } | .HideField { .. } | .AddHide { .. } | .Plan { .. } => {}
     }
 }
 
@@ -382,6 +382,14 @@ pub struct Desk {
     pub stored: Settings = Settings {}
     pub set_asks: Vec<SetDo> = []
     pub setup: Setup = Setup {}
+    /// The list that replaces a menu on Linux.
+    pub chooser: Option<Chooser> = .None
+    /// The keys of the menu items that the window loop has to do.
+    pub menu_asks: Vec<u32> = []
+    /// True if the dialogs of the system do not wait. `picks` are the dialogs to open.
+    pub dialogs: bool = false
+    pub picks: Vec<Pick> = []
+    pub wanted: Option<Wanted> = .None
     /// True while the panel of the settings shows.
     pub panel: bool = false
     /// The fields for a new pattern to ignore and for a known name, and the one that has the keys.
@@ -408,6 +416,13 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if !d.starting { cmds.focus(area_id()) }
         return
     }
+    if msg is .Menu { n } {
+        // The next key can come before the window loop, and it is for the new sides.
+        if n == 29 { d.swap() } else { d.menu_asks.push(n) }
+        return
+    }
+    if msg is .Choose { n } { d.chosen(n); cmds.focus(area_id()); return }
+    if msg is .CloseList || (d.chooser is .Some(_) && escapes(msg)) { d.chooser = .None; cmds.focus(area_id()); return }
     if msg is .Rule { what } { d.rule_on(what); cmds.focus(area_id()); return }
     if d.hide_on(msg, mut cmds) { return }
     if msg is .Setup { what } { d.setup.asks.push(what); return }

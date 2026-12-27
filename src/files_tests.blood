@@ -5,6 +5,7 @@ layer FakeTrash: std.sys.Process needs { std.sys.Fs } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
         std.sys.Fs.make_dir_all("/trash")?
         for path in cmd.args {
+            if !path.starts_with("/") { continue }
             let _ = std.sys.Fs.copy_file_with(path, "/trash/${leaf_of(path)}", std.sys.CopyOptions {})?
             std.sys.Fs.remove(path)?
         }
@@ -207,6 +208,7 @@ layer FolderTrash(move root: str): std.sys.Process needs { std.sys.Fs } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
         std.sys.Fs.make_dir_all("${root}/trash")?
         for path in cmd.args {
+            if !path.starts_with("/") { continue }
             let _ = std.sys.Fs.copy_file_with(path, "${root}/trash/${leaf_of(path)}", std.sys.CopyOptions {})?
             std.sys.Fs.remove(path)?
         }
