@@ -64,7 +64,7 @@ test "the list shows a repository, opens a file and restores a deleted file" {
         go(mut d, .Enter, ui.Mods {})
         assert !d.listing
         assert d.app.panes[0].doc.text() == "a\nb\n" && d.app.panes[0].read_only
-        assert d.app.panes[0].name == "HEAD:src/a.txt"
+        assert d.app.panes[0].name == "HEAD:src/a.txt" && d.app.panes[0].path == "src/a.txt"
         // Copy the change to the right, save it, and the file is not in the list now.
         go(mut d, .Right, BOTH)
         d.work(.Save)
