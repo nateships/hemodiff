@@ -9,6 +9,7 @@ pub extern service ShellSys {
     fn dark() -> bool = "hemodiff_shell_dark"
     fn state(wrap: bool, space: bool) = "hemodiff_shell_state"
     fn fonts(name: [u8]) = "hemodiff_shell_fonts"
+    fn languages(names: [u8], used: u32) = "hemodiff_shell_languages"
 }
 
 /// A request from outside of the picture. `x` is a place in the width of the window, from 0 to 1.
@@ -24,6 +25,8 @@ pub enum Native {
     /// macOS changed between its light and its dark look.
     Look { dark: bool }
     Font { name: str }
+    /// An item of the menu of the languages.
+    Language { choice: u64 }
     /// Two fingers on the trackpad make the image this many times larger.
     Pinch { k: f32 }
 }
@@ -65,6 +68,8 @@ fn next_native() -> Option<Native> needs { ShellSys } {
         22 => .Some(.Look { dark: x > 0.0 })
         23 => .Some(.Font { name: if paths.is_empty() { "" } else { paths[0].clone() } })
         24 => .Some(.Pinch { k: 1.0 + x })
+        25 => .Some(press_of('l', false))
+        26 => .Some(.Language { choice: x.to_u64() })
         _ => .None
     }
 }

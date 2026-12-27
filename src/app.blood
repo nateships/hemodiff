@@ -62,7 +62,13 @@ pub enum Ask {
     Back
     /// From a file of the list, go to the next (1) or the previous (-1) file.
     NextFile { n: i64 }
+    /// Show the menu of the languages.
+    Languages
 }
+
+/// A click in the details below a text.
+@derive(Copy)
+pub enum DetailDo { Jump { pane: u64 }, Languages { pane: u64 } }
 
 pub enum Msg {
     Start
@@ -87,6 +93,7 @@ pub enum Msg {
     Begin { what: StartDo }
     /// An input of the page for the setup of Git.
     Setup { what: SetupDo }
+    Detail { what: DetailDo }
     /// A choice for the comparison of images.
     Pic { what: PicDo }
 }
@@ -116,6 +123,10 @@ pub struct App {
     pub note: str = ""
     pub asks: Vec<Ask> = []
     pub find: Finder = Finder {}
+    /// The field for the number of a line, while it is open.
+    pub jump: Option<Jump> = .None
+    /// The text that the menu of the languages is for.
+    menu: u64 = 0
     drag: Drag = .None
     /// True after the first close request with unsaved text. The next request closes the window.
     leaving: bool = false
@@ -574,12 +585,20 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Key { g, key, mods } => { a.fit(g); a.pressed_key(key, mods) }
         .Text { g, text } => {
             a.fit(g)
+            if a.jump is .Some(_) { a.jump_text(text); return }
             if a.find.typing { a.find_text(text); return }
             if a.panes[a.active].insert(text) { a.edited() } else { a.refuse() }
             a.show_caret()
         }
         .Step { n } => { a.step(n); cmds.focus(area_id()) }
-        .Find { what } => { a.find_do(what); cmds.focus(area_id()) }
+        .Detail { what } => {
+            match what {
+                .Jump { pane } => a.open_jump(pane)
+                .Languages { pane } => { a.menu = pane; a.asks.push(.Languages) }
+            }
+            cmds.focus(area_id())
+        }
+        .Find { what } => { a.jump = .None; a.find_do(what); cmds.focus(area_id()) }
         .Field { field, column, clicks } => { a.press_field(field, column, clicks); cmds.focus(area_id()) }
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
@@ -608,6 +627,7 @@ fn App.refuse(mut a: App) {
 }
 
 priv fn App.press(mut a: App, x: f32, y: f32, clicks: u32, mods: ui.Mods) {
+    a.jump = .None
     if a.badge_under(x, y) is .Some(b) { a.put(b, mods.shift); return }
     if a.geo.strip_at(x) is .Some(pane) {
         a.drag = .Map { pane }
@@ -685,10 +705,12 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
         return
     }
     if mods.cmd {
+        if letter(key, 'l') { let p = a.active; a.open_jump(p); return }
         if letter(key, 's') { a.asks.push(.Save); return }
-        if letter(key, 'f') { a.open_find(); return }
+        if letter(key, 'f') { a.jump = .None; a.open_find(); return }
         if letter(key, 'g') { a.step_match(if mods.shift { -1 } else { 1 }); return }
     }
+    if a.jump is .Some(_) && !mods.cmd { a.jump_key(key); return }
     if key is .Escape {
         if a.find.open { a.close_find() } else if a.child { a.leave(.Back) }
         return

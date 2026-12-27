@@ -16,6 +16,11 @@ pub struct Pane {
     rows: Vec<u64> = []
     /// The state of the syntax lexer at the start of each line. It is empty without a language.
     lexers: Vec<syntax.Lexer> = []
+    /// The language that the user selected, as a name for `syntax.start`. It is empty if the file
+    /// decides.
+    pub language: str = ""
+    /// The number of lines that end with a carriage return and a line feed.
+    crlf: u64 = 0
     pub sel: ui.doc.Selection = ui.doc.Selection {}
     /// The document at the last save.
     pub saved: str = ""
@@ -72,9 +77,12 @@ fn Pane.reload(mut p: Pane, move text: str) {
 fn Pane.index(mut p: Pane) {
     p.starts.clear()
     p.starts.push(0)
+    p.crlf = 0
     let text = p.doc.text()
     for i in 0..text.len {
-        if text.byte(i) == '\n' { p.starts.push(i + 1) }
+        if text.byte(i) != '\n' { continue }
+        p.starts.push(i + 1)
+        if i > 0 && text.byte(i - 1) == '\r' { p.crlf += 1 }
     }
     p.fold()
     p.read_colors()

@@ -28,3 +28,9 @@ void hemodiff_shell_fonts(const uint8_t *name, uint64_t len) {
     (void)name;
     (void)len;
 }
+
+void hemodiff_shell_languages(const uint8_t *names, uint64_t len, uint32_t used) {
+    (void)names;
+    (void)len;
+    (void)used;
+}

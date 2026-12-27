@@ -1,0 +1,140 @@
+/// The details of each text, in a quiet bar below it: the place of the caret, the language, the
+/// encoding and the line endings. A click on the place goes to a line, and a click on the
+/// language changes the syntax colors.
+namespace hemodiff
+
+pub const DETAILS_H: f32 = 24.0
+
+/// The field for the number of a line. It replaces the place of the caret while it is open.
+pub struct Jump { pub pane: u64, pub text: str = "" }
+
+/// The languages of the menu: the label, and the name for `syntax.start`. The first item uses the
+/// name of the file.
+const LANGUAGES: [(str, str); 15] = [
+    ("Automatic", ""), ("Plain text", "plain"), ("Blood", "blood"), ("C/C++", "cpp"), ("Diff", "diff"), ("JS/TS", "tsx"), ("JSON", "json")
+    ("Kotlin", "kotlin"), ("Python", "python"), ("Rust", "rust"), ("Shell", "sh"), ("SQL", "sql"), ("Swift", "swift"), ("YAML/TOML", "toml"), ("Code", "generic")
+]
+
+/// The name for `syntax.start`: the choice of the user, or the language of the file.
+fn Pane.lexer_name(p: Pane) -> str { if p.language != "" { p.language.clone() } else { language_of(p.path, p.doc.text()) } }
+
+/// The label of the language that gives the colors.
+fn Pane.language_label(p: Pane) -> str {
+    match syntax.lang_from_name(p.lexer_name()) {
+        .Plain => "Plain text", .Generic => "Code", .Blood => "Blood", .Rust => "Rust", .Swift => "Swift", .Kotlin => "Kotlin"
+        .WebScript => "JS/TS", .Python => "Python", .Shell => "Shell", .Json => "JSON", .C => "C/C++", .Sql => "SQL"
+        .Config => "YAML/TOML", .Diff => "Diff"
+    }
+}
+
+/// hemodiff opens only UTF-8, so the mark at the start is the only difference.
+fn Pane.encoding(p: Pane) -> str { if p.doc.text().starts_with("\u{FEFF}") { "UTF-8 with BOM" } else { "UTF-8" } }
+
+/// The line endings. A text with one line has none.
+fn Pane.endings(p: Pane) -> str {
+    let all = p.starts.len() - 1
+    if all == 0 { "" } else if p.crlf == 0 { "LF" } else if p.crlf == all { "CRLF" } else { "LF and CRLF" }
+}
+
+/// Use a language of the menu. The other texts change too if they had the same language, because
+/// they are most frequently versions of one file.
+fn App.speak(mut a: App, choice: u64) {
+    if choice >= LANGUAGES.len() { return }
+    let before = a.panes[a.menu].language_label()
+    for p in 0..a.panes.len() {
+        if p != a.menu && a.panes[p].language_label() != before { continue }
+        a.panes[p].language = LANGUAGES[choice].1.clone()
+        a.panes[p].read_colors()
+    }
+    a.note = if a.theme.colors { "" } else { "The syntax colors are off in the settings." }
+}
+
+fn App.open_jump(mut a: App, pane: u64) {
+    a.find.typing = false
+    a.jump = .Some(Jump { pane })
+}
+
+/// Add typed text to the field. The field takes a line, or a line and a column: 12 or 12:8.
+fn App.jump_text(mut a: App, text: str) {
+    let .Some(j) = a.jump.clone() else { return }
+    for i in 0..text.len {
+        let c = text.byte(i)
+        if j.text.len < 12 && ((c >= '0' && c <= '9') || (c == ':' && j.text != "" && !j.text.contains(":"))) { j.text = "${j.text}${text[i..i + 1]}" }
+    }
+    a.jump = .Some(move j)
+}
+
+fn App.jump_key(mut a: App, key: ui.KeyIn) {
+    let .Some(j) = a.jump.clone() else { return }
+    match key {
+        .Backspace => { j.text = j.text[0..j.text.len - std.num.min(j.text.len, 1)].clone(); a.jump = .Some(move j) }
+        .Enter => { a.jump = .None; if j.text != "" { a.go_to(j.pane, j.text) } }
+        .Escape => a.jump = .None
+        _ => {}
+    }
+}
+
+/// Go to a line of a text. A number after the last line goes to the last line.
+fn App.go_to(mut a: App, p: u64, place: str) {
+    let parts = std.text.split(place, ":")
+    let line = std.num.min(std.num.max(number_of(parts[0]), 1), a.panes[p].lines()) - 1
+    let col = if parts.len() > 1 { std.num.max(number_of(parts[1]), 1) - 1 } else { 0 }
+    let at = a.panes[p].starts[line] + byte_of(a.panes[p].line_text(line), col.to_f64(), a.panes[p].tab)
+    a.active = p
+    a.panes[p].place(at, false)
+    let y = a.line_y(p, line)
+    if y < 0.0 || y + a.geo.cell_h > a.geo.h { a.scroll_to_row(p, a.panes[p].row_of(line)) }
+    a.follow_caret()
+    a.show_caret()
+    a.search()
+}
+
+priv fn number_of(text: str) -> u64 { try { std.text.parse_u64(text)? } catch { std.Malformed { .. } | std.Overflow { .. } => 0 } }
+
+fn details(a: App, g: Geo, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(a.theme.ground()) })
+    v.row("details", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: DETAILS_H } }) { mut v =>
+        for p in 0..g.panes {
+            if p > 0 { v.stack("gap${p}", ui.Box { w: .Fixed { pt: g.gutter_w() }, h: .Fill }) { _ => } }
+            v.row("text${p}", ui.Box { w: .Fixed { pt: g.pane_w() }, h: .Fill, align: .Center, gap: 2.0 }) { mut v => details_of(a, g, p, mut v) }
+        }
+    }
+}
+
+priv fn details_of(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
+    let t = a.theme
+    let pane = a.panes[p]
+    let line = pane.line_of(pane.sel.caret)
+    v.stack("inset", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fill }) { _ => }
+    if a.jump is .Some(j) && j.pane == p {
+        let field = v.style(ui.Style { bg: .Some(t.raised()), radius: 9.0, border_w: 1.0, border: .Some(t.signal()), color: .Some(t.text()), font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Center) })
+        v.text_box("jump", "Go to line ${j.text}▏", .Fixed { pt: 150.0 }, .Fixed { pt: 18.0 }, field)
+    } else {
+        detail_button(t, "place", "Line ${line + 1}, column ${pane.caret_column() + 1}", .Detail { what: .Jump { pane: p } }, mut v)
+    }
+    // A narrow text has no space for the other details.
+    if g.pane_w() < 250.0 { return }
+    detail_button(t, "language", pane.language_label(), .Detail { what: .Languages { pane: p } }, mut v)
+    if g.pane_w() < 380.0 { return }
+    fact(a, p, "encoding", { p => p.encoding() }, mut v)
+    fact(a, p, "endings", { p => p.endings() }, mut v)
+}
+
+priv fn detail_button(t: Theme, key: str, label: str, move msg: Msg, mut v: ui.View<Msg>) {
+    let font = ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center)
+    let style = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 9.0, color: .Some(t.ash()), font })
+    let w = v.measure_text(label, font) + 18.0
+    v.button_box(key, label, .Fixed { pt: w }, .Fixed { pt: 18.0 }, style, move msg)
+}
+
+/// A detail without an action. It is bright if the texts are not the same in this detail, because
+/// the lines can look the same and be different.
+priv fn fact(a: App, p: u64, key: str, of: fn(Pane) -> str, mut v: ui.View<Msg>) {
+    let label = of(a.panes[p])
+    if label == "" { return }
+    let odd = false
+    for q in 0..a.panes.len() { let other = of(a.panes[q]); if other != "" && other != label { odd = true } }
+    let font = ui.Font.aligned(11.0, if odd { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, .Center)
+    let w = v.measure_text(label, font) + 18.0
+    v.text_box(key, label, .Fixed { pt: w }, .Hug, v.style(ui.Style { color: .Some(if odd { a.theme.plasma() } else { a.theme.ash() }), font }))
+}

@@ -193,7 +193,7 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
         .Tick => d.app.asks.push(.Poll)
         .Close => d.app.asks.push(.Quit)
         .Back => d.app.asks.push(.Back)
-        .Start | .Leave | .Find { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } => {}
+        .Start | .Leave | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } => {}
     }
 }
 
