@@ -25,7 +25,7 @@ pub fn draw_files(f: Files, g: Geo, mut v: ui.View<Msg>) {
         }
         area_input(g, f.on_map, mut v)
         let text = if f.hover is .Some(b) && b.chunk < f.rows.len() { f.describe(b) } else { f.note.clone() }
-        foot(g, text, files_counter(f), "⏎ open   ⌥⌘↑↓ next   ⌥⌘←→ copy   = ${if f.all { "hide" } else { "show" }} equal files", "file", mut v)
+        foot(g, Foot { note: text, count: files_counter(f), step: "file", keys: "⏎ open   ⌥⌘↑↓ next   ⌥⌘←→ copy   = ${if f.all { "hide" } else { "show" }} equal files" }, mut v)
     }
     window_keys(mut v)
 }

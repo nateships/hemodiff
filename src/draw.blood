@@ -487,23 +487,32 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let keys = if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
-    foot(g, text, counter(a), keys, "change", mut v)
+    foot(g, Foot { note: text, count: counter(a), keys, step: "change" }, mut v)
 }
 
-/// The bar below the texts: a message, the steps through the changes, and the keys.
-fn foot(g: Geo, text: str, count: str, hints: str, step: str, mut v: ui.View<Msg>) {
+/// The words of the bar at the bottom.
+pub struct Foot {
+    pub note: str
+    pub count: str
+    pub keys: str
+    /// The name of one step: a change or a file.
+    pub step: str
+}
+
+/// The bar at the bottom: a message, the steps through the changes, and the keys.
+fn foot(g: Geo, f: Foot, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
     let note = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
     let middle = v.style(ui.Style { color: .Some(ivory()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
-        v.text_box("note", text, .Fill, .Hug, note)
+        v.text_box("note", f.note, .Fill, .Hug, note)
         v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
-            step_button("previous", "Previous ${step}", .Previous, .Step { n: -1 }, mut v)
-            v.text_box("count", count, .Fixed { pt: 120.0 }, .Hug, middle)
-            step_button("next", "Next ${step}", .Next, .Step { n: 1 }, mut v)
+            step_button("previous", "Previous ${f.step}", .Previous, .Step { n: -1 }, mut v)
+            v.text_box("count", f.count, .Fixed { pt: 120.0 }, .Hug, middle)
+            step_button("next", "Next ${f.step}", .Next, .Step { n: 1 }, mut v)
         }
         // A narrow window has no space for the keys.
-        v.text_box("keys", if g.w < 1000.0 { "" } else { hints }, .Fill, .Hug, keys)
+        v.text_box("keys", if g.w < 1000.0 { "" } else { f.keys }, .Fill, .Hug, keys)
     }
 }

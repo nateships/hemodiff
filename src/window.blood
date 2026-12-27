@@ -102,7 +102,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, ui.WindowHo
 
 /// Take the requests of the visible part.
 fn Desk.take_asks(mut d: Desk) -> Vec<Ask> {
-    if d.listing { let asks = d.files.asks.clone(); d.files.asks.clear(); asks } else { let asks = d.app.asks.clone(); d.app.asks.clear(); asks }
+    if d.listing { std.mem.take(mut d.files.asks) } else { std.mem.take(mut d.app.asks) }
 }
 
 fn Desk.title(d: Desk) -> str {
