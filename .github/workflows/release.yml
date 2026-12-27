@@ -1,12 +1,12 @@
 name: Release
 
 # A merge of the release-please pull request makes the tag and a draft release.
-# The tag starts this workflow: it builds, signs and notarizes the app, attaches
-# hemodiff.dmg to the draft and publishes the release. Then it updates the cask
-# in nateships/homebrew-tap.
+# The tag starts this workflow: it builds the command for Linux, then builds,
+# signs and notarizes the app, attaches all the files to the draft and publishes
+# the release. Then it updates the cask in nateships/homebrew-tap.
 #
-# A manual run is a test. It builds, signs and notarizes, and keeps the image
-# as a workflow artifact. It publishes nothing.
+# A manual run is a test. It builds, signs and notarizes, and keeps the files
+# as workflow artifacts. It publishes nothing.
 on:
   push:
     tags: ["v*"]
@@ -19,7 +19,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  linux:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # The build needs only blood.
+      MISE_DISABLE_TOOLS: hk,arbitre,node,aube
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # No cache: a bad cache entry must not get into a release.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        with:
+          cache: false
+
+      - name: Get the packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-dev
+          blood pkg fetch
+
+      - name: Build
+        run: mise run linux
+
+      - name: Keep the command
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hemodiff-${{ matrix.os }}
+          path: build/hemodiff-linux-*.tar.gz
+          if-no-files-found: error
+
   app:
+    needs: linux
     runs-on: macos-26
     timeout-minutes: 40
     permissions:
@@ -81,12 +119,20 @@ jobs:
           path: build/hemodiff.dmg
           if-no-files-found: error
 
+      - name: Get the command for Linux
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: hemodiff-ubuntu-*
+          path: build
+          merge-multiple: true
+
       - name: Publish the release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber build/hemodiff.dmg
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber build/hemodiff.dmg build/hemodiff-linux-*.tar.gz
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
 
   # The cask gets the image from the public release, so this job runs only when

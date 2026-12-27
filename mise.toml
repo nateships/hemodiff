@@ -23,6 +23,10 @@ description = "Build build/hemodiff.dmg. SIGN_IDENTITY signs it and NOTARY_PROFI
 depends = ["build"]
 run = "scripts/dmg.sh"
 
+[tasks.linux]
+description = "Build and check build/hemodiff-linux-<arch>.tar.gz, the command without a window. Run on Linux with clang and musl-dev"
+run = "scripts/linux.sh"
+
 [tasks.test]
 description = "Run the tests"
 run = "blood test"

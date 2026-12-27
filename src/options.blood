@@ -30,7 +30,7 @@ Merge
   -o, --output FILE      write the result to FILE
       --diff3            show the BASE text in each conflict
 
-Window
+Window (macOS)
       --open             open the comparison in a window and return immediately.
                          Without paths, select what to compare in the window
       --git              with --open, list the changes in the Git repository from
