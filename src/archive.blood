@@ -1,0 +1,198 @@
+/// The files of an archive. They stay in memory, so an archive never writes to the disk.
+namespace hemodiff
+
+/// The limits stop an archive that is small on the disk and very large when it is open.
+priv const PACKED_MAX: u64 = 536_870_912
+priv const UNPACKED_MAX: u64 = 1_073_741_824
+priv const FILE_MAX: u64 = 268_435_456
+priv const FILES_MAX: u64 = 200_000
+priv const CHUNK: u64 = 1_048_576
+
+@derive(Copy)
+priv struct Item {
+    kind: std.sys.FileKind
+    /// The place of the content in `bytes`, or the number of the file in a zip archive.
+    at: u64 = 0
+    len: u64 = 0
+}
+
+pub struct Pack {
+    zip: Option<zip.Archive> = .None
+    /// The content of a tar archive.
+    bytes: Vec<u8> = []
+    items: std.Map<str, Item>
+    links: std.Map<str, str>
+    /// The place of each folder in `lists`.
+    dirs: std.Map<str, u64>
+    lists: Vec<Vec<std.sys.DirEntry>>
+}
+
+/// The type of an archive or of a compressed file, from its first bytes.
+fn pack_kind(d: [u8]) -> str {
+    if d.starts_with(b"PK\x03\x04") || d.starts_with(b"PK\x05\x06") { return "zip" }
+    if d.len >= 512 && d[257..262].eq(b"ustar") { return "tar" }
+    if d.starts_with(b"\x1f\x8b") { return "gzip" }
+    if d.starts_with(b"\xfd7zXZ\x00") { return "xz" }
+    if d.starts_with(b"\x28\xb5\x2f\xfd") { return "zstd" }
+    if d.starts_with(b"BZh") { return "bzip2" }
+    ""
+}
+
+/// Read the names in an archive. The result is `.None` if the file is not an archive.
+fn unpack(name: str, move bytes: Vec<u8>) -> Option<Pack> fails { BadUsage } {
+    let kind = pack_kind(bytes.view_of())
+    if kind == "" { return .None }
+    if bytes.len() > PACKED_MAX { fail BadUsage { message: "${name} is an archive of more than 512 MB, which is too large to open" } }
+    if kind == "bzip2" { fail BadUsage { message: "${name} uses bzip2, which hemodiff cannot open" } }
+    let p = Pack { items: std.Map.new<str, Item>(), links: std.Map.new<str, str>(), dirs: std.Map.new<str, u64>(), lists: [] }
+    p.folder("")
+    if kind == "zip" { p.read_zip(name, bytes)? } else {
+        if kind != "tar" { bytes = inflated(name, kind, bytes)? }
+        // One compressed file is not an archive.
+        if pack_kind(bytes.view_of()) != "tar" { return .None }
+        p.read_tar(name, move bytes)?
+    }
+    for i in 0..p.lists.len() { p.lists[i].sort_by { a, b => std.text.cmp(a.name, b.name) } }
+    .Some(p)
+}
+
+priv fn inflated(name: str, kind: str, bytes: Vec<u8>) -> Vec<u8> fails { BadUsage } {
+    let d = bytes.view_of()
+    try {
+        match kind {
+            "gzip" => std.compress.gzip.decompress(d, UNPACKED_MAX)?
+            "xz" => xz.decompress(d, UNPACKED_MAX)?
+            _ => std.compress.zstd.decompress(d, UNPACKED_MAX)?
+        }
+    } catch {
+        _ => fail BadUsage { message: "${name} is damaged, or it has more than 1 GB of files" }
+    }
+}
+
+priv const ZIP: zip.Options = zip.Options {
+    max_entries: FILES_MAX, max_archive_bytes: PACKED_MAX, max_entry_bytes: FILE_MAX, max_inflated_bytes: 4_294_967_296, max_inflate_bytes: FILE_MAX
+}
+
+priv fn Pack.read_zip(mut p: Pack, name: str, bytes: Vec<u8>) fails { BadUsage } {
+    let z = try { zip.Archive.from_bytes_with(bytes.view_of(), ZIP)? } catch { e => fail BadUsage { message: "${name} ${zip_fault(e)}" } }
+    let i: u64 = 0
+    for e in z.entries() {
+        // The high part has the mode of the file in Unix.
+        let link = (e.external_attrs >> 28) == 10
+        p.put(name, e.path, if e.path.ends_with("/") { .Dir } else if link { .Symlink } else { .File }, i, e.uncompressed_size)?
+        i += 1
+    }
+    p.zip = .Some(z)
+}
+
+priv fn zip_fault(e: zip.Error) -> str {
+    match e {
+        zip.Error.Unsupported { feature } if feature is .Encrypted => "has a password, so hemodiff cannot open it"
+        zip.Error.Unsupported { .. } => "uses a type of zip that hemodiff cannot open"
+        zip.Error.TooManyEntries { .. } => "has more than ${FILES_MAX} files, which is too many to open"
+        zip.Error.EntryTooLarge { .. } | zip.Error.InflatedTooLarge { .. } => "has a file of more than 256 MB, which is too large to open"
+        zip.Error.AggregateTooLarge { .. } | zip.Error.ArchiveTooLarge { .. } => "has more than 4 GB of files, which is too large to open"
+        zip.Error.InvalidName { .. } => "has a file name that is not UTF-8"
+        zip.Error.DuplicateEntry | zip.Error.Overlap | zip.Error.Truncated | zip.Error.Malformed | zip.Error.SizeMismatch | zip.Error.CrcMismatch | zip.Error.Missing => "is damaged"
+    }
+}
+
+priv fn Pack.read_tar(mut p: Pack, name: str, move bytes: Vec<u8>) fails { BadUsage } {
+    let r = tar.Reader.with_options(tar.Options.raw())
+    let sent: u64 = 0
+    let count: u64 = 0
+    try {
+        loop {
+            match r.next()? {
+                .Entry { header: h } => {
+                    count += 1
+                    if count > FILES_MAX { fail BadUsage { message: "${name} has more than ${FILES_MAX} files, which is too many to open" } }
+                    match h.kind {
+                        .Regular => p.put(name, h.path, .File, r.offset(), h.size)?
+                        .Directory => p.put(name, h.path, .Dir, 0, 0)?
+                        .Symlink => {
+                            p.put(name, h.path, .Symlink, 0, 0)?
+                            let _ = p.links.insert(clean(name, h.path)?, h.link.clone())
+                        }
+                        .Hardlink => {
+                            // A hard link is a second name of a file before it.
+                            let .Some(first) = p.items.lookup(clean(name, h.link)?) else { fail BadUsage { message: "${name} is damaged" } }
+                            p.put(name, h.path, first.kind, first.at, first.len)?
+                        }
+                    }
+                }
+                .Data { .. } | .EntryEnd => {}
+                .End => break
+                .NeedMore => {
+                    if sent == bytes.len() { r.finish(); r.expect_end()?; break }
+                    let end = std.num.min(sent + CHUNK, bytes.len())
+                    r.push(bytes[sent..end])
+                    sent = end
+                }
+            }
+        }
+    } catch {
+        tar.Error.UnsupportedType { .. } => fail BadUsage { message: "${name} has a device or a different special file, so hemodiff cannot open it" }
+        BadUsage { message } => fail BadUsage { message }
+        _ => fail BadUsage { message: "${name} is damaged" }
+    }
+    p.bytes = move bytes
+}
+
+/// The path of a file in the archive, in one form. A path that goes out of the archive is an error.
+priv fn clean(name: str, path: str) -> str fails { BadUsage } {
+    let out = ""
+    for part in std.text.split(path, "/") {
+        if part == "" || part == "." { continue }
+        if part == ".." { fail BadUsage { message: "${name} has a path that goes out of the archive, so hemodiff does not open it" } }
+        out = if out == "" { part.clone() } else { "${out}/${part}" }
+    }
+    out
+}
+
+priv fn Pack.put(mut p: Pack, name: str, raw: str, kind: std.sys.FileKind, at: u64, len: u64) fails { BadUsage } {
+    let path = clean(name, raw)?
+    if path == "" { return }
+    if kind is .Dir { let _ = p.folder(path); return }
+    // A later file replaces a file with the same name, as when a program unpacks a tar archive.
+    if !p.items.contains(path) && !p.dirs.contains(path) { p.list_in(path, kind) }
+    let _ = p.items.insert(path, Item { kind, at, len })
+}
+
+/// Add a name to the list of its folder.
+priv fn Pack.list_in(mut p: Pack, path: str, kind: std.sys.FileKind) {
+    let leaf = leaf_of(path)
+    if skipped(leaf) { return }
+    let at = p.folder(if leaf.len == path.len { "" } else { path[0..path.len - leaf.len - 1].clone() })
+    p.lists[at].push(std.sys.DirEntry { name: leaf, kind })
+}
+
+/// The place of the list of a folder. It makes the folder and the folders above it.
+priv fn Pack.folder(mut p: Pack, path: str) -> u64 {
+    if p.dirs.lookup(path) is .Some(at) { return at }
+    let at = p.lists.len()
+    p.lists.push([])
+    let _ = p.dirs.insert(path.clone(), at)
+    if path != "" { p.list_in(path, .Dir) }
+    at
+}
+
+fn Pack.list(p: Pack, dir: str) -> Vec<std.sys.DirEntry> {
+    if p.dirs.lookup(dir) is .Some(at) { p.lists[at].clone() } else { [] }
+}
+
+/// The content of a file. `name` is the archive.
+fn Pack.read(p: Pack, name: str, path: str) -> Vec<u8> fails { BadUsage } {
+    let .Some(item) = p.items.lookup(path) else { fail BadUsage { message: "${name} does not have ${path} now" } }
+    if p.zip is .Some(z) {
+        return try { z.bytes_at(item.at, ZIP)? } catch { _ => fail BadUsage { message: "${path} in ${name} is damaged" } }
+    }
+    if item.len > FILE_MAX { fail BadUsage { message: "${path} in ${name} has more than 256 MB, which is too large to open" } }
+    p.bytes[item.at..item.at + item.len].to_vec()
+}
+
+fn Pack.link(p: Pack, name: str, path: str) -> str fails { BadUsage } {
+    if p.links.lookup(path) is .Some(to) { return to }
+    // A zip archive keeps the path of a link as the content of the file.
+    utf8_of(p.read(name, path)?, path)?
+}

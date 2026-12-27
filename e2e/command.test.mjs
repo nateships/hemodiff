@@ -61,6 +61,19 @@ test("compares two folders", async (t) => {
   assert.doesNotMatch(r.out, /same\.txt/);
 });
 
+test("compares a tar archive with a folder", async (t) => {
+  const { cwd, hemo, env } = setup(t);
+  for (const [dir, word] of [["app-1", "one"], ["app-2", "two"]]) {
+    mkdirSync(join(cwd, dir));
+    writeFileSync(join(cwd, dir, "word.txt"), text(word));
+    const tar = await run("tar", ["-czf", `${dir}.tgz`, dir], { cwd, env: { ...env, COPYFILE_DISABLE: "1" } });
+    assert.equal(tar.code, 0, tar.err);
+  }
+  assert.deepEqual(await hemo("app-1.tgz", "app-1"), { code: 0, out: "", err: "" });
+  assert.deepEqual(await hemo("--stat", "app-1.tgz", "app-2.tgz"), { code: 1, out: "+1 -1 app-2.tgz/app-2/word.txt\n", err: "" });
+  assert.equal((await hemo("--as", "text", "app-1.tgz", "app-2.tgz")).out, "Binary files app-1.tgz and app-2.tgz differ\n");
+});
+
 test("the settings of the window do not change the output", async (t) => {
   const { cwd, hemo } = setup(t);
   const own = join(cwd, "Library/Application Support/hemodiff");
