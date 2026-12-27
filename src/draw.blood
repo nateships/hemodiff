@@ -416,8 +416,9 @@ priv fn edge(l0: f32, l1: f32, r0: f32, r1: f32, t: f32) -> (f32, f32) {
 
 /// The buttons of each change, as one capsule in the middle of the vessel.
 priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
+    if a.buttons(link) == 0 { return }
     let n = a.links[link].chunks.len()
-    let width = if a.merges() { BUTTON_W } else { BUTTON_W * 2.0 }
+    let width = a.buttons(link).to_f32() * BUTTON_W
     for i in 0..n {
         let (_, y) = a.badge_at(Badge { link, chunk: i, from: .Left })
         if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
@@ -485,6 +486,7 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
 priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
     let keys = if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
+        else if a.buttons(0) == 0 { "⌥⌘↑↓ change   ⌘F find   ⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
     foot(g, Foot { note: text, count: counter(a), keys, step: "change" }, mut v)
