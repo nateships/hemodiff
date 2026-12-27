@@ -125,6 +125,16 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                 .Quit => r.request_quit()
                 .Back if d.at_end() => r.request_quit()
                 .Copy { text } => { let _ = ui.engine.host_clipboard_write(r.window_handle(ui.app.MAIN), text) }
+                .Languages => {
+                    let names: Vec<str> = []
+                    let used: u32 = 0
+                    for i in 0..LANGUAGES.len() {
+                        names.push(LANGUAGES[i].0.clone())
+                        if LANGUAGES[i].1 == d.app.panes[d.app.menu].language { used = i.to_u32() }
+                    }
+                    let list = std.text.join(names, "\n")
+                    ShellSys.languages(std.bytes.of_str(list), used)
+                }
                 .Paste => {
                     if ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) is .Some(text) {
                         let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.geo(), text }, desk_on)
@@ -317,6 +327,7 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
         .OpenGit => if d.starting { d.start.repo = ""; d.start.asks.push(.PickGit); return }
         .Look { dark } => { d.night = dark; d.dress(); return }
         .Font { name } => { d.set_asks.push(.Font { name: name.clone() }); return }
+        .Language { choice } => { d.app.speak(choice); return }
         .Pinch { k } => { if d.viewing() { let g = d.app.geo; d.pics.zoom_by(g, k) }; return }
         // The menu items for the size of the text change the zoom of an image.
         .Set { what } if d.viewing() && (what is .Size { .. } || what is .NormalSize) => { d.zoom(what); return }

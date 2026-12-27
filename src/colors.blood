@@ -29,7 +29,7 @@ fn Pane.read_colors(mut p: Pane) {
     p.lexers.clear()
     let text = p.doc.text()
     if text.len > COLOR_LIMIT { return }
-    let lexer = syntax.start(language_of(p.path, text))
+    let lexer = syntax.start(p.lexer_name())
     if lexer.language is .Plain { return }
     let spans: Vec<syntax.Span> = []
     for line in 0..p.starts.len() {

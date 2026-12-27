@@ -50,6 +50,7 @@ static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
 - (void)font:(NSMenuItem *)item {
     post_data(HEMO_FONT, 0, [(NSString *)item.representedObject dataUsingEncoding:NSUTF8StringEncoding]);
 }
+- (void)language:(NSMenuItem *)item { post(HEMO_LANGUAGE, item.tag, nil); }
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
     post(HEMO_LOOK, hemodiff_shell_dark() ? 1 : 0, nil);
 }
@@ -162,6 +163,7 @@ static void install_compare_menu(void) {
     add_item(menu, @"Find and Replace…", HEMO_FIND, @"f", cmd);
     add_item(menu, @"Find Next", HEMO_FIND_NEXT, @"g", cmd);
     add_item(menu, @"Find Previous", HEMO_FIND_PREVIOUS, @"g", cmd | NSEventModifierFlagShift);
+    add_item(menu, @"Go to Line…", HEMO_LINE, @"l", cmd);
     add_menu(menu, 4);
 }
 
@@ -254,6 +256,20 @@ void hemodiff_shell_fonts(const uint8_t *name, uint64_t len) {
     [menu addItem:NSMenuItem.separatorItem];
     for (NSString *family in [families.allObjects sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
         add_font(menu, family, family, used);
+    }
+    [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
+}
+
+void hemodiff_shell_languages(const uint8_t *names, uint64_t len, uint32_t used) {
+    NSString *list = [[NSString alloc] initWithBytes:names length:len encoding:NSUTF8StringEncoding];
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Language"];
+    NSInteger i = 0;
+    for (NSString *name in [list componentsSeparatedByString:@"\n"]) {
+        NSMenuItem *item = [menu addItemWithTitle:name action:@selector(language:) keyEquivalent:@""];
+        item.target = g_menu;
+        item.tag = i;
+        item.state = i == used ? NSControlStateValueOn : NSControlStateValueOff;
+        if (i++ == 0) [menu addItem:NSMenuItem.separatorItem];
     }
     [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
 }

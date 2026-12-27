@@ -1,0 +1,51 @@
+namespace hemodiff
+
+priv fn jumped(mut a: App, text: str) { a.open_jump(1); a.jump_text(text); a.jump_key(.Enter) }
+
+test "a line number goes to its line, and a number that is too large goes to the last line" {
+    let a = App.new(Pane.new("a.txt", "one\ntwo\n"), Pane.new("b.txt", "one\n\ttwo\nthree"), diff.Options {})
+    jumped(mut a, "x2:6")
+    assert a.active == 1 && a.jump is .None
+    assert a.panes[1].sel.caret == 6
+    jumped(mut a, "3")
+    assert a.panes[1].sel.caret == 9
+    jumped(mut a, "99999999999999999")
+    assert a.panes[1].sel.caret == 9
+    jumped(mut a, "0")
+    assert a.panes[1].sel.caret == 0
+    // An empty field and Escape change nothing.
+    a.panes[1].place(5, false)
+    jumped(mut a, "")
+    a.open_jump(1)
+    a.jump_text("1")
+    a.jump_key(.Escape)
+    assert a.panes[1].sel.caret == 5
+}
+
+test "the details name the encoding and the line endings" {
+    assert Pane.new("a", "a\nb\n").endings() == "LF"
+    assert Pane.new("a", "a\r\nb\r\n").endings() == "CRLF"
+    assert Pane.new("a", "a\r\nb\n").endings() == "LF and CRLF"
+    assert Pane.new("a", "a").endings() == ""
+    assert Pane.new("a", "a").encoding() == "UTF-8"
+    assert Pane.new("a", "\u{FEFF}a").encoding() == "UTF-8 with BOM"
+}
+
+test "a language from the menu changes the texts that had the same language" {
+    let a = App.new(Pane.new("a.txt", "let x = 1\n"), Pane.new("b.txt", "let x = 2\n"), diff.Options {})
+    assert a.panes[0].language_label() == "Plain text" && a.panes[0].colors_of(0).is_empty()
+    for i in 0..LANGUAGES.len() {
+        if LANGUAGES[i].0 == "Rust" { a.speak(i) }
+        // Each name of the menu is a language, and the label is the same in the bar.
+        if i > 0 {
+            let p = Pane.new("a", "")
+            p.language = LANGUAGES[i].1.clone()
+            assert p.language_label() == LANGUAGES[i].0
+        }
+    }
+    assert a.panes[0].language_label() == "Rust" && a.panes[1].language_label() == "Rust"
+    assert !a.panes[1].colors_of(0).is_empty()
+    a.panes[1] = Pane.new("b.py", "x = 2\n")
+    a.speak(0)
+    assert a.panes[0].language_label() == "Plain text" && a.panes[1].language_label() == "Python"
+}

@@ -35,7 +35,8 @@ const TEN: str = "MMMMMMMMMM"
 
 /// The area between the bars of a window.
 fn Desk.geo_in(d: Desk, w: f32, h: f32, cell_w: f32) -> Geo {
-    let used: f32 = if !d.starting && !d.listing && d.app.find.open { FIND_H } else { 0.0 }
+    let texts = !d.starting && !d.listing && !d.viewing()
+    let used: f32 = (if texts { DETAILS_H } else { 0.0 }) + (if texts && d.app.find.open { FIND_H } else { 0.0 })
     let panes = if d.starting || d.listing { 2 } else { d.app.panes.len() }
     Geo {
         w: if d.panel { w - PANEL_W } else { w }, h: std.num.max<f32>(h - HEADER_H - FOOTER_H - used, CELL_H)
@@ -57,6 +58,7 @@ priv fn draw(a: App, g: Geo, mut v: ui.View<Msg>) {
             map(a, g, mut v)
         }
         area_input(g, dragging(a), mut v)
+        details(a, g, mut v)
         footer(a, g, mut v)
     }
     window_keys(mut v)

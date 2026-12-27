@@ -30,6 +30,8 @@ enum {
     HEMO_LOOK = 22,      // macOS has a new look. `x` is 1 if it is dark
     HEMO_FONT = 23,      // the user selected a font. Its name is in the paths
     HEMO_PINCH = 24,     // two fingers on the trackpad. `x` is the change of the size
+    HEMO_LINE = 25,      // Compare > Go to Line
+    HEMO_LANGUAGE = 26,  // the user selected a language. `x` is its place in the list
 };
 
 // Get ready for the files that Finder gives to the app. Call this one time,
@@ -57,3 +59,7 @@ void hemodiff_shell_state(bool wrap, bool space);
 // Show a menu of the fixed-width fonts at the pointer. `name` is the font that
 // is in use, or nothing for the font of the system.
 void hemodiff_shell_fonts(const uint8_t *name, uint64_t len);
+
+// Show a menu of languages at the pointer. A line feed is between two names.
+// `used` is the place of the language that is in use.
+void hemodiff_shell_languages(const uint8_t *names, uint64_t len, uint32_t used);

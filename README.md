@@ -100,6 +100,7 @@ to go to that change.
 | ⌥⌘→ / ⌥⌘← | Copy the change to the right or to the left |
 | ⌘F | Find and replace in the active text |
 | ⌘G / ⇧⌘G | Go to the next or the previous match |
+| ⌘L | Go to a line, or to a line and a column (`12:8`) |
 | ⌘S | Save the texts that have changes |
 | ⌘, | Show or hide the [settings](#settings) |
 | ⌘Z / ⇧⌘Z | Undo or redo |
@@ -110,6 +111,11 @@ button is on the side of the text that it changes.
 
 A search ignores the case of letters. A capital letter in the search makes it
 exact. In the replacement field, ⏎ replaces one match and ⌘⏎ replaces all.
+
+Below each text you see the place of the caret, the language, the encoding and
+the line endings. Click the place to go to a line, and click the language to
+use other syntax colors. The encoding and the line endings are amber if the
+texts are not the same there. hemodiff opens only UTF-8.
 
 In a comparison, if another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before

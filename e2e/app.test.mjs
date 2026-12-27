@@ -38,6 +38,15 @@ test("undo takes the copy back", options, async (t) => {
   assert.equal(read("old.txt"), text("three"));
 });
 
+test("goes to a line and types there", options, async (t) => {
+  const { cwd, env, read } = setup(t, "cmd+l 2 enter x cmd+s cmd+w");
+  const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  const lines = text("three").split("\n");
+  lines[1] = `x${lines[1]}`;
+  assert.equal(read("old.txt"), lines.join("\n"));
+});
+
 test("--open returns while the window is open", options, async (t) => {
   const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+right cmd+s cmd+w");
   const r = await run(hemodiff, ["--open", "old.txt", "new.txt"], { cwd, env });
