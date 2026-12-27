@@ -1,4 +1,4 @@
-// Time hemodiff and other diff tools on the same files. `mise run bench` runs
+// Time hemodiff and other diff tools on the same large files. `mise run bench` runs
 // this script with pinned tools and writes docs/components/bench.json, which
 // the site shows.
 //
@@ -10,7 +10,7 @@
 //   time that is not part of git.
 // - The output of each line diff must change the old file into the new file.
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -87,9 +87,6 @@ function generate(name, count, share) {
   writeFileSync(join(dir, `${name}-new.py`), `${after.join("\n")}\n`);
 }
 
-const demo = join(root, "docs/demo");
-copyFileSync(join(demo, "old/transfusion.py"), join(dir, "small-old.py"));
-copyFileSync(join(demo, "new/transfusion.py"), join(dir, "small-new.py"));
 generate("large", 100_000, 0.01);
 generate("rewrite", 20_000, 0.4);
 
@@ -98,7 +95,7 @@ for (const tool of tools) {
   tool.version ??= version(tool.path);
   tool.ms = {};
 }
-for (const input of ["small", "large", "rewrite"]) {
+for (const input of ["large", "rewrite"]) {
   const files = [`${input}-old.py`, `${input}-new.py`];
   for (const tool of tools.filter((tool) => tool.patch)) {
     const { stdout } = spawnSync(tool.path, [...tool.args, ...files], { maxBuffer: 1 << 30 });
