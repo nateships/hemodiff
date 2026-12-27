@@ -9,6 +9,8 @@ pub struct Pane {
     pub doc: ui.doc.Document
     /// The first byte of each line. A text that ends with a line break has an empty last line.
     pub starts: Vec<u64> = [0]
+    /// The state of the syntax lexer at the start of each line. It is empty without a language.
+    lexers: Vec<syntax.Lexer> = []
     pub sel: ui.doc.Selection = ui.doc.Selection {}
     /// The document at the last save.
     pub saved: str = ""
@@ -69,6 +71,7 @@ fn Pane.index(mut p: Pane) {
     for i in 0..text.len {
         if text.byte(i) == '\n' { p.starts.push(i + 1) }
     }
+    p.read_colors()
 }
 
 fn Pane.modified(p: Pane) -> bool { p.fresh || p.doc.text() != p.saved }

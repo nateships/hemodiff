@@ -24,6 +24,19 @@ priv fn arterial() -> ui.Color { ui.Color.from_rgb(0xdc1f3a, 1.0) }
 
 priv fn plasma() -> ui.Color { ui.Color.from_rgb(0xe8a33d, 1.0) }
 
+/// The color of a part of the code. Each color is pale, so it is clear on the color of a change.
+priv fn tone_ink(tone: syntax.Tone) -> ui.Color {
+    match tone {
+        .Keyword | .Info => ui.Color.from_rgb(0xf4a6a6, 1.0)
+        .StringLit | .Addition => ui.Color.from_rgb(0xb9d0a0, 1.0)
+        .Number | .Constant => ui.Color.from_rgb(0xe6c79a, 1.0)
+        .Type => ui.Color.from_rgb(0xa3d1cb, 1.0)
+        .Function => ui.Color.from_rgb(0xcdbdec, 1.0)
+        .Comment => ui.Color.from_rgb(0xb5aca5, 1.0)
+        _ => ivory()
+    }
+}
+
 /// The color of a text. The result of a merge has neither blood.
 priv fn blood_of(a: App, p: u64) -> ui.Color {
     if p == 0 { venous() } else if p == 1 && a.merges() { ivory() } else { arterial() }
@@ -138,7 +151,7 @@ priv fn find_field(a: App, g: Geo, field: u64, mut v: ui.View<Msg>) {
                 v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + x0 - shift, y + 1.0, x1 - x0, CELL_H - 2.0), fill: ivory().with_alpha(0.22) })
                 v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + caret - shift, y + 2.0, 2.0, CELL_H - 4.0), fill: ivory(), radius: 1.0 })
             }
-            text_line(line, FIELD_PAD - shift, y, g.cell_w, width, mut v)
+            text_line(line, [], FIELD_PAD - shift, y, g.cell_w, width, mut v)
         }
         v.on_input { move e =>
             match e.kind {
@@ -277,7 +290,7 @@ priv fn text_of(a: App, g: Geo, p: u64, first: u64, last: u64, mut v: ui.View<Ms
         if !a.find.typing { v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, 2.0, CELL_H - 2.0), fill: ivory(), radius: 1.0 }) }
     }
     for line in first..last {
-        text_line(a.panes[p].line_text(line), 0.0 - a.scroll_x, a.line_y(p, line), g.cell_w, width, mut v)
+        text_line(a.panes[p].line_text(line), a.panes[p].colors_of(line), 0.0 - a.scroll_x, a.line_y(p, line), g.cell_w, width, mut v)
     }
 }
 
@@ -306,15 +319,21 @@ priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, first: u64, last: u64, 
     }
 }
 
-/// Paint one line in cells. ASCII text is one run, and each other character has its own run.
-priv fn text_line(line: str, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.View<Msg>) {
+/// Paint one line in cells. ASCII text of one color is one run, and each other character has its
+/// own run.
+priv fn text_line(line: str, colors: Vec<syntax.Span>, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.View<Msg>) {
     let col: u64 = 0
     let i: u64 = 0
+    let part: u64 = 0
     while i < line.len {
         let start = i
         let at = x + col.to_f32() * cell_w
         if at > width { return }
-        while i < line.len && line.byte(i) < 128 && line.byte(i) != '\t' && i - start < 512 { i += 1 }
+        while part < colors.len() && colors[part].end <= start { part += 1 }
+        let colored = part < colors.len() && colors[part].start <= start
+        let stop = if part == colors.len() { line.len } else if colored { colors[part].end } else { colors[part].start }
+        let color = if colored { tone_ink(colors[part].tone) } else { ivory() }
+        while i < stop && line.byte(i) < 128 && line.byte(i) != '\t' && i - start < 512 { i += 1 }
         if i == start {
             i = next_char(line, start)
             col += cell_width(line, start, i, col)
@@ -325,7 +344,7 @@ priv fn text_line(line: str, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.
         }
         let end = x + col.to_f32() * cell_w
         if end < 0.0 { continue }
-        v.paint_text(line[start..i], ui.PaintText { at: ui.Rect.new(at, y, end - at + cell_w, CELL_H), font: mono(FONT_PT), color: ivory() })
+        v.paint_text(line[start..i], ui.PaintText { at: ui.Rect.new(at, y, end - at + cell_w, CELL_H), font: mono(FONT_PT), color })
     }
 }
 
