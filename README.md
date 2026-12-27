@@ -237,7 +237,8 @@ is too large.
 
 A database is a folder too, with a file for each table. `schema.sql` has the
 statements that make the tables, and `donors.tsv` has the rows of the table
-`donors`, in the order of their keys. The GUI shows each table with its columns in
+`donors`, in the order of their primary key. A table without one keeps the
+order of the database. The GUI shows each table with its columns in
 line. The CLI prints the rows, or tables with `--by-meaning`.
 
 ```text

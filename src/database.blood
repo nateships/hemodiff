@@ -66,28 +66,125 @@ priv fn read_tables(name: str, mut db: bsqlite.Database) -> Pack needs { std.sys
 /// A table can have a name with a slash, but a file cannot.
 priv fn file_name(table: str) -> str { std.text.replace(std.text.replace(table, "%", "%25"), "/", "%2F") }
 
-/// Write the rows in the order of their keys, below the names of the columns.
+/// A name in an SQL statement.
+priv fn quoted(name: str) -> str { "\"${std.text.replace(name, "\"", "\"\"")}\"" }
+
+/// The columns of the primary key, in the order of the key.
+priv fn key_columns(mut db: bsqlite.Database, table: str) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error } {
+    // Each row has the name of a column, and its place in the key from 1, or 0.
+    let r = db.query("PRAGMA table_info(${quoted(table)})")?
+    let parts: Vec<(i64, str)> = []
+    for row in r.rows { if row.vals[5] is .Int(place) && place > 0 { parts.push((place, row.vals[1].as_str() ?? "")) } }
+    parts.sort_by { a, b => a.0.cmp(b.0) }
+    let names: Vec<str> = []
+    for part in parts { names.push(part.1.clone()) }
+    names
+}
+
+/// Write the rows in the order of their primary key, below the names of the columns. SQLite gives most
+/// tables in the order in which a program wrote the rows, and two databases with the same rows can
+/// have a different one. A table without a primary key keeps the order of the database.
 priv fn read_rows(mut db: bsqlite.Database, table: str, max: u64, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let st = db.prepare("SELECT * FROM \"${std.text.replace(table, "\"", "\"\"")}\"")?
+    let names = key_columns(mut db, table)?
+    let st = db.prepare("SELECT * FROM ${quoted(table)}")?
+    // The rows, the end of each one, and the values of their keys, one row after the other.
+    let rows = std.bytes.Bytes.new()
+    let ends: Vec<u64> = []
+    let keys: Vec<bsqlite.OwnedVal> = []
+    let sorted = true
     let read = try {
         let texts: Vec<bool> = []
+        let columns: Vec<str> = []
         for c in 0..st.column_count() {
             if c > 0 { out.push_byte('\t') }
-            put_cell(mut out, std.text.from_utf8_lossy(st.column_name(c)?))
+            let name = std.text.from_utf8_lossy(st.column_name(c)?)
+            put_cell(mut out, name)
+            columns.push(name)
             texts.push(holds_text(std.text.from_utf8_lossy(st.column_decltype(c)?)))
         }
         out.push_byte('\n')
+        let places: Vec<u64> = []
+        for name in names { for c in 0..columns.len() { if columns[c] == name { places.push(c) } } }
         while bsqlite.Statement.step(mut st, mut db)? is .Row {
             for c in 0..st.column_count() {
-                if c > 0 { out.push_byte('\t') }
-                put_cell(mut out, value_text(st.column(c)?, texts[c.to_u64()]))
+                if c > 0 { rows.push_byte('\t') }
+                put_cell(mut rows, value_text(st.column(c)?, texts[c.to_u64()]))
             }
-            out.push_byte('\n')
-            if out.len() > max { fail bsqlite.Error.ResourceLimit }
+            rows.push_byte('\n')
+            if out.len() + rows.len() > max { fail bsqlite.Error.ResourceLimit }
+            if places.is_empty() { continue }
+            for c in places { keys.push(st.column(c.to_u32())?.to_owned()) }
+            ends.push(rows.len())
+            let n = ends.len()
+            if n > 1 && compare_keys(keys, places.len(), n - 2, n - 1) is .Greater { sorted = false }
         }
     }
     end_read(move st, mut db)
     if read is .Err(e) { fail e }
+    if sorted { out.push_bytes(rows.view_of()); return }
+    let width = keys.len() / ends.len()
+    // Most rows are different in the start of their key, and a number is fast to compare.
+    let order: Vec<(u64, u64)> = []
+    for i in 0..ends.len() { order.push((start_of(keys[i * width]), i)) }
+    order.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { compare_keys(keys, width, a.1, b.1) } }
+    for (_, i) in order { out.push_bytes(rows.view_of()[(if i == 0 { 0 } else { ends[i - 1] })..ends[i]]) }
+}
+
+/// Compare the keys of two rows. Two rows can have the same key only if it has a NULL, and then their
+/// order stays.
+priv fn compare_keys(keys: Vec<bsqlite.OwnedVal>, width: u64, a: u64, b: u64) -> Ordering {
+    for i in 0..width {
+        let c = compare_values(keys[a * width + i], keys[b * width + i])
+        if !(c is .Equal) { return c }
+    }
+    a.cmp(b)
+}
+
+/// The order of SQLite: NULL, numbers, texts, and then BLOBs. The bytes of a text give its order, also
+/// if the column has a different collation, so that two databases always have the same order.
+priv fn compare_values(a: bsqlite.OwnedVal, b: bsqlite.OwnedVal) -> Ordering {
+    match (a, b) {
+        (.Int(x), .Int(y)) => x.cmp(y)
+        (.Text(x), .Text(y)) => x.view_of().cmp(y.view_of())
+        (.Blob(x), .Blob(y)) => x.view_of().cmp(y.view_of())
+        _ => {
+            let (x, y) = (rank_of(a), rank_of(b))
+            if x.0 != y.0 { return x.0.cmp(y.0) }
+            if x.1 < y.1 { .Less } else if x.1 > y.1 { .Greater } else { x.2.cmp(y.2) }
+        }
+    }
+}
+
+/// A number for the start of a value. If two of these numbers are different, the values have the same
+/// order. The two highest bits are the type.
+priv fn start_of(v: bsqlite.OwnedVal) -> u64 {
+    let (kind, number, _) = rank_of(v)
+    let start: u64 = match v {
+        .Text(t) => first_bytes(t.view_of())
+        .Blob(b) => first_bytes(b.view_of())
+        .Null => 0
+        // The bits of a REAL have its order after this change: a negative number has all its bits the
+        // other way, and a positive number has the sign bit.
+        _ => { let bits = (number + 0.0).to_bits(); if bits >> 63 == 1 { ~bits } else { bits | (1u64 << 63) } }
+    }
+    (kind << 62) | (start >> 2)
+}
+
+priv fn first_bytes(b: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in 0..8 { n = (n << 8) | (if i < b.len { b[i].to_u64() } else { 0 }) }
+    n
+}
+
+/// The place of the type, the number, and the place of an INT before the same REAL.
+priv fn rank_of(v: bsqlite.OwnedVal) -> (u64, f64, u64) {
+    match v {
+        .Null => (0, 0.0, 0)
+        .Int(n) => (1, n.to_f64(), 0)
+        .Real(n) => (1, n, 1)
+        .Text(_) => (2, 0.0, 0)
+        .Blob(_) => (3, 0.0, 0)
+    }
 }
 
 priv fn end_read(move st: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } {
