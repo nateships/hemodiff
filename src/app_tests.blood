@@ -133,6 +133,23 @@ test "an arrow is next to the lines that it copies, and a cross is next to the l
     assert alone == GUTTER - edge
 }
 
+test "the buttons of two changes that are level do not cover each other" {
+    // `gone` and `new` are on the same row, but they are two changes.
+    let a = App.new(Pane.new("l", "one\ntwo\ngone\nend\n"), Pane.new("r", "top\none\nnew\ntwo\nend\n"), Compare {})
+    let places: Vec<(f32, f32)> = []
+    for chunk in 0..a.links[0].chunks.len() {
+        for from in [Side.Left, Side.Right] { places.push(a.badge_at(Badge { chunk, from })) }
+    }
+    assert places.len() == 6 && places[2].1 == places[4].1
+    for i in 0..places.len() {
+        for j in 0..i {
+            let (x, y) = places[i]
+            let (u, v) = places[j]
+            assert std.f32.abs(x - u) >= BUTTON_W || std.f32.abs(y - v) >= BUTTON_H
+        }
+    }
+}
+
 test "the buttons of a long change stay in the area" {
     let long = ""
     for i in 0..200 { long = "${long}line ${i}\n" }

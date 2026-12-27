@@ -4,7 +4,7 @@ namespace hemodiff
 /// The height of one line of text in the bars and the lists. The compared texts use `Geo.cell_h`.
 pub const CELL_H: f32 = 20.0
 /// The space between two texts. A column for the buttons is at each edge, and the curves are between them.
-pub const GUTTER: f32 = 92.0
+pub const GUTTER: f32 = 102.0
 /// The merge window has two gutters, so each one has less space for the curves.
 pub const MERGE_GUTTER: f32 = 80.0
 /// The space between two images. It has no buttons.
@@ -634,7 +634,7 @@ pub fn App.badge_at(a: App, b: Badge) -> (f32, f32) {
     let p = b.link + side.ix()
     let half = a.geo.cell_h / 2.0
     let last = a.line_y(p, c.end(side)) - half
-    let y = std.num.max<f32>(a.line_y(p, c.start(side)) + half, std.num.min<f32>(BUTTON_H / 2.0 + BUTTON_PAD, last))
+    let y = std.num.max<f32>(a.line_y(p, c.start(side)) + half, std.num.min<f32>(BUTTON_H / 2.0, last))
     (a.geo.button_x(side, removes && a.offers(b.link, side)), y)
 }
 
