@@ -22,7 +22,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.nateofarrell.hemodiff</string>
+  <key>CFBundleIdentifier</key><string>dev.nateships.hemodiff</string>
   <key>CFBundleName</key><string>hemodiff</string>
   <key>CFBundleExecutable</key><string>hemodiff</string>
   <key>CFBundleIconFile</key><string>hemodiff</string>
