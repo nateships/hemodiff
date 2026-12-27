@@ -16,7 +16,8 @@ It is written in [Blood](https://blood-lang.org).
 ## Install on Linux
 
 The CLI is one file that needs no libraries, for x86-64 and arm64. It has all
-the text output, but no GUI.
+the text output, but no GUI. The first release is 0.1.0. Before that release,
+[build hemodiff](#develop).
 
 ```sh
 curl -fsSL "https://github.com/nateships/hemodiff/releases/latest/download/hemodiff-linux-$(uname -m).tar.gz" | tar xz hemodiff
