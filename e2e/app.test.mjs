@@ -152,8 +152,6 @@ test("opens the line of a change in the editor", options, async (t) => {
   writeFileSync(join(own, "settings"), `editor = ${editor}\n`);
   const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
   assert.equal(r.code, 0, r.err);
-  // The script uses no other command: where macOS does not protect its own
-  // commands, they get the driver of this test too, and it can stop them.
   const sent = () => (existsSync(join(cwd, "sent")) ? read("sent") : "");
   // macOS can check a new command for some seconds before it starts.
   for (let i = 0; i < 200 && sent().split("\n").length < 3; i += 1) await wait(100);
