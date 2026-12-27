@@ -73,7 +73,7 @@ const versions = bench.tools
         <p>In {count.toLocaleString("en-US")} random merges, hemodiff and <code>git merge-file</code> agreed on every one.</p>
         <details>
           <summary>How we measured</summary>
-          <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. The tools run in rounds, and each round starts with a different tool. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. The GUI is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}, with an earlier build of December 26, 2026. <a href={script}>Read the scripts</a></p>
+          <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. The tools run in rounds, and each round starts with a different tool. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. The GUI is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}. <a href={script}>Read the scripts</a></p>
         </details>
       </div>
     </div>
