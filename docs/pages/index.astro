@@ -7,12 +7,13 @@ import Shot from "../components/Shot.astro";
 import Speed from "../components/Speed.astro";
 import Tabs from "../components/Tabs.astro";
 import Vessel from "../components/Vessel.astro";
+import { lightLook } from "../components/look";
 import "../components/page.css";
 
 const github = "https://github.com/nateships/hemodiff";
 const tagline = "Diff anything.";
 // Only what the current release compares.
-const things = "Text, folders, Git changes, merges and images.";
+const things = "Text, folders, Git changes, merges, images, CSV, JSON, YAML and TOML.";
 const about = "The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.";
 const title = `hemodiff: ${tagline}`;
 const description = `${things} ${about} Written in Blood.`;
@@ -38,8 +39,7 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#141318" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#fff4e9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141318" />
     <link rel="canonical" href={site} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -56,7 +56,7 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
   <body>
     <div class="hero">
       <header class="wrap">
-        <a href="/"><picture><source srcset="/logo-light.svg" media="(prefers-color-scheme: light)" /><img src="/logo.svg" alt="hemodiff" width="532" height="96" /></picture></a>
+        <a href="/"><picture><source srcset="/logo-light.svg" media={lightLook} /><img src="/logo.svg" alt="hemodiff" width="532" height="96" /></picture></a>
         <nav aria-label="Site">
           <a href="#setup"><Icon name="setup" />Set up</a>
           <a href={github}><Icon name="github" />GitHub</a>
