@@ -6,7 +6,9 @@ pub const CELL_H: f32 = 20.0
 pub const GUTTER: f32 = 72.0
 /// The merge window has two gutters, and each change has one button there.
 pub const MERGE_GUTTER: f32 = 52.0
-pub const MAP: f32 = 14.0
+/// The strips on the right show the changes of each full text. Each strip has a gap before it.
+pub const STRIP: f32 = 14.0
+pub const STRIP_GAP: f32 = 4.0
 /// The size of one button of a change. The two buttons of a change are side by side.
 pub const BUTTON_W: f32 = 23.0
 pub const BUTTON_H: f32 = 20.0
@@ -17,9 +19,18 @@ pub struct Geo { pub w: f32 = 1200.0, pub h: f32 = 700.0, pub cell_w: f32 = 7.8,
 
 fn Geo.gutter_w(g: Geo) -> f32 { if g.panes == 3 { MERGE_GUTTER } else { GUTTER } }
 
+/// The width of all the strips.
+fn Geo.map_w(g: Geo) -> f32 { g.panes.to_f32() * (STRIP + STRIP_GAP) }
+
+/// The strip at a place, if there is one.
+fn Geo.strip_at(g: Geo, x: f32) -> Option<u64> {
+    let from = g.w - g.map_w()
+    if x < from { .None } else { .Some(std.num.min(((x - from) / (STRIP + STRIP_GAP)).to_u64(), g.panes - 1)) }
+}
+
 fn Geo.pane_w(g: Geo) -> f32 {
     let n = g.panes.to_f32()
-    std.num.max<f32>((g.w - g.gutter_w() * (n - 1.0) - MAP) / n, 1.0)
+    std.num.max<f32>((g.w - g.gutter_w() * (n - 1.0) - g.map_w()) / n, 1.0)
 }
 
 /// The left edge of a pane.
@@ -40,7 +51,7 @@ pub struct Link {
 }
 
 @derive(Copy)
-priv enum Drag { None, Select { pane: u64 }, Map }
+priv enum Drag { None, Select { pane: u64 }, Map { pane: u64 } }
 
 /// Work that needs the disk, the clipboard or the window. The window loop does it.
 pub enum Ask {
@@ -273,7 +284,7 @@ pub fn App.rows(a: App) -> f64 {
     std.num.max<f64>(rows_of(a.flow, a.panes[0].row_of(a.panes[0].lines())), 1.0)
 }
 
-priv fn App.scrolls(a: App) -> bool { a.rows() * a.geo.cell_h.to_f64() > a.geo.h.to_f64() }
+fn App.scrolls(a: App) -> bool { a.rows() * a.geo.cell_h.to_f64() > a.geo.h.to_f64() }
 
 /// The distance from the top of a text to the top of the area. The point that the texts share
 /// moves down the area with the scroll position, so the texts start and end together.
@@ -286,6 +297,37 @@ pub fn App.line_y(a: App, p: u64, line: u64) -> f32 { a.row_y(p, a.panes[p].row_
 
 pub fn App.row_y(a: App, p: u64, row: u64) -> f32 {
     (row.to_f64() * a.geo.cell_h.to_f64() - a.top(p)).to_f32()
+}
+
+/// The number of rows of one text.
+fn App.rows_in(a: App, p: u64) -> f64 { std.num.max(a.panes[p].row_of(a.panes[p].lines()), 1).to_f64() }
+
+/// The place of a band on the strip of pane `p`. A side without lines has a height of 0.
+fn App.mark_of(a: App, p: u64, band: u64) -> (f32, f32) {
+    let b = a.flow[a.flow_at[band]]
+    let scale = a.geo.h.to_f64() / a.rows_in(p)
+    ((b.from[p].to_f64() * scale).to_f32(), (b.len(p).to_f64() * scale).to_f32())
+}
+
+/// The nearest change on a strip. A mark can be very small, so a click near it is sufficient.
+priv fn App.mark_under(a: App, p: u64, y: f32) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least: f32 = 5.0
+    for i in 0..a.bands.len() {
+        let (top, h) = a.mark_of(p, i)
+        let away = std.num.max<f32>(std.num.max<f32>(top - y, y - top - h), 0.0)
+        if away < least { least = away; best = .Some(i) }
+    }
+    best
+}
+
+/// The part of the strip of pane `p` that the area shows: its top and its height.
+fn App.shown_in(a: App, p: u64) -> (f32, f32) {
+    let all = a.rows_in(p) * a.geo.cell_h.to_f64()
+    let from = std.num.max<f64>(a.top(p), 0.0)
+    let to = std.num.min<f64>(a.top(p) + a.geo.h.to_f64(), all)
+    let scale = a.geo.h.to_f64() / all
+    ((from * scale).to_f32(), (std.num.max<f64>(to - from, 0.0) * scale).to_f32())
 }
 
 fn App.scroll_by(mut a: App, points: f64) {
@@ -565,7 +607,11 @@ fn App.refuse(mut a: App) {
 
 priv fn App.press(mut a: App, x: f32, y: f32, clicks: u32, mods: ui.Mods) {
     if a.badge_under(x, y) is .Some(b) { a.put(b, mods.shift); return }
-    if x >= a.geo.w - MAP { a.drag = .Map; a.dragged(x, y); return }
+    if a.geo.strip_at(x) is .Some(pane) {
+        a.drag = .Map { pane }
+        if a.mark_under(pane, y) is .Some(i) { a.go(i) } else { a.dragged(x, y) }
+        return
+    }
     let p = std.num.min(std.num.max<f32>(x / (a.geo.pane_w() + a.geo.gutter_w()), 0.0).to_u64(), a.panes.len() - 1)
     if x >= a.geo.pane_x(p) + a.geo.pane_w() { return }
     let at = a.byte_under(p, x, y)
@@ -582,7 +628,10 @@ priv fn App.press(mut a: App, x: f32, y: f32, clicks: u32, mods: ui.Mods) {
 priv fn App.dragged(mut a: App, x: f32, y: f32) {
     match a.drag {
         .None => {}
-        .Map => a.row = std.num.min<f64>(std.num.max<f64>((y / a.geo.h).to_f64(), 0.0), 1.0) * a.rows()
+        .Map { pane } => {
+            let at = std.num.min<f64>(std.num.max<f64>((y / a.geo.h).to_f64(), 0.0), 1.0)
+            a.row = std.num.min<f64>(row_at(a.flow, pane, at * a.rows_in(pane)), a.rows())
+        }
         .Select { pane } => {
             let at = a.byte_under(pane, x, y)
             a.panes[pane].place(at, true)

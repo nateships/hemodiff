@@ -227,7 +227,7 @@ priv fn Files.jump(mut f: Files, y: f32) {
 
 priv fn Files.press(mut f: Files, x: f32, y: f32, clicks: u32) {
     f.note = ""
-    if x >= f.geo.w - MAP { f.on_map = true; f.jump(y); return }
+    if f.geo.strip_at(x) is .Some(_) { f.on_map = true; f.jump(y); return }
     if f.badge_under(x, y) is .Some(b) { f.send(b.chunk, b.from); return }
     let row = ((y + f.top) / ROW_H).to_u64()
     if row >= f.rows.len() { return }

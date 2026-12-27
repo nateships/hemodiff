@@ -35,7 +35,8 @@ windows() {
 windows "$PWD/.." ""
 printf 'look = light\n' >"$own/settings"
 windows "$home" -light
-draw "$PWD/../settings.png" --settings old/transfusion.py new/transfusion.py
+draw "$home/settings.png" --settings old/transfusion.py new/transfusion.py
+cwebp -quiet -q 90 "$home/settings.png" -o ../settings.webp
 
 for name in window folders merge images start; do
 	cwebp -quiet -q 90 "../$name.png" -o "../public/$name.webp"

@@ -131,3 +131,35 @@ test "the window follows a file that changes, but keeps unsaved text" {
         assert a.panes[0].modified()
     }
 }
+
+priv fn numbered(from: u64, to: u64) -> str {
+    let out = ""
+    for i in from..to { out = "${out}line ${i}\n" }
+    out
+}
+
+test "each text has a strip of its own, and a click there goes to that place" {
+    // The right text has 100 more lines at the start and one changed line near the end.
+    let left = numbered(0, 100)
+    let right = "${numbered(1000, 1100)}${numbered(0, 90)}changed\n${numbered(91, 100)}"
+    let a = App.new(Pane.new("l", left), Pane.new("r", right), diff.Options {})
+    let g = Geo { w: 1000.0, h: 400.0 }
+    a.fit(g)
+    assert g.strip_at(g.w - g.map_w() - 1.0) is .None
+    assert g.strip_at(g.w - g.map_w() + 1.0) == .Some(0) && g.strip_at(g.w - 1.0) == .Some(1)
+    // The added lines are half of the right strip, and a thin line on the left strip.
+    let (y0, h0) = a.mark_of(0, 0)
+    let (y1, h1) = a.mark_of(1, 0)
+    assert y0 == 0.0 && h0 == 0.0 && y1 == 0.0 && std.f32.abs(h1 - 200.0) < 2.0
+    let cmds = ui.Cmds<Msg>.new()
+    let (y, _) = a.mark_of(0, 1)
+    on(mut a, .Down { g, x: g.w - g.map_w() + STRIP_GAP + 2.0, y: y + 3.0, clicks: 1, mods: ui.Mods {} }, mut cmds)
+    on(mut a, .Up, mut cmds)
+    assert a.current == .Some(1)
+    let (top, h) = a.shown_in(0)
+    assert top <= y && y <= top + h
+    // Between two marks, the place under the pointer comes into view.
+    on(mut a, .Down { g, x: g.w - 2.0, y: 300.0, clicks: 1, mods: ui.Mods {} }, mut cmds)
+    let (from, shown) = a.shown_in(1)
+    assert from <= 300.0 && 300.0 <= from + shown
+}

@@ -160,24 +160,21 @@ priv fn capsule(f: Files, g: Geo, row: u64, e: Entry, mut v: ui.View<Msg>) {
     let _ = v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ui.Color.clear(), border_w: 1.0, border_color: line })
 }
 
-/// The whole list in one strip.
+/// One strip for each side, with the whole list.
 priv fn strip(f: Files, g: Geo, mut v: ui.View<Msg>) {
     let rows = std.num.max<f32>(f.rows.len().to_f32(), g.h / ROW_H)
-    v.stack("map", ui.Box { w: .Fixed { pt: MAP }, h: .Fill }) { mut v =>
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: f.theme.raised() })
-        let h = std.num.max<f32>(g.h / rows, 2.0)
-        for i in 0..f.rows.len() {
-            let .Some(at) = f.rows[i].entry else { continue }
-            if !f.entries[at].differs() { continue }
-            for s in [Side.Left, Side.Right] {
-                if !f.entries[at].has(s) { continue }
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0 + s.ix().to_f32() * 4.0, i.to_f32() / rows * g.h, 4.0, h), fill: entry_ink(f.theme, f.entries[at], s) })
+    v.row("map", ui.Box { w: .Fixed { pt: g.map_w() }, h: .Fill }) { mut v =>
+        for s in [Side.Left, Side.Right] {
+            strip_box(f.theme, g, s.ix(), mut v) { mut v =>
+                for i in 0..f.rows.len() {
+                    let .Some(at) = f.rows[i].entry else { continue }
+                    if !f.entries[at].differs() { continue }
+                    let y = i.to_f32() / rows * g.h
+                    strip_mark(g, y, if f.entries[at].has(s) { g.h / rows } else { 0.0 }, entry_ink(f.theme, f.entries[at], s), mut v)
+                }
+                let shown = g.h / ROW_H / rows * g.h
+                if shown < g.h - 1.0 { strip_view(f.theme, f.top / (rows * ROW_H) * g.h, shown, mut v) }
             }
-        }
-        let shown = g.h / ROW_H / rows * g.h
-        if shown < g.h - 1.0 {
-            let y = f.top / (rows * ROW_H) * g.h
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, y, MAP - 2.0, shown), radius: 4.0, fill: f.theme.text().with_alpha(0.05), border_w: 1.0, border_color: f.theme.text().with_alpha(0.16) })
         }
     }
 }
