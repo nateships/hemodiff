@@ -71,6 +71,43 @@ below each text in the GUI. Click it to select a different one. In the CLI,
 The CLI always prints a normal diff for text, whatever its type is, so scripts
 and patches keep working. Use `--by-meaning` to compare the data.
 
+### Ignore text that always changes
+
+Two logs often differ only in their times. `--ignore-preset` ignores a type of
+text, and `--ignore-text` ignores what matches your own pattern. You can use each
+one more than one time:
+
+```sh
+hemodiff --ignore-preset time --ignore-preset uuid old.log new.log
+hemodiff --ignore-text 'build \d+' old new
+```
+
+| Preset | Ignores |
+| --- | --- |
+| `time` | Dates and times, such as `2026-12-27T05:06:26Z`, `05:06:26.120` and `Dec 27 05:06:26` |
+| `uuid` | UUIDs, such as `123e4567-e89b-12d3-a456-426614174000` |
+| `address` | Memory addresses, such as `0x7ffee3b0` |
+| `comments` | The comments of each language that has syntax colors |
+
+The rest of the line still counts. A line with nothing else, such as a line with
+only a comment, can be new or absent. Files that differ only in ignored text are
+equal, also in folders, with `--stat` and with `--brief`, and the exit status is 0.
+A diff always has the lines of the files. A pattern is a regular expression, and
+it applies to one line at a time.
+
+After you give something a new name in a whole folder, `--same-text` hides that
+change and shows only the others:
+
+```sh
+hemodiff --same-text get_donor=find_donor old/ new/
+```
+
+It applies to each place that has the text, also inside a longer name, and it does
+not matter which side has the old name. Use the option one time for each name.
+
+In the GUI, select the presets and add your patterns and names in the settings.
+"Ignore text" in the bottom bar then changes between the two comparisons.
+
 ### JSON, YAML and TOML
 
 `--by-meaning` compares the values in data files. The order of the keys, the
@@ -350,6 +387,7 @@ windows follow.
 | Syntax colors | On or off |
 | Ignore white space | Off, only the amount, or all. The button in the bottom bar and ⌥⌘I ignore all |
 | Ignore blank lines, ignore case | On or off |
+| Ignore text | Times, UUIDs, addresses, comments, your own patterns, and texts that are the same. "Ignore text" in the bottom bar is on or off |
 
 The settings are only for the GUI. The CLI always uses the options of the
 command, so a script gets the same result on every computer. An option such

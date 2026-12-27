@@ -251,7 +251,7 @@ priv fn line_of(row: u64, head: bool) -> u64 { if head && row > 0 { row + 1 } el
 /// The rows that belong together in two tables without keys. The rows around them are the same.
 priv fn likely_pairs(a: Table, left: str, b: Table, right: str, first: Column, head: bool) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
-    for c in chunks_of(left, right, diff.Options {}) {
+    for c in chunks_of(left, right, Compare {}) {
         if !c.replaces() { continue }
         let a0 = row_on(c.a0, head)
         let b0 = row_on(c.b0, head)

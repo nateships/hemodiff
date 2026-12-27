@@ -8,14 +8,15 @@ struct Paper {
     pub html: bool = false
     pub body: std.bytes.Bytes = std.bytes.Bytes.new()
     pub list: Vec<PageItem> = []
+    pub hide: Hide = Hide {}
 }
 
 /// A file in the list at the top of the page.
 struct PageItem { pub name: str, pub added: u64 = 0, pub deleted: u64 = 0, pub what: str = "" }
 
 /// One of the two texts. `starts` has the start of each line and the end of the text. `at` has the place of
-/// each row of bytes, and is empty for a text with lines.
-struct Half { pub name: str, pub text: std.bytes.Bytes, pub starts: Vec<u64>, pub at: Vec<u64> = [] }
+/// each row of bytes, and is empty for a text with lines. `hidden` has the parts that do not count.
+struct Half { pub name: str, pub text: std.bytes.Bytes, pub starts: Vec<u64>, pub at: Vec<u64> = [], pub hidden: Vec<ui.doc.ByteSpan> = [] }
 
 /// Lines that are the same or that changed, with the lines near them.
 struct PagePart { pub page: str = "", pub steps: Vec<PageStep> = [] }
@@ -44,7 +45,7 @@ priv fn Paper.open(mut w: Paper, move item: PageItem) {
 }
 
 /// The parts of a text comparison.
-fn parts_of(a: [u8], b: [u8], c: diff.Comparison, context: u64, pages: Vec<u64>) -> Vec<PagePart> {
+fn parts_of(a: [u8], b: [u8], c: Seen, context: u64, pages: Vec<u64>) -> Vec<PagePart> {
     let out: Vec<PagePart> = []
     let at: u64 = 0
     while c.next(a, b, context, mut at) is .Some(h) {
@@ -52,7 +53,7 @@ fn parts_of(a: [u8], b: [u8], c: diff.Comparison, context: u64, pages: Vec<u64>)
         // The lines of a change that is not complete.
         let open = Chunk { a0: h.a0, a1: h.a0, b0: h.b0, b1: h.b0 }
         for k in 0..h.parts() {
-            let e = h.part(c.edits.view_of(), k)
+            let e = h.part(c.found.edits.view_of(), k)
             if e.op is .Equal {
                 if open.a1 > open.a0 || open.b1 > open.b0 { part.steps.push(PageStep { same: false, c: open }) }
                 open = Chunk { a0: e.a_start + e.a_len, a1: e.a_start + e.a_len, b0: e.b_start + e.b_len, b1: e.b_start + e.b_len }
@@ -117,6 +118,9 @@ fn Paper.texts(mut w: Paper, a: Half, b: Half, parts: Vec<PagePart>, note: str, 
             let words = Words {}
             if !s.same && s.c.replaces() {
                 if rows is .Some(m) { m.mark(s.c, from, 0, to, 0, seen, mut words) } else { mark_words(from, 0, to, 0, mut words) }
+                w.hide.drop_renamed(from, to, mut words, 0, 0)
+                a.drop_marks(s.c.a0, mut words.left)
+                b.drop_marks(s.c.b0, mut words.right)
             }
             let left = cells(from, move words.left, s.same)
             let right = cells(to, move words.right, s.same)
@@ -143,6 +147,22 @@ priv fn put_names(mut out: std.bytes.Bytes, left: str, right: str, counts: str) 
     let only = only_in(left, right)
     if only != "" { out.push_str("<em>${only}</em>") }
     out.push_str("${counts}</h2>")
+}
+
+/// Remove the marks of what does not count. The marks start at the line `first`.
+priv fn Half.drop_marks(h: Half, first: u64, mut marks: Vec<ui.doc.ByteSpan>) {
+    if h.hidden.is_empty() || marks.is_empty() { return }
+    let base = h.starts[first]
+    let here: Vec<ui.doc.ByteSpan> = []
+    let end = base + marks[marks.len() - 1].end
+    // Find the first part after `base`. A large log has many parts and many changes.
+    let (i, high) = (0u64, h.hidden.len())
+    while i < high { let mid = (i + high) / 2; if h.hidden[mid].start < base { i = mid + 1 } else { high = mid } }
+    while i < h.hidden.len() && h.hidden[i].start < end {
+        here.push(ui.doc.ByteSpan { start: h.hidden[i].start - base, end: h.hidden[i].end - base })
+        i += 1
+    }
+    drop_hidden(mut marks, here)
 }
 
 /// The text of some lines. Bytes that are not UTF-8 become a replacement character.
@@ -322,6 +342,9 @@ priv fn rules_text(o: Options) -> str {
     }
     if o.compare.ignore_blank { all.push("blank lines") }
     if o.compare.ignore_case { all.push("case") }
+    for name in o.compare.hide.presets { all.push(match name { "time" => "times", "uuid" => "UUIDs", "address" => "addresses", _ => "comments" }) }
+    for pattern in o.compare.hide.patterns { all.push("the pattern ${pattern}") }
+    for pair in o.compare.hide.same { let (old, new) = names_of(pair); all.push("${old} ⇄ ${new}") }
     for name in o.rules.skips { all.push("the column ${name}") }
     if o.rules.near is .Some(near) { all.push("number differences to ${near.text()}") }
     if o.pixels > 0 { all.push("color differences to ${o.pixels}") }

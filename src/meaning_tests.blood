@@ -3,7 +3,7 @@ namespace hemodiff
 priv fn pair(left: str, right: str) -> Desk {
     let a = Pane.new("a.json", left.clone())
     let b = Pane.new("b.yml", right.clone())
-    Desk.one(App.new(move a, move b, diff.Options {}))
+    Desk.one(App.new(move a, move b, Compare {}))
 }
 
 test "the view shows the values, and the texts come back with their edits" {
@@ -28,7 +28,7 @@ test "the same values give a message, and a text that is not correct stays" {
     let bad = pair("{\"b\": ", "a: 2\n")
     bad.turn()
     assert !bad.app.meaning && bad.app.note.starts_with("a.json is not correct JSON")
-    let other = Desk.one(App.new(Pane.new("a.txt", "1"), Pane.new("b.txt", "2"), diff.Options {}))
+    let other = Desk.one(App.new(Pane.new("a.txt", "1"), Pane.new("b.txt", "2"), Compare {}))
     other.turn()
     assert !other.app.meaning && other.app.note.starts_with("Only JSON")
 }
@@ -60,7 +60,7 @@ test "a change on disk shows in the values" {
 }
 
 test "two tables open as tables, and the user can select a different type" {
-    let d = Desk.one(App.new(Pane.new("a", "name,n\nAda,1\nBo,2\n"), Pane.new("b.csv", "name,n\nAda,1\nBo,3\n"), diff.Options {}))
+    let d = Desk.one(App.new(Pane.new("a", "name,n\nAda,1\nBo,2\n"), Pane.new("b.csv", "name,n\nAda,1\nBo,3\n"), Compare {}))
     d.prefer()
     assert d.app.table && d.app.panes[0].language_label() == "CSV"
     // The user goes back to the text, and then the next pair opens as a table again.
@@ -75,7 +75,7 @@ test "two tables open as tables, and the user can select a different type" {
     d.speak(csv)
     assert d.app.table
     // A table and a text that is not a table open as texts.
-    let mixed = Desk.one(App.new(Pane.new("a.txt", "words\n"), Pane.new("b.csv", "a,b\n"), diff.Options {}))
+    let mixed = Desk.one(App.new(Pane.new("a.txt", "words\n"), Pane.new("b.csv", "a,b\n"), Compare {}))
     mixed.prefer()
     assert !mixed.app.meaning
 }

@@ -48,7 +48,7 @@ fn page_pairs(a: Vec<str>, b: Vec<str>) -> Vec<PagePair> {
     let out: Vec<PagePair> = []
     let x: u64 = 0
     let y: u64 = 0
-    let chunks = chunks_of(one_text(a), one_text(b), diff.Options {})
+    let chunks = chunks_of(one_text(a), one_text(b), Compare {})
     chunks.push(Chunk { a0: a.len(), a1: a.len(), b0: b.len(), b1: b.len() })
     for c in chunks {
         while x < c.a0 && y < c.b0 { out.push(PagePair { left: .Some(x), right: .Some(y) }); x += 1; y += 1 }

@@ -39,6 +39,18 @@ test("prints nothing for equal files", async (t) => {
   assert.deepEqual(await hemo("-i", "old.txt", "new.txt"), { code: 0, out: "", err: "" });
 });
 
+test("ignores times and a pattern, and prints the lines of the files", async (t) => {
+  const { cwd, hemo } = setup(t);
+  writeFileSync(join(cwd, "a.log"), "05:06:26 start id=1\n05:06:27 ready\n");
+  writeFileSync(join(cwd, "b.log"), "05:07:44 start id=2\n05:07:45 ready\n");
+  const time = ["--ignore-preset", "time"];
+  assert.deepEqual(await hemo(...time, "--ignore-text", "id=\\d+", "a.log", "b.log"), { code: 0, out: "", err: "" });
+  const r = await hemo(...time, "a.log", "b.log");
+  assert.equal(r.code, 1);
+  assert.equal(r.out, "--- a.log\n+++ b.log\n@@ -1,2 +1,2 @@\n-05:06:26 start id=1\n+05:07:44 start id=2\n 05:06:27 ready\n");
+  assert.equal((await hemo("--ignore-text", "(", "a.log", "b.log")).code, 2);
+});
+
 test("reports an error with status 2", async (t) => {
   const { hemo } = setup(t);
   for (const args of [["old.txt", "missing.txt"], ["old.txt"], ["--unknown"], []]) {

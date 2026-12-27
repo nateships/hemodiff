@@ -79,7 +79,7 @@ fn Desk.show_raws(mut d: Desk, move raws: Vec<Raw>, kind: str) -> bool needs { s
 
 /// The text of two PDF files, or the bytes of two files. A PDF file with no readable text shows
 /// its bytes.
-priv fn raws_app(raws: Vec<Raw>, paper: bool, compare: diff.Options) -> App {
+priv fn raws_app(raws: Vec<Raw>, paper: bool, compare: Compare) -> App {
     let note = ""
     if paper {
         try { return pdf_app(raws[0], raws[1], compare)? } catch { BadUsage { message } => note = "${message}. The window shows the bytes." }

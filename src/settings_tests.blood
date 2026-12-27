@@ -7,7 +7,7 @@ priv fn window() -> Desk needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.s
     std.sys.Fs.write("/w/a", std.bytes.of_str("one\n  two\n"))?
     std.sys.Fs.write("/w/b", std.bytes.of_str("one\ntwo\n"))?
     let d = load_desk(Options { left: "/w/a", right: "/w/b" })?
-    d.settle(read_settings(), diff.Options {})
+    d.settle(read_settings(), Compare {})
     d
 }
 
@@ -51,7 +51,7 @@ test "a change of a setting is for all the windows, now and later" {
 test "an option of the command line is only for its own window" {
     provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test } {
         let d = window()?
-        d.settle(read_settings(), diff.Options { space: .All })
+        d.settle(read_settings(), Compare { space: .All })
         assert d.change(.Wrap { on: true })
         assert d.set.space is .All
         assert read_settings() == Settings { wrap: true }
@@ -111,7 +111,7 @@ test "a row ends after a space, or at its last column" {
 
 /// A comparison with 10 columns in each row.
 priv fn narrow(left: str, right: str) -> App {
-    let a = App.new(Pane.new("l", left.clone()), Pane.new("r", right.clone()), diff.Options { space: .All })
+    let a = App.new(Pane.new("l", left.clone()), Pane.new("r", right.clone()), Compare { space: .All })
     a.dress(Theme {}, true, 4)
     let g = Geo { w: 1.0, h: 100.0, cell_w: 8.0 }
     a.fit(g)

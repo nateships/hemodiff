@@ -23,6 +23,11 @@ fn language_of(path: str, text: str) -> str {
     if first.contains("python") { "python" } else if first.contains("node") || first.contains("bun") || first.contains("deno") { "js" } else if first.contains("sh") { "sh" } else { "generic" }
 }
 
+/// The language of the bytes of a file.
+fn language_in(path: str, d: [u8]) -> str {
+    language_of(path, std.text.from_utf8_lossy(d[0..std.num.min(d.len, 256)]))
+}
+
 /// Read the text again, and keep the state of the lexer at the start of each line. Then a frame
 /// reads only the lines that it shows.
 fn Pane.read_colors(mut p: Pane) {

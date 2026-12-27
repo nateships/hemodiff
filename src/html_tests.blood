@@ -78,6 +78,12 @@ test "the page of a table marks only the cells that count" {
     assert !page.contains("<mark>x</mark>") && !page.contains("<mark>q</mark>")
 }
 
+test "the page names the ignored text and does not mark it" {
+    let (_, _, page) = page_for([("a", "same\n10:00:01 get id 5\n"), ("b", "same\n11:30:59 get key 6\n")], ["--ignore-preset", "time", "--same-text", "id=key", "--ignore-text", "z+", "a", "b"])?
+    assert page.contains("Ignored: times, the pattern z+, id ⇄ key")
+    assert page.contains("10:00:01 get id <mark>5</mark>") && page.contains("11:30:59 get key <mark>6</mark>")
+}
+
 test "the page of bytes has the place of each row" {
     let (_, _, page) = page_for([("a", "0123456789abcdefX"), ("b", "0123456789abcdefY")], ["--as", "hex", "a", "b"])?
     assert page.contains("<td>00000000<td class=\"l\">") && page.contains("<td>00000010<td class=\"r\">")

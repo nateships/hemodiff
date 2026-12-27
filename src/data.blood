@@ -76,7 +76,10 @@ priv fn holds_data(docs: Vec<Fact>) -> bool {
 
 /// The options that apply to a comparison by meaning. The spaces at the start of a line show what
 /// a value belongs to, so they always count.
-fn meant(o: diff.Options) -> diff.Options { diff.Options { ignore_case: o.ignore_case } }
+fn meant(o: Compare, table: bool) -> Compare {
+    // A text to ignore can change the width of a column.
+    Compare { ignore_case: o.ignore_case, hide: o.hide.clone(), space: if table && !o.hide.is_empty() { .Change } else { .Exact } }
+}
 
 /// The mark at the start of a file is not data.
 fn without_mark(file: str) -> str { if file.starts_with("\u{FEFF}") { file[3..file.len].clone() } else { file.clone() } }

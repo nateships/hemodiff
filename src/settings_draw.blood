@@ -11,7 +11,8 @@ fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
     let t = d.theme()
     let s = d.set
     let panel = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: INSET, top: HEADER_H, right: INSET, bottom: 0.0 } })
-    v.col("settings", ui.Box { style: panel, w: .Fixed { pt: PANEL_W }, h: .Fill }) { mut v =>
+    // A low window cannot show all the settings at the same time.
+    v.scroll("settings", ui.Box { style: panel, w: .Fixed { pt: PANEL_W }, h: .Fill }) { mut v =>
         v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center }) { mut v =>
             v.text_box("title", "Settings", .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) }))
             step_button(t, "close", "Close the settings", .Remove, .Set { what: .Panel { open: false } }, mut v)
@@ -50,6 +51,20 @@ fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
         v.stack("gap", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }) { _ => }
         switch(t, "blank", "Ignore blank lines", s.blank, .Blank { on: !s.blank }, mut v)
         switch(t, "case", "Ignore case", s.ignore_case, .Case { on: !s.ignore_case }, mut v)
+        heading(t, "Ignore text", mut v)
+        let presets: [(str, str); 4] = [("time", "Times"), ("uuid", "UUIDs"), ("address", "Addresses"), ("comments", "Comments")]
+        for from in [0u64, 2] {
+            v.row("presets${from}", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, gap: 6.0 }) { mut v =>
+                for i in from..from + 2 {
+                    let (name, text) = presets[i]
+                    let on = s.hide && has_text(s.presets, name)
+                    toggle(t, text, on, (INNER - 6.0) / 2.0, .Ignore { kind: .Preset, text: name.clone(), on: !on }, mut v)
+                }
+            }
+        }
+        hide_list(d, 0, s.patterns, mut v)
+        heading(t, "Texts that are the same", mut v)
+        hide_list(d, 1, s.same, mut v)
         heading(t, "Git", mut v)
         word_button(t, "git", "Use hemodiff with Git…", INNER, .Setup { what: .Show }, mut v)
         let small = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
@@ -66,6 +81,33 @@ fn heading(t: Theme, text: str, mut v: ui.View<Msg>) {
 
 priv fn label(t: Theme, text: str, mut v: ui.View<Msg>) {
     v.text_box("label", text, .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
+}
+
+/// The patterns (field 0) or the known names (field 1), and the field to add one.
+priv fn hide_list(d: Desk, field: u64, texts: Vec<str>, mut v: ui.View<Msg>) {
+    let t = d.theme()
+    for text in texts {
+        v.row("rule${field} ${text}", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center }) { mut v =>
+            let (old, new) = names_of(text)
+            v.text_box("text", if field == 0 { text.clone() } else { "${old} ⇄ ${new}" }, .Fill, .Hug, v.style(ui.Style { color: .Some(if d.set.hide { t.text() } else { t.ash() }), font: ui.Font.sized(12.0, ui.FACE_MONO) }))
+            let kind: HideKind = if field == 0 { .Pattern } else { .Same }
+            step_button(t, "drop", "Do not ignore ${text}", .Remove, .Set { what: .Ignore { kind, text: text.clone(), on: false } }, mut v)
+        }
+    }
+    v.stack("gap_rule${field}", ui.Box { w: .Fill, h: .Fixed { pt: if field == 0 || !texts.is_empty() { 8.0 } else { 0.0 } } }) { _ => }
+    v.row("rule${field}", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, gap: 6.0 }) { mut v =>
+        line_field(t, "field", d.hide_fields[field], d.hiding == .Some(field), INNER - 56.0, field, true, mut v)
+        word_button(t, "add", "Add", 50.0, .AddHide { field }, mut v)
+    }
+}
+
+/// A button that is full while it is on.
+priv fn toggle(t: Theme, text: str, on: bool, width: f32, what: SetDo, mut v: ui.View<Msg>) {
+    let button = v.style(ui.Style {
+        bg: .Some(if on { t.arterial() } else { t.ground() }), hover_bg: .Some(t.signal().with_alpha(if on { 1.0 } else { 0.2 })), radius: 14.0
+        color: .Some(if on { t.on_blood() } else { t.text() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+    })
+    v.button_box(text, text, .Fixed { pt: width }, .Fixed { pt: 28.0 }, button, .Set { what: what.clone() })
 }
 
 /// One part of a control that has some values.

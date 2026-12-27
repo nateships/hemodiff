@@ -22,10 +22,14 @@ fn Chunk.len(c: Chunk, s: Side) -> u64 { c.end(s) - c.start(s) }
 /// True if both sides have lines. A change with one empty side is an insertion.
 fn Chunk.replaces(c: Chunk) -> bool { c.a1 > c.a0 && c.b1 > c.b0 }
 
-fn chunks_of(a: str, b: str, o: diff.Options) -> Vec<Chunk> {
+fn chunks_of(a: str, b: str, o: Compare) -> Vec<Chunk> {
     let left = std.bytes.of_str(a)
     let right = std.bytes.of_str(b)
-    let c = diff.compare(left, right, o, 0)
+    compare_texts(left.view_of(), right.view_of(), o, ("", ""), 0).chunks(left.view_of(), right.view_of())
+}
+
+/// The changes to show. `left` and `right` are the texts of the comparison.
+fn Seen.chunks(c: Seen, left: [u8], right: [u8]) -> Vec<Chunk> {
     let out: Vec<Chunk> = []
     let at: u64 = 0
     while c.next(left, right, 0, mut at) is .Some(s) {

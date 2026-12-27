@@ -1,0 +1,295 @@
+/// The parts of a text that do not count in a comparison: times, IDs, comments, the matches of a
+/// pattern, or a known new name. The comparison reads copies without these parts. The copies keep
+/// the same number of lines, so the window and the patches always show the lines of the files.
+namespace hemodiff
+
+/// The names of the presets. `comments` has no pattern, because the lexer finds the comments.
+pub const PRESETS: [(str, str); 4] = [
+    ("time", "\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}(:\\d{2}([.,]\\d+)?)?( ?(Z\\b|UTC\\b|GMT\\b|[+-]\\d{2}:?\\d{2}\\b))?)?|(((Mon|Tue|Wed|Thu|Fri|Sat|Sun),? )?(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +\\d{1,2} |\\d{1,2}/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/\\d{4}[ :])?\\b\\d{1,2}:\\d{2}:\\d{2}([.,]\\d+)?( [+-]\\d{4}\\b)?"),
+    ("uuid", "\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b"),
+    ("address", "\\b0x[0-9a-fA-F]{6,16}\\b"),
+    ("comments", ""),
+]
+
+/// The options of a comparison.
+pub struct Compare {
+    pub space: diff.Space = .Exact
+    pub ignore_case: bool = false
+    pub ignore_blank: bool = false
+    pub hide: Hide = Hide {}
+}
+
+fn Compare.options(c: Compare) -> diff.Options {
+    diff.Options { space: c.space, ignore_case: c.ignore_case, ignore_blank: c.ignore_blank }
+}
+
+/// What to ignore: the names of presets, the patterns of the user, and the texts that are the same.
+pub struct Hide {
+    pub presets: Vec<str> = []
+    pub patterns: Vec<str> = []
+    /// Two texts that are the same, as "old=new".
+    pub same: Vec<str> = []
+    finders: Vec<regex.Matcher> = []
+}
+
+fn Hide.is_empty(h: Hide) -> bool { h.presets.is_empty() && h.patterns.is_empty() && h.same.is_empty() }
+
+fn Hide.has(h: Hide, preset: str) -> bool { has_text(h.presets, preset) }
+
+fn has_text(list: Vec<str>, text: str) -> bool {
+    for t in list { if t == text { return true } }
+    false
+}
+
+/// Read a pattern of the user or of a preset.
+priv fn finder_of(pattern: str) -> regex.Matcher fails { BadUsage } {
+    try { regex.Matcher.compile(pattern, regex.CompileOptions { budget: .Runtime })? } catch {
+        regex.Refused { why, .. } => fail BadUsage { message: "the pattern '${pattern}' is not correct: ${why}" }
+    }
+}
+
+fn Hide.add_preset(mut h: Hide, name: str) fails { BadUsage } {
+    if h.has(name) { return }
+    for (known, pattern) in PRESETS {
+        if known != name { continue }
+        if pattern != "" { h.finders.push(finder_of(pattern)?) }
+        h.presets.push(name.clone())
+        return
+    }
+    fail BadUsage { message: "--ignore-preset needs time, uuid, address or comments, not '${name}'" }
+}
+
+fn Hide.add_pattern(mut h: Hide, pattern: str) fails { BadUsage } {
+    if pattern == "" { fail BadUsage { message: "an empty pattern matches nothing" } }
+    h.finders.push(finder_of(pattern)?)
+    h.patterns.push(pattern.clone())
+}
+
+fn Hide.add_same(mut h: Hide, pair: str) fails { BadUsage } {
+    let (old, new) = names_of(pair)
+    if old == "" || new == "" || old == new { fail BadUsage { message: "'${pair}' is not two different texts, such as old=new" } }
+    h.same.push(pair.clone())
+}
+
+/// The two texts of a pair.
+fn names_of(pair: str) -> (str, str) {
+    let at = std.text.find_byte_in(pair, 0, pair.len, '=')
+    if at == pair.len { ("", "") } else { (pair[0..at].clone(), pair[at + 1..pair.len].clone()) }
+}
+
+pub enum HideKind { Preset, Pattern, Same }
+
+/// Add something to ignore if it is correct. The result is the problem, or nothing.
+fn Hide.takes(mut h: Hide, kind: HideKind, text: str) -> str {
+    try {
+        match kind { .Preset => h.add_preset(text)?, .Pattern => h.add_pattern(text)?, .Same => h.add_same(text)? }
+        ""
+    } catch { BadUsage { message } => message }
+}
+
+/// Use the same name for the texts that are the same. Both sides change, so a text that has only a
+/// part of a name, such as "width" for the name "id", stays equal to itself. The shorter name
+/// replaces the longer one, because a new name can contain the old one, such as "id" and "user_id".
+priv fn Hide.renamed(h: Hide, move text: std.bytes.Bytes) -> std.bytes.Bytes {
+    for pair in h.same {
+        let (old, new) = names_of(pair)
+        let (long, short) = if new.len > old.len { (new, old) } else { (old, new) }
+        let name = std.bytes.of_str(long)
+        let from: u64 = 0
+        let d = text.view_of()
+        let next = std.bytes.find(d, 0, d.len, name)
+        if next == d.len { continue }
+        let out = std.bytes.Bytes.with_capacity(d.len + d.len / 8)
+        while next < d.len {
+            out.push_bytes(d[from..next])
+            out.push_str(short)
+            from = next + name.len()
+            next = std.bytes.find(d, from, d.len, name)
+        }
+        out.push_bytes(d[from..d.len])
+        text = move out
+    }
+    text
+}
+
+/// Remove the marks of words that differ only in a known name. `left` and `right` are the first
+/// marks to look at.
+fn Hide.drop_renamed(h: Hide, a: str, b: str, mut words: Words, left: u64, right: u64) {
+    if h.same.is_empty() { return }
+    let old = plain_names(h, a, words.left, left)
+    let new = plain_names(h, b, words.right, right)
+    let drops: (Vec<u64>, Vec<u64>) = ([], [])
+    let next: u64 = 0
+    for i in 0..old.len() {
+        for k in next..std.num.min(new.len(), next + PAIR_MAX) {
+            if old[i] != new[k] { continue }
+            drops.0.push(left + i)
+            drops.1.push(right + k)
+            next = k + 1
+            break
+        }
+    }
+    drop_at(mut words.left, drops.0)
+    drop_at(mut words.right, drops.1)
+}
+
+/// The distance in marks to look for the partner of a mark.
+priv const PAIR_MAX: u64 = 64
+
+priv fn plain_names(h: Hide, text: str, marks: Vec<ui.doc.ByteSpan>, first: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in first..marks.len() { out.push(h.renamed(std.text.into_bytes(text[marks[i].start..marks[i].end].clone())).into_str_lossy()) }
+    out
+}
+
+priv fn drop_at(mut marks: Vec<ui.doc.ByteSpan>, places: Vec<u64>) {
+    if places.is_empty() { return }
+    let out: Vec<ui.doc.ByteSpan> = []
+    let next: u64 = 0
+    for i in 0..marks.len() {
+        if next < places.len() && places[next] == i { next += 1 } else { out.push(marks[i]) }
+    }
+    marks = move out
+}
+
+/// The parts of a text to ignore, in order. A part never contains the end of a line. `language` is
+/// a name for `syntax.start`.
+fn Hide.parts_of(h: Hide, text: [u8], language: str) -> Vec<ui.doc.ByteSpan> {
+    let out: Vec<ui.doc.ByteSpan> = []
+    if h.is_empty() { return out }
+    let lexer = syntax.start(if h.has("comments") { language } else { "" })
+    let lexes = !(lexer.language is .Plain)
+    let tones: Vec<syntax.Span> = []
+    let found = std.buf.new<regex.Span>()
+    let scratch = regex.Scratch.new()
+    let from: u64 = 0
+    while from < text.len {
+        let end = std.bytes.find_byte(text, from, text.len, '\n')
+        let line = text[from..end]
+        let here: Vec<ui.doc.ByteSpan> = []
+        if lexes {
+            tones.clear()
+            syntax.lex_line(mut lexer, std.text.from_utf8_lossy(line), mut tones)
+            for t in tones { if t.tone is .Comment { here.push(ui.doc.ByteSpan { start: from + t.start, end: from + std.num.min(t.end, line.len) }) } }
+        }
+        for f in h.finders {
+            found.clear()
+            f.find_all_bytes_into_scratch(line, mut scratch, mut found)
+            for i in 0..found.len() { let s = found.get(i); if s.hi > s.lo { here.push(ui.doc.ByteSpan { start: from + s.lo, end: from + s.hi }) } }
+        }
+        if here.len() > 1 { here.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } } }
+        let first = out.len()
+        for s in here {
+            let n = out.len()
+            if n > first && s.start <= out[n - 1].end { out[n - 1].end = std.num.max(out[n - 1].end, s.end) } else { out.push(s) }
+        }
+        from = end + 1
+    }
+    out
+}
+
+/// A copy of a text without some parts. A line that has only such parts becomes empty, and the
+/// comparison ignores empty lines. If the empty lines of the text itself count, they get a mark.
+priv fn without_parts(text: [u8], parts: Vec<ui.doc.ByteSpan>, blanks_count: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len + 1)
+    let from: u64 = 0
+    let i: u64 = 0
+    while from < text.len {
+        let end = std.bytes.find_byte(text, from, text.len, '\n')
+        let start = out.len()
+        let at = from
+        while i < parts.len() && parts[i].start < end {
+            out.push_bytes(text[at..parts[i].start])
+            at = parts[i].end
+            i += 1
+        }
+        if at > from {
+            // The space before a part at the end of a line belongs to the part.
+            if blank_text(text[at..end]) { while out.len() > start && std.text.is_ascii_space(out.view_of()[out.len() - 1]) { out.truncate(out.len() - 1) } }
+            else { out.push_bytes(text[at..end]) }
+        } else {
+            if blanks_count && blank_text(text[from..end]) { out.push_byte(1) }
+            out.push_bytes(text[from..end])
+        }
+        // A last line without an end must stay a line.
+        if end < text.len || out.len() == start { out.push_byte('\n') }
+        from = end + 1
+    }
+    out
+}
+
+priv fn blank_text(d: [u8]) -> bool {
+    for c in d { if !std.text.is_ascii_space(c) { return false } }
+    true
+}
+
+/// The result of a comparison of two texts.
+pub struct Seen {
+    /// The changes, by line.
+    pub found: diff.Comparison
+    /// The start of each line of the two files.
+    pub left: Vec<u64>
+    pub right: Vec<u64>
+    /// The copies that the comparison used, if it ignored parts of the texts.
+    masks: Option<(std.bytes.Bytes, std.bytes.Bytes)> = .None
+    /// The parts that do not count.
+    pub hidden: [Vec<ui.doc.ByteSpan>; 2] = [[], []]
+}
+
+/// Compare two texts. `languages` are the names of their languages, to find the comments.
+fn compare_texts(a: [u8], b: [u8], c: Compare, languages: (str, str), context: u64) -> Seen {
+    let left = c.hide.parts_of(a, languages.0)
+    let right = c.hide.parts_of(b, languages.1)
+    if left.is_empty() && right.is_empty() && c.hide.same.is_empty() {
+        let found = diff.compare(a, b, c.options(), context)
+        return Seen { left: found.left.clone(), right: found.right.clone(), found }
+    }
+    let old = c.hide.renamed(without_parts(a, left, !c.ignore_blank))
+    let new = c.hide.renamed(without_parts(b, right, !c.ignore_blank))
+    let found = diff.compare(old.view_of(), new.view_of(), diff.Options { ignore_blank: true, ..c.options() }, context)
+    Seen { found, left: starts_of(a), right: starts_of(b), masks: .Some((move old, move new)), hidden: [move left, move right] }
+}
+
+/// The start of each line, and the end of the text.
+fn starts_of(d: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    let at: u64 = 0
+    while at < d.len {
+        at = std.num.min(std.bytes.find_byte(d, at, d.len, '\n') + 1, d.len)
+        out.push(at)
+    }
+    out
+}
+
+/// The next change to show. `a` and `b` are the texts of the comparison.
+fn Seen.next(s: Seen, a: [u8], b: [u8], context: u64, mut at: u64) -> Option<diff.Section> {
+    match s.masks {
+        .Some((old, new)) => s.found.next(old.view_of(), new.view_of(), context, mut at)
+        .None => s.found.next(a, b, context, mut at)
+    }
+}
+
+fn Seen.changed(s: Seen, a: [u8], b: [u8]) -> bool {
+    let at: u64 = 0
+    s.next(a, b, 0, mut at) is .Some
+}
+
+fn Seen.stats(s: Seen, a: [u8], b: [u8]) -> diff.Stats {
+    match s.masks {
+        .Some((old, new)) => s.found.visible_stats(old.view_of(), new.view_of())
+        .None => s.found.visible_stats(a, b)
+    }
+}
+
+/// Remove the marks of words that do not count.
+fn drop_hidden(mut words: Vec<ui.doc.ByteSpan>, hidden: Vec<ui.doc.ByteSpan>) {
+    if hidden.is_empty() { return }
+    let out: Vec<ui.doc.ByteSpan> = []
+    let i: u64 = 0
+    for w in words {
+        while i < hidden.len() && hidden[i].end < w.end { i += 1 }
+        if i < hidden.len() && hidden[i].start <= w.start { continue }
+        out.push(w)
+    }
+    words = move out
+}

@@ -155,44 +155,48 @@ fn App.find_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
         }
         _ => {}
     }
-    if mods.cmd {
-        if letter(key, 'a') { a.find.fields[f].select_all(); return }
-        if letter(key, 'v') { a.asks.push(.Paste); return }
-        if letter(key, 'c') || letter(key, 'x') {
-            let text = a.find.fields[f].selected()
-            if text.len == 0 { return }
-            a.asks.push(.Copy { text })
-            if letter(key, 'x') { a.find_text("") }
-            return
-        }
-        if letter(key, 'z') {
-            let _ = if mods.shift { a.find.fields[f].redo() } else { a.find.fields[f].undo() }
-            if f == 0 { a.search_again() }
-            return
-        }
-    }
-    if key is .Space { a.find_text(" "); return }
-    if erase_of(key, mods) is .Some(m) {
-        let _ = a.find.fields[f].erase(m)
-        if f == 0 { a.search_again() }
-        return
-    }
-    if move_of(key, mods, 1) is .Some(m) { a.find.fields[f].move_caret(m, mods.shift) }
+    if a.find.fields[f].field_key(key, mods, mut a.asks) && f == 0 { a.search_again() }
 }
 
-/// Type or paste in the field. A field has one line, so it takes only the first line.
-fn App.find_text(mut a: App, text: str) {
+/// A key in a field with one line. The result is true if the text can be different.
+fn Pane.field_key(mut p: Pane, key: ui.KeyIn, mods: ui.Mods, mut asks: Vec<Ask>) -> bool {
+    if mods.cmd {
+        if letter(key, 'a') { p.select_all(); return false }
+        if letter(key, 'v') { asks.push(.Paste); return false }
+        if letter(key, 'c') || letter(key, 'x') {
+            let text = p.selected()
+            if text.len == 0 { return false }
+            asks.push(.Copy { text })
+            return letter(key, 'x') && p.insert("")
+        }
+        if letter(key, 'z') { return if mods.shift { p.redo() } else { p.undo() } }
+    }
+    if key is .Space { return p.insert(" ") }
+    if erase_of(key, mods) is .Some(m) { return p.erase(m) }
+    if move_of(key, mods, 1) is .Some(m) { p.move_caret(m, mods.shift) }
+    false
+}
+
+/// Type or paste in a field. A field has one line, so it takes only the first line.
+fn Pane.field_text(mut p: Pane, text: str) {
     let end = std.text.find_byte_from(text, 0, { b => b == '\n' || b == '\r' }) ?? text.len
-    let _ = a.find.fields[a.find.field].insert(text[0..end])
-    if a.find.field == 0 { a.search_again() }
+    let _ = p.insert(text[0..end])
 }
 
 /// Put the caret in a field. `column` is the place of the click in the visible part.
+fn Pane.press_column(mut p: Pane, column: f32, clicks: u32) {
+    p.place(byte_of(p.line_text(0), std.num.max<f32>(column, 0.0).to_f64(), p.tab), false)
+    if clicks == 2 { p.select_word() }
+    if clicks >= 3 { p.select_all() }
+}
+
+fn App.find_text(mut a: App, text: str) {
+    a.find.fields[a.find.field].field_text(text)
+    if a.find.field == 0 { a.search_again() }
+}
+
 fn App.press_field(mut a: App, field: u64, column: f32, clicks: u32) {
     a.find.typing = true
     a.find.field = field
-    let at = byte_of(a.find.fields[field].line_text(0), std.num.max<f32>(column, 0.0).to_f64(), a.find.fields[field].tab)
-    a.find.fields[field].place(at, false)
-    if clicks == 2 { a.find.fields[field].select_word() }
-    if clicks >= 3 { a.find.fields[field].select_all() }
+    a.find.fields[field].press_column(column, clicks)
 }
