@@ -27,6 +27,26 @@ test "a database is a folder with a file for each table" {
     }
 }
 
+test "the rows are in the order of the primary key, and not in the order in which a program wrote them" {
+    provide { std.sys.MemFs } {
+        make_db("/a.db", "CREATE TABLE \"it's\"(code TEXT PRIMARY KEY, n); INSERT INTO \"it's\" VALUES ('b', 1), ('a', 2), ('C', 3); CREATE TABLE pair(x, \"the \"\"y\"\"\", z, PRIMARY KEY(\"the \"\"y\"\"\", x)); INSERT INTO pair VALUES (10, 2, 'c'), (9, 2, 'b'), (11, 1, 'a'); CREATE TABLE none(x); INSERT INTO none VALUES (2), (1); CREATE TABLE last(id INTEGER PRIMARY KEY, x); INSERT INTO last VALUES (10, 'b'), (9, 'a')")?
+        let .Some(t) = open_tree("/a.db")? else { assert false; return }
+        assert table_in(t, "it's.tsv")? == "code\tn\nC\t3\na\t2\nb\t1\n"
+        assert table_in(t, "pair.tsv")? == "x\t\"the \"\"y\"\"\"\tz\n11\t1\ta\n9\t2\tb\n10\t2\tc\n"
+        assert table_in(t, "last.tsv")? == "id\tx\n9\ta\n10\tb\n"
+        // No key, so the order in the database stays.
+        assert table_in(t, "none.tsv")? == "x\n2\n1\n"
+    }
+}
+
+test "a key with values of different types has the order of SQLite" {
+    provide { std.sys.MemFs } {
+        make_db("/a.db", "CREATE TABLE t(k PRIMARY KEY); INSERT INTO t VALUES (x'00'), ('b'), ('a long text 2'), ('a long text 1'), (''), (2), (10), (1.5), (-1), (-1.5), (-20), (0), (9007199254740993), (9007199254740992), (NULL)")?
+        let .Some(t) = open_tree("/a.db")? else { assert false; return }
+        assert table_in(t, "t.tsv")? == "k\nNULL\n-20\n-1.5\n-1\n0\n1.5\n2\n10\n9007199254740992\n9007199254740993\n\na long text 1\na long text 2\nb\nx'00'\n"
+    }
+}
+
 test "different values in a database never look the same" {
     provide { std.sys.MemFs } {
         make_db("/a.db", "CREATE TABLE t(any, word TEXT); INSERT INTO t VALUES (1, '1'), ('1', 'NULL'), (1.0, NULL), (NULL, ''), ('it''s', '''1'''), (x'01ff', 'x''01'''), ('a' || char(9) || 'b', 'say \"hi\"'), (CAST(x'ff' AS TEXT), zeroblob(1000))")?
