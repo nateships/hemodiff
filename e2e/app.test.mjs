@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { clean, folder, git, hemodiff, mac, root, run, text } from "./run.mjs";
 
@@ -11,9 +12,32 @@ const driver = join(root, "build/e2e-driver.dylib");
 const options = { skip: !mac, timeout: 60_000 };
 const timeout = 30_000;
 
-before(() => {
-  if (mac) execFileSync("clang", ["-dynamiclib", "-fobjc-arc", "-framework", "AppKit", "-o", driver, join(root, "e2e/driver.m")]);
+// Only one window has the focus, so the test runs on one computer wait for each
+// other. The port is the lock: macOS releases it when a run stops, also after a
+// crash.
+const PORT = 47_613;
+const lock = createServer();
+const listen = () =>
+  new Promise((resolve, reject) => {
+    const failed = (error) => (error.code === "EADDRINUSE" ? resolve(false) : reject(error));
+    lock.once("error", failed);
+    lock.listen(PORT, "127.0.0.1", () => {
+      lock.off("error", failed);
+      resolve(true);
+    });
+  });
+
+before(async () => {
+  if (!mac) return;
+  const end = Date.now() + 10 * 60_000;
+  while (!(await listen())) {
+    if (Date.now() > end) throw new Error(`a different run of these tests had the window for 10 minutes. See: lsof -i :${PORT}`);
+    await wait(1000);
+  }
+  execFileSync("clang", ["-dynamiclib", "-fobjc-arc", "-framework", "AppKit", "-o", driver, join(root, "e2e/driver.m")]);
 });
+
+after(() => lock.close());
 
 function setup(t, keys) {
   const cwd = folder(t);
