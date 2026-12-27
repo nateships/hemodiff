@@ -1,0 +1,110 @@
+namespace hemodiff
+
+priv fn two_texts(left: str, right: str) -> Desk { Desk.one(App.new(Pane.new("l", left.clone()), Pane.new("r", right.clone()), Compare {})) }
+
+test "a swap keeps the edits, the undo history and the place" {
+    let lines = ""
+    for i in 0u64..400 { lines.push("line ${i}\n") }
+    let d = two_texts("${lines}old\n", "new\n${lines}")
+    d.app.active = 1
+    d.app.panes[1].place(d.app.panes[1].line_start(200), false)
+    d.app.show_caret()
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut d.app, .Text { g: d.app.geo, text: "x" }, mut cmds)
+    let y = d.app.line_y(1, 200)
+    let changes = d.app.bands.len()
+    d.swap()
+    assert d.app.active == 0 && d.app.panes[0].name == "r" && d.app.panes[1].name == "l"
+    assert d.app.panes[0].line_text(200) == "xline 199"
+    assert d.app.panes[0].modified() && !d.app.panes[1].modified()
+    assert d.app.bands.len() == changes && (d.app.line_y(0, 200) - y).abs() < 1.0
+    on(mut d.app, .Key { g: d.app.geo, key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } }, mut cmds)
+    assert d.app.panes[0].line_text(200) == "line 199"
+}
+
+test "a swap also changes the view of values and of bytes" {
+    let d = two_texts("a: 1\nb: 2\n", "a: 1\nb: 3\nc: 4\n")
+    for p in 0u64..2 { d.app.panes[p].language = "yaml"; d.app.panes[p].detect() }
+    d.turn()
+    assert d.app.meaning
+    d.swap()
+    assert d.app.panes[0].name == "r" && d.app.panes[0].lines() > d.app.panes[1].lines()
+    d.turn()
+    assert !d.app.meaning && d.app.panes[0].name == "r"
+    let h = hex_app(Pane.new("l", ""), std.bytes.of_str("abc").view_of(), Pane.new("r", ""), std.bytes.of_str("abcdefgh").view_of())
+    let c = h.links[0].chunks[0]
+    h.swap()
+    assert h.links[0].chunks[0] == Chunk { a0: c.b0, a1: c.b1, b0: c.a0, b1: c.a1 }
+}
+
+test "a swap of a table finds the same changes" {
+    let d = two_texts("id,n\n1,a\n2,b\n3,c\n", "id,n\n3,c\n2,x\n1,a\n")
+    for p in 0u64..2 { d.app.panes[p].language = "csv"; d.app.panes[p].detect() }
+    d.rules.keys = ["id"]
+    d.turn()
+    assert d.app.table
+    let changes = d.app.bands.len()
+    let right = d.app.panes[1].lines()
+    d.app.active = 1
+    d.swap()
+    assert d.app.table && d.app.bands.len() == changes && d.app.active == 0
+    assert d.app.panes[0].name == "r" && d.app.panes[0].lines() == right
+}
+
+test "a merge keeps the order of its sides" {
+    let d = Desk.one(App.merge(Pane.new("ours", "a\n"), Pane.new("result", "a\n"), Pane.new("theirs", "b\n"), []))
+    d.swap()
+    assert d.app.panes[0].name == "ours" && d.app.note != ""
+    d.copy_patch(true)
+    assert d.app.asks.is_empty()
+}
+
+/// The text that the window puts on the clipboard.
+priv fn clip(mut d: Desk) -> str {
+    for ask in std.mem.take(mut d.app.asks) { if ask is .Copy { text } { return text.clone() } }
+    ""
+}
+
+test "a patch has the edits, and one change can be a patch" {
+    let lines = ""
+    for i in 1u64..21 { lines.push("line ${i}\n") }
+    let d = two_texts(lines, lines.replace("line 3\n", "").replace("line 18\n", "line 18\nmore\n"))
+    d.app.go(0)
+    d.copy_patch(false)
+    assert clip(mut d) == "--- l\n+++ r\n@@ -1,6 +1,5 @@\n line 1\n line 2\n-line 3\n line 4\n line 5\n line 6\n"
+    d.app.go(1)
+    d.copy_patch(false)
+    // The place counts from the left text only, because the first change is not in this patch.
+    assert clip(mut d) == "--- l\n+++ r\n@@ -16,5 +16,6 @@\n line 16\n line 17\n line 18\n+more\n line 19\n line 20\n"
+    let cmds = ui.Cmds<Msg>.new()
+    d.app.active = 0
+    d.app.panes[0].place(0, false)
+    on(mut d.app, .Text { g: d.app.geo, text: "x" }, mut cmds)
+    d.copy_patch(true)
+    assert clip(mut d).starts_with("--- l\n+++ r\n@@ -1,6 +1,5 @@\n-xline 1\n+line 1\n")
+}
+
+test "equal texts have no patch" {
+    let d = two_texts("a\n", "a\n")
+    d.copy_patch(true)
+    assert clip(mut d) == "" && d.app.note == "There are no changes to copy."
+    d.copy_patch(false)
+    assert clip(mut d) == "" && d.app.note == "Go to a change first."
+}
+
+test "the marks show spaces, tabs and line endings at their columns" {
+    let p = Pane.new("a", "  a\tb \r\nc\nd")
+    let rows = p.rows_in(0, 9)
+    assert p.unseen(rows[0]) == [Unseen { col: 0, text: "··" }, Unseen { col: 3, text: "→" }, Unseen { col: 5, text: "·" }, Unseen { col: 6, text: "CR↵" }]
+    assert p.unseen(rows[1]) == [Unseen { col: 1, text: "↵" }]
+    // The last line has no line break.
+    assert p.unseen(rows[2]).is_empty()
+}
+
+test "a line knows if it is in a change" {
+    let a = App.new(Pane.new("l", "1\n2\n3\n4\n5\n"), Pane.new("r", "1\nx\n3\n4\ny\nz\n"), Compare {})
+    let left: Vec<u64> = []
+    let right: Vec<u64> = []
+    for i in 0u64..6 { if a.in_change(0, i) { left.push(i) }; if a.in_change(1, i) { right.push(i) } }
+    assert left == [1, 4] && right == [1, 4, 5]
+}

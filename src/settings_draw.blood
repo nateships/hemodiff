@@ -42,6 +42,12 @@ fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
         }
         switch(t, "wrap", "Wrap long lines", s.wrap, .Wrap { on: !s.wrap }, mut v)
         switch(t, "colors", "Syntax colors", s.colors, .Colors { on: !s.colors }, mut v)
+        heading(t, "Show spaces, tabs and line endings", mut v)
+        segments(t, "invisibles", [
+            Choice { label: "Off", on: s.invisibles is .Off, what: .Invisibles { show: .Off } }
+            Choice { label: "In changes", on: s.invisibles is .Changes, what: .Invisibles { show: .Changes } }
+            Choice { label: "All", on: s.invisibles is .All, what: .Invisibles { show: .All } }
+        ], INNER, mut v)
         heading(t, "Ignore white space", mut v)
         segments(t, "space", [
             Choice { label: "Off", on: s.space is .Exact, what: .Space { space: .Exact } }

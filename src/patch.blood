@@ -1,0 +1,37 @@
+/// Copy a comparison as a patch, in the unified format.
+namespace hemodiff
+
+/// Copy all changes, or only the change at the caret. The patch has the texts with their edits.
+fn Desk.copy_patch(mut d: Desk, all: bool) {
+    if d.starting { return }
+    if d.listing { d.tell("Open a file first to copy its changes."); return }
+    if d.viewing() || d.app.merges() || d.app.has_pages() || (d.app.hex && !d.app.meaning) { d.tell("Only a comparison of two texts can be a patch."); return }
+    // The view of the values has no lines of the files, so the patch comes from the texts.
+    if d.app.meaning && !all { d.tell("The values are not lines of the files. Go to the texts, or copy all changes."); return }
+    let patch = if d.texts is .Some(a) { a.patch(all) } else { d.app.patch(all) }
+    if patch == "" { d.tell(if all { "There are no changes to copy." } else { "Go to a change first." }); return }
+    d.app.asks.push(.Copy { text: move patch })
+    d.tell(if all { "Copied all changes as a patch." } else { "Copied the change as a patch." })
+}
+
+/// The changes between the two texts as a patch. It is empty if there are none.
+fn App.patch(a: App, all: bool) -> str {
+    let left = a.panes[0].doc.text()
+    let right = a.panes[1].doc.text()
+    if all { return patch_of(left, right, a.compare, (a.panes[0].lexer_name(), a.panes[1].lexer_name()), a.panes[0].name, a.panes[1].name) }
+    let .Some(i) = a.current else { return "" }
+    // Put only this change in the left text, so that the patch is correct without the other changes.
+    let b = a.bands[i]
+    let (a0, a1) = a.panes[0].bytes_of(b.from[0], b.to[0])
+    let (b0, b1) = a.panes[1].bytes_of(b.from[1], b.to[1])
+    patch_of(left, "${left[0..a0]}${right[b0..b1]}${left[a1..left.len]}", Compare {}, ("", ""), a.panes[0].name, a.panes[1].name)
+}
+
+priv fn patch_of(left: str, right: str, compare: Compare, languages: (str, str), left_name: str, right_name: str) -> str {
+    let a = std.bytes.of_str(left)
+    let b = std.bytes.of_str(right)
+    let c = compare_texts(a.view_of(), b.view_of(), compare, languages, 3)
+    if !c.changed(a.view_of(), b.view_of()) { return "" }
+    let out = unified(a.view_of(), b.view_of(), c, left_name, right_name, 3, false, [])
+    out.into_str_lossy()
+}

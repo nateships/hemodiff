@@ -7,7 +7,7 @@ pub extern service ShellSys {
     fn next(mut x: f32, mut len: u64) -> u32 = "hemodiff_shell_next"
     fn paths(mut out: [u8]) -> u64 = "hemodiff_shell_paths"
     fn dark() -> bool = "hemodiff_shell_dark"
-    fn state(wrap: bool, space: bool, collapse: bool) = "hemodiff_shell_state"
+    fn state(wrap: bool, space: bool, collapse: bool, invisibles: bool) = "hemodiff_shell_state"
     fn fonts(name: [u8]) = "hemodiff_shell_fonts"
     fn languages(names: [u8], used: u32) = "hemodiff_shell_languages"
 }
@@ -27,6 +27,10 @@ pub enum Native {
     Font { name: str }
     /// An item of the menu of the languages.
     Language { choice: u64 }
+    /// Swap the two sides of the comparison.
+    Swap
+    /// Copy all changes, or the change at the caret, as a patch.
+    Patch { all: bool }
     /// Two fingers on the trackpad make the image this many times larger.
     Pinch { k: f32 }
 }
@@ -72,6 +76,10 @@ fn next_native() -> Option<Native> needs { ShellSys } {
         26 => .Some(.Language { choice: x.to_u64() })
         27 => .Some(option_e())
         28 => .Some(.Set { what: .Collapse { on: x > 0.0 } })
+        29 => .Some(.Swap)
+        30 => .Some(.Set { what: .Invisibles { show: if x > 0.0 { .All } else { .Off } } })
+        31 => .Some(.Patch { all: false })
+        32 => .Some(.Patch { all: true })
         _ => .None
     }
 }

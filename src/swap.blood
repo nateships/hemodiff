@@ -1,0 +1,42 @@
+/// Swap the two sides of a comparison.
+namespace hemodiff
+
+/// Swap what the window compares. Texts keep their edits, their undo history and their place.
+fn Desk.swap(mut d: Desk) {
+    if d.starting { return }
+    if d.listing { d.tell("Open a file first to swap its sides."); return }
+    if d.viewing() && !d.paged() { d.pics.swap(); return }
+    if d.app.merges() { d.tell("The sides of a merge have a fixed order."); return }
+    if d.raws.len() == 2 { d.raws.swap(0, 1) }
+    // The window loop draws the pages again.
+    if d.paged() { d.sheets.wanted = true }
+    if !(d.texts is .Some(_)) { d.app.swap(); return }
+    // The rows of a table and their order come from the left side, so make this view again.
+    let (line, y) = d.app.anchor()
+    let p = 1 - d.app.active
+    d.turn()
+    d.app.swap()
+    d.turn()
+    d.app.active = p
+    d.app.hold(p, std.num.min(line, d.app.panes[p].lines() - 1), y)
+}
+
+fn App.swap(mut a: App) {
+    let (line, y) = a.anchor()
+    a.panes.swap(0, 1)
+    a.active = 1 - a.active
+    a.menu = 1 - a.menu
+    if a.jump is .Some(j) { a.jump = .Some(Jump { pane: 1 - j.pane, text: j.text.clone() }) }
+    a.hover = .None
+    // The changes of bytes do not come from the texts of the panes.
+    for i in 0..a.fixed.len() { let c = a.fixed[i]; a.fixed[i] = Chunk { a0: c.b0, a1: c.b1, b0: c.a0, b1: c.a1 } }
+    a.marks = Words { left: a.marks.right.clone(), right: a.marks.left.clone() }
+    a.rediff()
+    a.hold(a.active, line, y)
+}
+
+fn Pics.swap(mut p: Pics) {
+    p.sides.swap(0, 1)
+    p.found = compare_images(p.sides[0].img, p.sides[1].img, p.tolerance)
+    p.load += 1
+}

@@ -57,7 +57,7 @@ static void post(uint32_t kind, float x, NSArray<NSURL *> *urls) {
 @end
 
 static HemoMenu *g_menu;
-static NSMenuItem *g_wrap, *g_space, *g_collapse;
+static NSMenuItem *g_wrap, *g_space, *g_collapse, *g_invisibles;
 
 static NSArray<NSURL *> *dropped(id<NSDraggingInfo> info) {
     return [info.draggingPasteboard readObjectsForClasses:@[ NSURL.class ]
@@ -144,6 +144,7 @@ static void install_view_items(void) {
     [view addItem:NSMenuItem.separatorItem];
     g_wrap = add_item(view, @"Wrap Lines", HEMO_WRAP, @"l", cmd | NSEventModifierFlagOption);
     g_collapse = add_item(view, @"Collapse Unchanged Lines", HEMO_COLLAPSE, @"u", cmd | NSEventModifierFlagOption);
+    g_invisibles = add_item(view, @"Show Invisibles", HEMO_INVISIBLES, @"p", cmd | NSEventModifierFlagOption);
     g_space = add_item(view, @"Ignore White Space", HEMO_SPACE, @"i", cmd | NSEventModifierFlagOption);
     add_item(view, @"Compare by Meaning", HEMO_MEANING, @"e", cmd | NSEventModifierFlagOption);
     [view addItem:NSMenuItem.separatorItem];
@@ -161,6 +162,10 @@ static void install_compare_menu(void) {
     [menu addItem:NSMenuItem.separatorItem];
     add_item(menu, @"Copy to the Right", HEMO_COPY_RIGHT, arrow(NSRightArrowFunctionKey), both);
     add_item(menu, @"Copy to the Left", HEMO_COPY_LEFT, arrow(NSLeftArrowFunctionKey), both);
+    add_item(menu, @"Swap Sides", HEMO_SWAP, @"s", both);
+    [menu addItem:NSMenuItem.separatorItem];
+    add_item(menu, @"Copy Change as Patch", HEMO_PATCH, @"c", both);
+    add_item(menu, @"Copy All Changes as Patch", HEMO_PATCH_ALL, @"c", both | NSEventModifierFlagShift);
     [menu addItem:NSMenuItem.separatorItem];
     add_item(menu, @"Find and Replace…", HEMO_FIND, @"f", cmd);
     add_item(menu, @"Find Next", HEMO_FIND_NEXT, @"g", cmd);
@@ -231,10 +236,11 @@ bool hemodiff_shell_dark(void) {
     return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqualToString:@"Dark"];
 }
 
-void hemodiff_shell_state(bool wrap, bool space, bool collapse) {
+void hemodiff_shell_state(bool wrap, bool space, bool collapse, bool invisibles) {
     g_wrap.state = wrap ? NSControlStateValueOn : NSControlStateValueOff;
     g_space.state = space ? NSControlStateValueOn : NSControlStateValueOff;
     g_collapse.state = collapse ? NSControlStateValueOn : NSControlStateValueOff;
+    g_invisibles.state = invisibles ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 static void add_font(NSMenu *menu, NSString *title, NSString *family, NSString *used) {

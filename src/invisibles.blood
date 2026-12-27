@@ -1,0 +1,59 @@
+/// Marks for the spaces, the tabs and the line endings of a text.
+namespace hemodiff
+
+/// The lines that show their invisible characters.
+@derive(Copy, Eq)
+pub enum Invisibles { Off, Changes, All }
+
+/// One mark: a text at a column of a row.
+@derive(Eq, Show)
+pub struct Unseen { pub col: u64, pub text: str }
+
+/// The marks of one row of a line. The spaces that are together make one mark.
+fn Pane.unseen(p: Pane, r: RowPart) -> Vec<Unseen> {
+    let out: Vec<Unseen> = []
+    let line = p.line_text(r.line)
+    let col = r.col
+    let i = r.from
+    while i < r.to {
+        let start = i
+        while i < r.to && line.byte(i) == ' ' { i += 1 }
+        if i > start { out.push(Unseen { col, text: "·".repeat(i - start) }); col += i - start; continue }
+        if line.byte(i) == '\t' { out.push(Unseen { col, text: "→" }) }
+        i = next_char(line, start)
+        col += cell_width(line, start, i, col, p.tab)
+    }
+    // Only the last row of a line has its line ending.
+    if r.to == line.len {
+        let n = p.line_end(r.line) - p.text_end(r.line)
+        if n > 0 { out.push(Unseen { col, text: if n == 2 { "CR↵" } else { "↵" } }) }
+    }
+    out
+}
+
+/// True if a line of a text is in a change.
+fn App.in_change(a: App, p: u64, line: u64) -> bool {
+    let lo: u64 = 0
+    let hi = a.bands.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if a.bands[mid].to[p] <= line { lo = mid + 1 } else { hi = mid }
+    }
+    lo < a.bands.len() && a.bands[lo].from[p] <= line
+}
+
+fn draw_invisibles(a: App, g: Geo, p: u64, rows: Vec<RowPart>, width: f32, mut v: ui.View<Msg>) {
+    let show = a.theme.invisibles
+    if show is .Off || a.table || a.hex { return }
+    for r in rows {
+        if r.fold is .Some(_) || (show is .Changes && !a.in_change(p, r.line)) { continue }
+        for m in a.panes[p].unseen(r) {
+            let x = (m.col - r.col).to_f32() * g.cell_w - a.scroll_x
+            // Two bytes or more are one cell here, and the sign for the end can be wider.
+            let w = m.text.len.to_f32() * g.cell_w
+            if x > width { break }
+            if x + w < 0.0 { continue }
+            v.paint_text(m.text, ui.PaintText { at: ui.Rect.new(x, a.row_y(p, r.row), w, g.cell_h), font: a.theme.mono(a.theme.size), color: a.theme.ash().with_alpha(0.75) })
+        }
+    }
+}

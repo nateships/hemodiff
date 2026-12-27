@@ -43,6 +43,12 @@ test "the window shows the pages, and goes to each page that changed" {
         assert d.sheets.wanted
         d.show_pages()
         assert d.paged()
+        // The other side, and back.
+        d.swap()
+        d.show_pages()
+        assert d.paged() && d.pics.sides[0].name == "/b.pdf" && d.pics.sides[1].name == "/a.pdf"
+        d.swap()
+        d.show_pages()
         // A new file on the disk.
         std.sys.Fs.write("/b.pdf", paper([boxed("one", "9 9 90 90")]))?
         assert d.poll()

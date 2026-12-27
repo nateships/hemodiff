@@ -19,6 +19,7 @@ pub struct Settings {
     pub wrap: bool = false
     /// Hide the lines that did not change.
     pub collapse: bool = false
+    pub invisibles: Invisibles = .Off
     pub colors: bool = true
     pub space: diff.Space = .Exact
     pub blank: bool = false
@@ -41,6 +42,7 @@ pub enum SetDo {
     Tab { n: u64 }
     Wrap { on: bool }
     Collapse { on: bool }
+    Invisibles { show: Invisibles }
     Colors { on: bool }
     Space { space: diff.Space }
     Blank { on: bool }
@@ -67,6 +69,7 @@ fn Settings.apply(mut s: Settings, what: SetDo) {
         .Tab { n } => s.tab = n
         .Wrap { on } => s.wrap = on
         .Collapse { on } => s.collapse = on
+        .Invisibles { show } => s.invisibles = show
         .Colors { on } => s.colors = on
         .Space { space } => s.space = space
         .Blank { on } => s.blank = on
@@ -132,11 +135,12 @@ fn Settings.add(mut s: Settings, o: Compare) {
 fn Settings.text(s: Settings) -> str {
     let look = match s.look { .System => "system", .Dark => "dark", .Light => "light" }
     let space = match s.space { .All => "all", .Change => "change", _ => "exact" }
+    let invisibles = match s.invisibles { .Off => "off", .Changes => "changes", .All => "all" }
     let hides = "ignore-text = ${s.hide}\n"
     for name in s.presets { hides.push("ignore-preset = ${name}\n") }
     for text in s.patterns { hides.push("ignore-pattern = ${text}\n") }
     for text in s.same { hides.push("same-text = ${text}\n") }
-    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncollapse = ${s.collapse}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n${hides}"
+    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncollapse = ${s.collapse}\ninvisibles = ${invisibles}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n${hides}"
 }
 
 /// Read the text of a settings file. A line that is not correct keeps the normal value.
@@ -156,6 +160,7 @@ fn settings_of(text: str) -> Settings {
             "tab" => if n >= 1 && n <= 16 { s.tab = n }
             "wrap" => s.wrap = on
             "collapse" => s.collapse = on
+            "invisibles" => s.invisibles = if value == "all" { .All } else if value == "changes" { .Changes } else { .Off }
             "colors" => s.colors = value != "false"
             "ignore-space" => s.space = if value == "all" { .All } else if value == "change" { .Change } else { .Exact }
             "ignore-blank-lines" => s.blank = on
@@ -198,7 +203,7 @@ fn Settings.write(s: Settings) needs { std.sys.Fs, std.sys.Env } fails { std.sys
 
 fn Desk.theme(d: Desk) -> Theme {
     let light = match d.set.look { .System => !d.night, .Dark => false, .Light => true }
-    Theme { light, face: if d.set.font == "" { ui.FACE_MONO } else { ui.FACE_USER }, size: d.set.size.to_f32(), colors: d.set.colors }
+    Theme { light, face: if d.set.font == "" { ui.FACE_MONO } else { ui.FACE_USER }, size: d.set.size.to_f32(), colors: d.set.colors, invisibles: d.set.invisibles }
 }
 
 /// Use the settings of the user, and the comparison options of the command line.
