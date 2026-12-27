@@ -128,8 +128,9 @@ priv fn has_rule(text: str, width: u64) -> bool {
 }
 
 /// True if a line is a marker. The marker between base and right has no label, so it counts
-/// only after the base marker.
+/// only after the base marker. A marker has only ASCII characters, so a line with a character
+/// across byte `width` is not a marker.
 priv fn is_marker(line: str, label: str, width: u64, middle: bool) -> bool {
     if middle { return is_rule(line, width) }
-    line.len > width && no_break(line[width..line.len]) == " ${label}"
+    line.len > width && line.is_char_boundary(width) && no_break(line[width..line.len]) == " ${label}"
 }

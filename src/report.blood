@@ -15,12 +15,15 @@ priv const RESET: str = "\x1b[0m"
 /// With --html, the result goes to a file and nothing goes to stdout.
 pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, BadUsage } {
     if o.html != "" && std.sys.Fs.exists(o.html)? {
-        // Two paths can be the same file, for example with a link.
+        // Two paths can be the same file, for example with a link. A folder to compare can also hold the page.
+        // The page replaces a link that has its name, and the file that the link points to does not change.
         let page = std.sys.Fs.stat(o.html)?
+        let folders = folders_of(o.html)?
         for path in [o.left.clone(), o.right.clone()] {
             if path == "-" { continue }
-            let s = std.sys.Fs.stat(path)?
+            let s = given_stat(path)?
             if s.inode == page.inode && s.dev == page.dev { fail BadUsage { message: "--html would replace '${path}', which is a file to compare" } }
+            if s.kind is .Dir && folders.any({ f => f.inode == s.inode && f.dev == s.dev }) { fail BadUsage { message: "--html would replace a file in '${path}', which is a folder to compare" } }
         }
     }
     let w = Paper { html: o.html != "", hide: o.compare.hide.clone() }
@@ -30,9 +33,21 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
     status
 }
 
+/// The folders that hold a file, from its own folder to the top. A link to a folder counts as that folder.
+priv fn folders_of(path: str) -> Vec<std.sys.Stat> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let up = parent_of(path)
+    let dir = std.sys.Fs.resolve(if up == "" { "." } else { up })?
+    let out: Vec<std.sys.Stat> = []
+    while dir != "" {
+        out.push(std.sys.Fs.stat(dir)?)
+        dir = try { std.path.parent_in(.Posix, dir)? } catch { std.NotFound => return out }
+    }
+    out
+}
+
 priv fn report_paths(o: Options, mut w: Paper) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let a = std.sys.Fs.stat(o.left)?
-    let b = std.sys.Fs.stat(o.right)?
+    let a = given_stat(o.left)?
+    let b = given_stat(o.right)?
     // As with diff, a file and a directory compare the file with its namesake.
     let mixed = (a.kind is .Dir) != (b.kind is .Dir)
     let has_namesake = mixed && std.sys.Fs.exists(if a.kind is .Dir { namesake(o.left, o.right) } else { namesake(o.right, o.left) })?
@@ -149,6 +164,9 @@ priv fn report_entry(o: Options, mut w: Paper, trees: Vec<Tree>, moves: Vec<Move
         (.None, .Some(.Dir)) if !o.brief || o.moves => return report_dirs(o, mut w, trees, moves, mut sieve, path, false, true)?
         (.Some(.File), .None) if !o.brief => return report_bytes(o, mut w, trees[0].read(path)?, [], left, "/dev/null", left, "", false)?
         (.None, .Some(.File)) if !o.brief => return report_bytes(o, mut w, [], trees[1].read(path)?, "/dev/null", right, "", right, false)?
+        // A folder with only names that the rules leave out is not a difference, as in the full output.
+        (.Some(.Dir), .None) => { if !lone_counts(trees, mut sieve, path, true)? { return SAME }; w.say("Only in left: ${left}")? }
+        (.None, .Some(.Dir)) => { if !lone_counts(trees, mut sieve, path, false)? { return SAME }; w.say("Only in right: ${right}")? }
         (.Some(_), .None) => w.say("Only in left: ${left}")?
         (.None, .Some(_)) => w.say("Only in right: ${right}")?
         (.Some(.Symlink), .Some(.Symlink)) => {
@@ -161,6 +179,19 @@ priv fn report_entry(o: Options, mut w: Paper, trees: Vec<Tree>, moves: Vec<Move
         (.None, .None) => return SAME
     }
     DIFFERENT
+}
+
+/// True if a folder that only one side has shows something: a file, or an empty folder that the rules did
+/// not empty.
+priv fn lone_counts(trees: Vec<Tree>, mut sieve: Sieve, dir: str, in_left: bool) -> bool needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    let before = sieve.hidden
+    let (a, b) = sieve.lists(trees, dir, in_left, !in_left)?
+    let names = if in_left { a } else { b }
+    if names.is_empty() { return sieve.hidden == before }
+    for e in names {
+        if !(e.kind is .Dir) || lone_counts(trees, mut sieve, "${dir}/${e.name}", in_left)? { return true }
+    }
+    false
 }
 
 fn binary(d: [u8]) -> bool {
@@ -188,17 +219,25 @@ fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: str,
             _ => ?
         }
     } else if o.kind == "pdf" { std.sys.Stdio.eprintln("hemodiff: ${left} and ${right} are not two PDF files") }
-    // A page is UTF-8, so it needs the text of each encoding.
-    if text_pair(a, b, w.html) is .Some((from, to)) {
-        if from.text == to.text {
-            let (from_label, to_label) = (from.encoding.label(), to.encoding.label())
-            w.say(if o.brief { "Files ${left} and ${right} differ" }
-                else if from_label == to_label { "Files ${left} and ${right} have the same text, but they differ" }
-                else { "Files ${left} (${from_label}) and ${right} (${to_label}) have the same text" })?
-            return DIFFERENT
+    // A page is UTF-8, so it needs the text of each encoding. The text output also compares the text of a
+    // Windows-1252 file, but it shows the bytes of the lines, so that the diff stays a correct patch. Most
+    // files are UTF-8, and a UTF-8 check is faster than a decode.
+    if text_pair(a, b, w.html || !std.bytes.is_valid_utf8(a) || !std.bytes.is_valid_utf8(b)) is .Some((from, to)) {
+        let wide = from.encoding is .Utf16 { .. } || to.encoding is .Utf16 { .. }
+        if w.html || wide {
+            if from.text == to.text {
+                let (from_label, to_label) = (from.encoding.label(), to.encoding.label())
+                w.say(if o.brief { "Files ${left} and ${right} differ" }
+                    else if from_label == to_label { "Files ${left} and ${right} have the same text, but they differ" }
+                    else { "Files ${left} (${from_label}) and ${right} (${to_label}) have the same text" })?
+                return DIFFERENT
+            }
+            let head = if wide { "The text of UTF-16 files" } else { "" }
+            return report_text(o, mut w, std.bytes.of_str(from.text), std.bytes.of_str(to.text), left, right, old_path, new_path, named, head, .None)?
         }
-        let head = if from.encoding is .Utf16 { .. } || to.encoding is .Utf16 { .. } { "The text of UTF-16 files" } else { "" }
-        return report_text(o, mut w, std.bytes.of_str(from.text), std.bytes.of_str(to.text), left, right, old_path, new_path, named, head)?
+        // Two lines with the same text must have the same bytes, or the patch does not give the new file.
+        let narrow = (from.encoding is .Windows1252 || std.bytes.is_ascii(a)) && (to.encoding is .Windows1252 || std.bytes.is_ascii(b))
+        if narrow { return report_text(o, mut w, std.bytes.of_str(from.text), std.bytes.of_str(to.text), left, right, old_path, new_path, named, "", .Some((old.clone(), new.clone())))? }
     }
     if binary(a) || binary(b) {
         let line: Option<str> = if o.brief && o.pixels == 0 { .None } else { image_line(a, b, left, right, o.pixels) }
@@ -208,11 +247,12 @@ fn report_bytes(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: str,
         w.say(match line { .Some(text) => text, .None => "Binary files ${left} and ${right} differ" })?
         return DIFFERENT
     }
-    report_text(o, mut w, old, new, left, right, old_path, new_path, named, "")?
+    report_text(o, mut w, old, new, left, right, old_path, new_path, named, "", .None)?
 }
 
-/// Compare two texts, or the data in them. `head` goes before a unified diff of the texts.
-priv fn report_text(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str, named: bool, head: str) -> u8
+/// Compare two texts, or the data in them. `head` goes before a unified diff of the texts. `raw` has the bytes
+/// of two Windows-1252 files, for the lines of the diff.
+priv fn report_text(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: str, right: str, old_path: str, new_path: str, named: bool, head: str, raw: Option<(Vec<u8>, Vec<u8>)>) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
     let a = old.view_of()
@@ -221,13 +261,14 @@ priv fn report_text(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: 
         try {
             let from = utf8_of(old, left)?
             let to = utf8_of(new, right)?
-            let kinds = if o.kind != "" { (o.kind.clone(), o.kind.clone()) } else { both_kinds(kind_of(old_path, from), kind_of(new_path, to)) }
+            // The types text and pdf have no values.
+            let kinds = if o.kind == "text" || o.kind == "pdf" { ("", "") } else if o.kind != "" { (o.kind.clone(), o.kind.clone()) } else { both_kinds(kind_of(old_path, from), kind_of(new_path, to)) }
             // Text that is not data has only one comparison.
             if named && o.rules.any() && !(table_kind(kinds.0) && table_kind(kinds.1)) {
                 std.sys.Stdio.eprintln("hemodiff: --key, --skip-column and --number-tolerance need two CSV or TSV files")
                 return TROUBLE
             }
-            if kinds.0 == "" || (!o.by_meaning && !table_kind(kinds.0)) { return report_lines(o, mut w, o.compare, a, b, b, left, right, head, [], (language_in(old_path, a), language_in(new_path, b)), .None)? }
+            if kinds.0 == "" || (!o.by_meaning && !table_kind(kinds.0)) { return report_lines(o, mut w, o.compare, a, b, b, left, right, head, [], (language_in(old_path, a), language_in(new_path, b)), .None, raw)? }
             let v = data_values(from, to, kinds, left, right, o.rules)?
             if named && !v.missing.is_empty() {
                 for text in v.missing { std.sys.Stdio.eprintln("hemodiff: ${text}") }
@@ -236,28 +277,27 @@ priv fn report_text(o: Options, mut w: Paper, old: Vec<u8>, new: Vec<u8>, left: 
             let title = if v.table { "The tables, with their columns in line" } else { "The values, in the order of their keys" }
             let shown = std.bytes.of_str(v.right).view_of()
             let seen = if v.rows.seen == "" { shown } else { std.bytes.of_str(v.rows.seen).view_of() }
-            return report_lines(o, mut w, meant(o.compare, v.table), std.bytes.of_str(v.left).view_of(), shown, seen, left, right, title, [], ("", ""), if v.table { .Some(v.rows.clone()) } else { .None })?
+            return report_lines(o, mut w, meant(o.compare, v.table), std.bytes.of_str(v.left).view_of(), shown, seen, left, right, title, [], ("", ""), if v.table { .Some(v.rows.clone()) } else { .None }, .None)?
         } catch {
             BadUsage { message } => std.sys.Stdio.eprintln("hemodiff: ${message}. This is a comparison of the text")
             _ => ?
         }
     }
-    report_lines(o, mut w, o.compare, a, b, b, left, right, head, [], (language_in(old_path, a), language_in(new_path, b)), .None)?
+    report_lines(o, mut w, o.compare, a, b, b, left, right, head, [], (language_in(old_path, a), language_in(new_path, b)), .None, raw)?
 }
 
 /// Compare the text of two PDF files that are not the same.
 priv fn report_pdf(o: Options, mut w: Paper, a: [u8], b: [u8], left: str, right: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, BadUsage } {
     let old = pdf_text(left, a)?
     let new = pdf_text(right, b)?
-    if o.brief { w.say("Files ${left} and ${right} differ")?; return DIFFERENT }
     for (name, n) in [(left.clone(), old.unread), (right.clone(), new.unread)] {
-        if n > 0 { std.sys.Stdio.eprintln("hemodiff: ${n} characters of ${name} have no known text") }
+        if n > 0 && !o.brief { std.sys.Stdio.eprintln("hemodiff: ${n} characters of ${name} have no known text") }
     }
     if old.text == new.text {
-        w.say("PDF files ${left} and ${right} have the same text, but they differ")?
+        w.say(if o.brief { "Files ${left} and ${right} differ" } else { "PDF files ${left} and ${right} have the same text, but they differ" })?
         return DIFFERENT
     }
-    report_lines(o, mut w, o.compare, std.bytes.of_str(old.text).view_of(), std.bytes.of_str(new.text).view_of(), std.bytes.of_str(new.text).view_of(), left, right, "The text of the PDF files", new.pages, ("", ""), .None)?
+    report_lines(o, mut w, o.compare, std.bytes.of_str(old.text).view_of(), std.bytes.of_str(new.text).view_of(), std.bytes.of_str(new.text).view_of(), left, right, "The text of the PDF files", new.pages, ("", ""), .None, .None)?
 }
 
 /// Compare the bytes of two files that are not the same.
@@ -285,8 +325,8 @@ priv fn report_hex(o: Options, mut w: Paper, a: [u8], b: [u8], left: str, right:
 /// Compare two texts. `head` says what the texts are, and goes before a unified diff. The comparison uses `seen`
 /// and the output shows `b`. The two have the same number of lines, and are usually the same text.
 /// `pages` has the first line of each page of the right text, if it has pages. `languages` are for
-/// `compare_texts`.
-priv fn report_lines(o: Options, mut w: Paper, compare: Compare, a: [u8], b: [u8], seen: [u8], left: str, right: str, head: str, pages: Vec<u64>, languages: (str, str), rows: Option<RowMatch>) -> u8
+/// `compare_texts`. If `raw` has two texts, the diff shows their lines. They have the same lines as `a` and `b`.
+priv fn report_lines(o: Options, mut w: Paper, compare: Compare, a: [u8], b: [u8], seen: [u8], left: str, right: str, head: str, pages: Vec<u64>, languages: (str, str), rows: Option<RowMatch>, raw: Option<(Vec<u8>, Vec<u8>)>) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
     let c = compare_texts(a, seen, compare, languages, o.context)
@@ -305,6 +345,13 @@ priv fn report_lines(o: Options, mut w: Paper, compare: Compare, a: [u8], b: [u8
             return DIFFERENT
         }
         if head != "" { std.sys.Stdio.write_out("${head}. This is not a patch.\n")? }
+        if raw is .Some((old, new)) {
+            // Each byte of a Windows-1252 file is one character, so its text and its bytes have the same lines.
+            c.left = starts_of(old.view_of())
+            c.right = starts_of(new.view_of())
+            std.sys.Stdio.write_out(unified_of(a, b, old.view_of(), new.view_of(), c, left, right, o.context, o.color, pages).view_of())?
+            return DIFFERENT
+        }
         std.sys.Stdio.write_out(unified(a, b, c, left, right, o.context, o.color, pages).view_of())?
     }
     DIFFERENT
@@ -312,6 +359,11 @@ priv fn report_lines(o: Options, mut w: Paper, compare: Compare, a: [u8], b: [u8
 
 /// Unified format. The lines come from the inputs, so an ignore option never changes them.
 fn unified(a: [u8], b: [u8], c: Seen, left: str, right: str, context: u64, color: bool, pages: Vec<u64>) -> std.bytes.Bytes {
+    unified_of(a, b, a, b, c, left, right, context, color, pages)
+}
+
+/// Unified format. The comparison read `a` and `b`, and the lines come from `shown_a` and `shown_b`.
+priv fn unified_of(a: [u8], b: [u8], shown_a: [u8], shown_b: [u8], c: Seen, left: str, right: str, context: u64, color: bool, pages: Vec<u64>) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     paint(mut out, color, BOLD, "--- ${left}\n+++ ${right}\n")
     let at: u64 = 0
@@ -325,9 +377,9 @@ fn unified(a: [u8], b: [u8], c: Seen, left: str, right: str, context: u64, color
         for k in 0..h.parts() {
             let e = h.part(c.found.edits.view_of(), k)
             match e.op {
-                .Equal => put_lines(mut out, a, c.left, e.a_start, e.a_len, " ", "")
-                .Delete => put_lines(mut out, a, c.left, e.a_start, e.a_len, "-", if color { RED } else { "" })
-                .Insert => put_lines(mut out, b, c.right, e.b_start, e.b_len, "+", if color { GREEN } else { "" })
+                .Equal => put_lines(mut out, shown_a, c.left, e.a_start, e.a_len, " ", "")
+                .Delete => put_lines(mut out, shown_a, c.left, e.a_start, e.a_len, "-", if color { RED } else { "" })
+                .Insert => put_lines(mut out, shown_b, c.right, e.b_start, e.b_len, "+", if color { GREEN } else { "" })
             }
         }
     }

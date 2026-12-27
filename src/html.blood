@@ -73,10 +73,12 @@ fn parts_of(a: [u8], b: [u8], c: Seen, context: u64, pages: Vec<u64>) -> Vec<Pag
 fn hex_parts(h: Hex, context: u64) -> Vec<PagePart> {
     let out: Vec<PagePart> = []
     let rows = lines_in(h.left).len()
+    // A context larger than the file shows no more rows. The limit prevents an overflow.
+    let near = std.num.min(context, rows)
     let i: u64 = 0
     while i < h.chunks.len() {
         let part = PagePart {}
-        let before = std.num.min(context, h.chunks[i].a0)
+        let before = std.num.min(near, h.chunks[i].a0)
         let a = h.chunks[i].a0 - before
         let b = h.chunks[i].b0 - before
         loop {
@@ -86,9 +88,9 @@ fn hex_parts(h: Hex, context: u64) -> Vec<PagePart> {
             a = c.a1
             b = c.b1
             i += 1
-            if i == h.chunks.len() || h.chunks[i].a0 - a > context * 2 { break }
+            if i == h.chunks.len() || h.chunks[i].a0 - a > near * 2 { break }
         }
-        let after = std.num.min(context, rows - a)
+        let after = std.num.min(near, rows - a)
         part.steps.push(PageStep { same: true, c: Chunk { a0: a, a1: a + after, b0: b, b1: b + after } })
         out.push(move part)
     }

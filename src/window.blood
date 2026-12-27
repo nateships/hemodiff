@@ -17,7 +17,7 @@ fn load_desk(o: Options) -> Desk needs { std.sys.Fs, std.sys.Process } fails { s
     let trees: Option<Vec<Tree>> = if o.from_store() { .None } else { try { open_trees(o)? } catch {
         BadUsage { message } => {
             // A damaged archive or database still has bytes to compare, but not with a folder.
-            if std.sys.Fs.stat(o.left)?.kind is .Dir || std.sys.Fs.stat(o.right)?.kind is .Dir { fail BadUsage { message } }
+            if given_stat(o.left)?.kind is .Dir || given_stat(o.right)?.kind is .Dir { fail BadUsage { message } }
             note = "${message}. The window shows the bytes."
             .None
         }

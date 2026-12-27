@@ -345,11 +345,13 @@ fn hex_lines(h: Hex, left: str, right: str, context: u64, color: bool) -> std.by
     paint(mut out, color, BOLD, "--- ${left}\n+++ ${right}\n")
     let a = lines_in(h.left)
     let b = lines_in(h.right)
+    // A context larger than the file shows no more rows. The limit prevents an overflow.
+    let near = std.num.min(context, a.len())
     let i: u64 = 0
     while i < h.chunks.len() {
         let last = i
-        while last + 1 < h.chunks.len() && h.chunks[last + 1].a0 - h.chunks[last].a1 <= context * 2 { last += 1 }
-        let before = std.num.min(context, h.chunks[i].a0)
+        while last + 1 < h.chunks.len() && h.chunks[last + 1].a0 - h.chunks[last].a1 <= near * 2 { last += 1 }
+        let before = std.num.min(near, h.chunks[i].a0)
         let at = h.chunks[i].a0 - before
         paint(mut out, color, CYAN, "@@ -${place_text(h.left_at[at], 8)} +${place_text(h.right_at[h.chunks[i].b0 - before], 8)} @@\n")
         for k in i..last + 1 {
@@ -359,7 +361,7 @@ fn hex_lines(h: Hex, left: str, right: str, context: u64, color: bool) -> std.by
             for x in c.b0..c.b1 { put_hex(mut out, h.right, b[x], h.right_at[x], "+", if color { GREEN } else { "" }) }
             at = c.a1
         }
-        for x in at..std.num.min(at + context, a.len()) { put_hex(mut out, h.left, a[x], h.left_at[x], " ", "") }
+        for x in at..std.num.min(at + near, a.len()) { put_hex(mut out, h.left, a[x], h.left_at[x], " ", "") }
         i = last + 1
     }
     out

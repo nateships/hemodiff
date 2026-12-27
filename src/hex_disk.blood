@@ -21,7 +21,7 @@ fn load_raws(o: Options) -> Option<Vec<Raw>> needs { std.sys.Fs } fails { std.sy
     let out: Vec<Raw> = []
     for (ix, path) in [(0u64, o.left.clone()), (1u64, o.right.clone())] {
         if path == "/dev/null" { out.push(Raw { name: o.label(ix, path) }); continue }
-        if !(std.sys.Fs.stat(path)?.kind is .File) { return .None }
+        if !(given_stat(path)?.kind is .File) { return .None }
         out.push(raw_file(o.label(ix, path), path)?)
     }
     .Some(out)

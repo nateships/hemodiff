@@ -21,14 +21,15 @@ enum Outcome { Exit(u8), Setup(str), Window(Options) }
 fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     try {
         let o = parse(args)?
+        // The help and the version come before a window, also with --open.
+        if o.help { std.sys.Stdio.write_out(HELP)?; return .Exit(SAME) }
+        if o.version { std.sys.Stdio.write_out("hemodiff ${VERSION}\n")?; return .Exit(SAME) }
         if o.open || o.screenshot.len > 0 {
             // Stop here, because --open starts a separate process that cannot report the problem.
             if std.os.linux() { fail BadUsage { message: "the GUI needs macOS. Without --open, hemodiff prints the result" } }
             return .Window(move o)
         }
         if o.git_setup != "" { return .Setup(o.git_setup.clone()) }
-        if o.help { std.sys.Stdio.write_out(HELP)?; return .Exit(SAME) }
-        if o.version { std.sys.Stdio.write_out("hemodiff ${VERSION}\n")?; return .Exit(SAME) }
         if o.base != "" { return .Exit(report_merge(o)?) }
         o.color = std.sys.Stdio.is_tty(1) && std.sys.Env.var("NO_COLOR") is .None
         .Exit(report(o)?)
