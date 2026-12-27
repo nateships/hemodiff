@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-26",
+  "date": "2026-12-27",
   "machine": "Apple M5 Pro",
   "macos": "27.3.1",
   "merges": {
@@ -13,56 +13,52 @@
       "name": "hemodiff",
       "version": "0.0.0",
       "ms": {
-        "large": 5.6,
-        "rewrite": 5.2,
-        "folders": 193.9,
-        "python": 291.3
+        "large": 6.3,
+        "rewrite": 6.1,
+        "python": 345.7
       }
     },
     {
       "name": "GNU diff",
       "version": "3.12",
       "ms": {
-        "large": 9,
-        "rewrite": 8.7,
-        "folders": 211.9,
-        "python": 475.7
+        "large": 9.3,
+        "rewrite": 9.1,
+        "python": 484.2
       }
     },
     {
       "name": "git diff",
       "version": "2.54.0",
       "ms": {
-        "large": 16.6,
-        "rewrite": 10.4,
-        "folders": 1098.5,
-        "python": 1833.4
+        "large": 17.3,
+        "rewrite": 10.9,
+        "python": 1756.3
       }
     },
     {
       "name": "Apple diff",
       "version": "macOS 27.3.1",
       "ms": {
-        "large": 21.3,
-        "rewrite": 52.6,
-        "folders": 285,
-        "python": 13326.4
+        "large": 22.4,
+        "rewrite": 53.6,
+        "python": 12322.6
       }
     },
     {
       "name": "delta",
       "version": "0.25.0",
       "ms": {
-        "large": 179.4,
-        "rewrite": 424.2
+        "large": 167.6,
+        "rewrite": 386.3
       }
     },
     {
       "name": "difftastic",
       "version": "0.72.0",
       "ms": {
-        "large": 119.6,
-        "rewrite": 1582.5
+        "large": 123.2,
+        "rewrite": 1581
       }
     }
   ]

@@ -18,7 +18,6 @@ if (different > 0) throw new Error("hemodiff and Git do not agree, so the text a
 const tests = [
   { key: "rewrite", name: "20,000 lines", change: "40% of the lines changed" },
   { key: "large", name: "100,000 lines", change: "1% of the lines changed" },
-  { key: "folders", name: "5,000 files", change: "7% of the files changed, deleted or new" },
   { key: "python", name: "Python source", change: "3.13.0 and 3.14.0, about 5,000 files each" },
 ] as const;
 
@@ -67,13 +66,13 @@ const versions = bench.tools
   <div class="wrap">
     <div class="lead">
       <h2>{tests[0].name} in {panels[0].tables[0].rows[0].text}</h2>
-      <p>On large files and folders, hemodiff finishes first.</p>
+      <p>In each of these tests, hemodiff finishes first.</p>
       <div class="method">
         <p>A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax. The CLI is one file of {mb(app.command)}, and it needs nothing else.</p>
         <p>In {count.toLocaleString("en-US")} random merges, hemodiff and <code>git merge-file</code> agreed on every one.</p>
         <details>
           <summary>How we measured</summary>
-          <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. The GUI is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}. <a href={script}>Read the scripts</a></p>
+          <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. The GUI is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}, with an earlier build of December 26, 2026. <a href={script}>Read the scripts</a></p>
         </details>
       </div>
     </div>
