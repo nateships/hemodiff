@@ -62,6 +62,9 @@ pub enum Ask {
     Back
     /// From a file of the list, go to the next (1) or the previous (-1) file.
     NextFile { n: i64 }
+    /// In the pictures of a PDF file, go to the next (1) or the previous (-1) page. Without `any`,
+    /// go to a page that changed.
+    Page { n: i64, any: bool }
     /// Show the menu of the languages.
     Languages
     /// Change between the texts and their meaning. `leave` closes the texts after that.

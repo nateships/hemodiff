@@ -94,7 +94,7 @@ fn utf8_of(bytes: Vec<u8>, path: str) -> str fails { BadUsage } {
 }
 
 /// Show the window until the user closes it.
-fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.WindowHost, ui.desktop.Host, ShellSys } {
+fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, ui.WindowHost, ui.desktop.Host, ShellSys, PdfSys } {
     let d = move start
     // The descriptor that wakes the loop for the events of the menu and Finder.
     let shell = ShellSys.prepare()
@@ -161,10 +161,12 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                         let _ = r.send(mut d, ui.app.MAIN, .Text { g: d.geo(), text }, desk_on)
                     }
                 }
+                .Page { n, any } => { d.turn_page(n, any); r.invalidate(ui.app.MAIN) }
                 .Poll => if d.poll() || d.pics.poll() { r.invalidate(ui.app.MAIN) }
                 _ => { d.work(ask); r.invalidate(ui.app.MAIN) }
             }
         }
+        if d.sheets.wanted { d.show_pages(); r.invalidate(ui.app.MAIN) }
         if r.window(ui.app.MAIN) is .Some(info) {
             d.pics.dpr = info.scale
             if d.fit(info.w, info.h, cell_of(r.window_handle(ui.app.MAIN), d.theme())) { r.invalidate(ui.app.MAIN) }
@@ -252,7 +254,7 @@ priv fn Desk.open(mut d: Desk, entry: u64) needs { std.sys.Fs, std.sys.Process }
     try {
         let e = d.files.entries[entry].clone()
         if !(e.state is .Conflict) && d.show_raws(d.files.raws(e)?, "") { d.app.child = true }
-        else { d.app = d.files.open(entry)?; d.texts = .None; d.pics.on = false }
+        else { d.app = d.files.open(entry)?; d.texts = .None; d.pics.on = false; d.sheets = Sheets {} }
         d.dress()
         d.listing = false
         d.prefer()

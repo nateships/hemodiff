@@ -513,10 +513,11 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
     let keys = if a.meaning { "⌥⌘↑↓ change   ⌘F find   ⌥⌘E text   ⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
-        else if a.buttons(0) == 0 { "⌥⌘↑↓ change   ⌘F find   ⌘W ${if a.child { "files" } else { "close" }}" }
+        else if a.buttons(0) == 0 { "⌥⌘↑↓ change   ⌘F find   ${if a.has_pages() { "⌥⌘E pages   " } else { "" }}⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
     let chips: Vec<Chip> = []
+    if a.has_pages() { chips.push(Chip { label: "Pages", width: 58.0, on: false, msg: .Meaning }) }
     if a.has_meaning() { chips.push(Chip { label: if a.has_bytes() { "Hex" } else if a.has_table() { "Table" } else { "By meaning" }, width: if a.has_bytes() { 46.0 } else if a.has_table() { 56.0 } else { 88.0 }, on: a.meaning, msg: .Meaning }) }
     if !a.merges() && !a.meaning && !a.hex { chips.push(space_chip(!(a.compare.space is .Exact))) }
     if !a.table && !a.hex { chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } }) }

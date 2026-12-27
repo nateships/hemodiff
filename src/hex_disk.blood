@@ -50,6 +50,7 @@ fn Files.raws(f: Files, e: Entry) -> Vec<Raw> needs { std.sys.Fs, std.sys.Proces
 /// for two texts.
 fn Desk.show_raws(mut d: Desk, move raws: Vec<Raw>, kind: str) -> bool needs { std.sys.Fs } {
     let note = ""
+    d.sheets = Sheets {}
     if kind == "" {
         try {
             if pics_of(raws[0], raws[1])? is .Some(p) { d.take_pics(move p); return true }
@@ -70,6 +71,8 @@ fn Desk.show_raws(mut d: Desk, move raws: Vec<Raw>, kind: str) -> bool needs { s
     d.app = raws_app(raws, paper, d.app.compare)
     d.app.geo = g
     if note != "" { d.app.note = move note }
+    // The pictures are the better view if the text has no difference to show, or nobody can read it.
+    d.sheets.wanted = paper && kind == "" && (d.app.hex || d.app.bands.is_empty())
     d.raws = move raws
     true
 }
@@ -95,6 +98,8 @@ fn Desk.show_type(mut d: Desk, kind: str) -> bool {
     next.child = d.app.child
     next.geo = d.app.geo
     d.app = move next
+    d.pics.on = false
+    d.sheets.on = false
     d.dress()
     d.app.go(0)
     true
@@ -105,8 +110,8 @@ priv fn text_problem(r: Raw) -> str {
     try { let _ = utf8_of(r.bytes, r.name)?; "" } catch { BadUsage { message } => message }
 }
 
-/// Show the bytes again when another program changes one of the files.
-fn Desk.poll_raws(mut d: Desk) -> bool needs { std.sys.Fs } {
+/// Read the files again if another program changed them. The result is the name of a new file.
+priv fn Desk.reread(mut d: Desk) -> str needs { std.sys.Fs } {
     let changed = ""
     for i in 0..d.raws.len() {
         if d.raws[i].path == "" { continue }
@@ -120,7 +125,14 @@ fn Desk.poll_raws(mut d: Desk) -> bool needs { std.sys.Fs } {
         changed = next.name.clone()
         d.raws[i] = move next
     }
+    changed
+}
+
+/// Show the bytes, the text or the pages again when another program changes one of the files.
+fn Desk.poll_raws(mut d: Desk) -> bool needs { std.sys.Fs } {
+    let changed = d.reread()
     if changed == "" { return false }
+    if d.paged() { d.sheets.wanted = true; return true }
     let paper = d.app.has_pages() && both_pdf(d.raws[0].bytes.view_of(), d.raws[1].bytes.view_of())
     let next = raws_app(d.raws, paper, d.app.compare)
     next.child = d.app.child

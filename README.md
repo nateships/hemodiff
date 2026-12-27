@@ -171,10 +171,16 @@ The text of the PDF files. This is not a patch.
  1042 Ada Moreno 12
 ```
 
+In the GUI, click "Pages" or press ⌥⌘E to compare the pages as pictures, with the
+same views as for images. ⌥⌘↓ goes to the next change, also on a later page, and
+⇟ goes to the next page. A new page does not move the pages after it, because each
+page goes with the page that has the most words in common. If the text has no
+changes, the GUI opens with the pages.
+
 If the text is the same and only the pictures, the layout or the fonts changed,
 hemodiff says so. Some fonts do not say which characters they show. hemodiff shows
-"�" for these and prints how many there are. A scanned page has no text, and a file
-with a password does not open. Select "Hex" below a text, or use `--as hex`, to see
+"�" for these and prints how many there are. A scanned page has no text, but the
+GUI shows its picture. A file with a password does not open. Select "Hex" below a text, or use `--as hex`, to see
 the bytes.
 
 ### Other binary files

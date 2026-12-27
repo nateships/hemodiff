@@ -1,0 +1,207 @@
+/// The pages of two PDF files as pictures. The image view shows one pair of pages at a time.
+namespace hemodiff
+
+pub extern service PdfSys {
+    fn open(place: u32, bytes: [u8]) -> u64 = "hemodiff_pdf_open"
+    fn size(place: u32, page: u64, mut w: u32, mut h: u32) -> bool = "hemodiff_pdf_size"
+    fn draw(place: u32, page: u64, w: u32, h: u32, mut out: [u8]) -> bool = "hemodiff_pdf_draw"
+}
+
+/// A left page and the right page that goes with it. A page that is only on one side has no
+/// partner.
+@derive(Copy, Eq, Show)
+pub struct PagePair { pub left: Option<u64> = .None, pub right: Option<u64> = .None }
+
+pub struct Sheets {
+    /// True while the window shows the pages.
+    pub on: bool = false
+    /// True if the window must show the pages at its next step, because only macOS can draw them.
+    pub wanted: bool = false
+    pub pairs: Vec<PagePair> = []
+    pub at: u64 = 0
+    /// The number of pages of each file.
+    pub counts: [u64; 2] = [0, 0]
+}
+
+/// The number of pages that one key press looks at. More pages would stop the window for too long.
+priv const LOOKS: u64 = 60
+/// A larger number of page pairs has no search for the best partner.
+priv const PARTNERS_MAX: u64 = 10_000
+
+/// True if the window shows pages of PDF files as pictures.
+fn Desk.paged(d: Desk) -> bool { d.sheets.on && d.pics.on }
+
+/// The texts of the pages, each on one line, so a comparison of lines compares pages.
+priv fn pages_as_lines(t: PdfText) -> Vec<str> {
+    let out: Vec<str> = []
+    let page = ""
+    for line in std.text.split(t.text, "\n") {
+        if line == PAGE_LINE { out.push(page.clone()); page = ""; continue }
+        page.push("${line} ")
+    }
+    if !t.pages.is_empty() { out.push(page) }
+    out
+}
+
+/// Find the partner of each page. A page that is new on one side does not move the pages after it.
+fn page_pairs(a: Vec<str>, b: Vec<str>) -> Vec<PagePair> {
+    let out: Vec<PagePair> = []
+    let x: u64 = 0
+    let y: u64 = 0
+    let chunks = chunks_of(one_text(a), one_text(b), diff.Options {})
+    chunks.push(Chunk { a0: a.len(), a1: a.len(), b0: b.len(), b1: b.len() })
+    for c in chunks {
+        while x < c.a0 && y < c.b0 { out.push(PagePair { left: .Some(x), right: .Some(y) }); x += 1; y += 1 }
+        partners(a, b, c, mut out)
+        x = c.a1
+        y = c.b1
+    }
+    out
+}
+
+priv fn one_text(pages: Vec<str>) -> str { let out = ""; for p in pages { out.push("${p}\n") }; out }
+
+/// Pair the pages of one change. The pages with the most words in common go together, and the
+/// order of the pages stays the same.
+priv fn partners(a: Vec<str>, b: Vec<str>, c: Chunk, mut out: Vec<PagePair>) {
+    let n = c.a1 - c.a0
+    let m = c.b1 - c.b0
+    let wide = m + 1
+    let best: Vec<f64> = Vec.filled((n + 1) * wide, 0.0)
+    let search = n != m && n * m <= PARTNERS_MAX
+    let gain: Vec<f64> = Vec.filled(if search { n * m } else { 0 }, 0.0)
+    if search {
+        let left: Vec<Vec<str>> = []
+        let right: Vec<Vec<str>> = []
+        for i in c.a0..c.a1 { left.push(sorted_words(a[i])) }
+        for j in c.b0..c.b1 { right.push(sorted_words(b[j])) }
+        // `best` has the result for the pages from `i` and `j` to the end.
+        let i = n
+        while i > 0 {
+            i -= 1
+            let j = m
+            while j > 0 {
+                j -= 1
+                // Two pages with nothing in common are a better pair than two pages alone.
+                gain[i * m + j] = 0.01 + in_common(left[i], right[j])
+                best[i * wide + j] = std.num.max<f64>(gain[i * m + j] + best[(i + 1) * wide + j + 1], std.num.max<f64>(best[(i + 1) * wide + j], best[i * wide + j + 1]))
+            }
+        }
+    }
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < n || j < m {
+        let both = i < n && j < m && (!search || best[i * wide + j] == gain[i * m + j] + best[(i + 1) * wide + j + 1])
+        let alone = !both && i < n && (j >= m || best[i * wide + j] == best[(i + 1) * wide + j])
+        out.push(PagePair { left: if both || alone { .Some(c.a0 + i) } else { .None }, right: if alone { .None } else { .Some(c.b0 + j) } })
+        if both || alone { i += 1 }
+        if !alone { j += 1 }
+    }
+}
+
+priv fn sorted_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in std.text.split(text, " ") { if word != "" { out.push(word.clone()) } }
+    out.sort_by { a, b => std.text.cmp(a, b) }
+    out
+}
+
+/// The part of the words that two pages share, from 0 to 1.
+priv fn in_common(a: Vec<str>, b: Vec<str>) -> f64 {
+    let i: u64 = 0
+    let j: u64 = 0
+    let same: u64 = 0
+    while i < a.len() && j < b.len() {
+        match std.text.cmp(a[i], b[j]) {
+            .Equal => { same += 1; i += 1; j += 1 }
+            .Less => i += 1
+            .Greater => j += 1
+        }
+    }
+    if a.is_empty() && b.is_empty() { 0.0 } else { (same * 2).to_f64() / (a.len() + b.len()).to_f64() }
+}
+
+/// Show the pages of the two PDF files, from the first page that changed. A second call keeps the
+/// place.
+fn Desk.show_pages(mut d: Desk) needs { std.sys.Fs, PdfSys } {
+    d.sheets.wanted = false
+    let again = d.paged()
+    let counts: [u64; 2] = [0, 0]
+    for i in 0u64..2 {
+        let bytes: [u8] = d.raws[i].bytes.view_of()
+        let n = PdfSys.open(i.to_u32(), bytes)
+        if n == 0 && bytes.len > 0 { if d.app.note == "" { d.app.note = "macOS cannot show the pages of ${d.raws[i].name}." }; return }
+        counts[i] = n
+    }
+    d.sheets.counts = counts
+    d.sheets.pairs = try {
+        let a = pages_as_lines(pdf_text("", d.raws[0].bytes.view_of())?)
+        let b = pages_as_lines(pdf_text("", d.raws[1].bytes.view_of())?)
+        if a.len() == counts[0] && b.len() == counts[1] { page_pairs(a, b) } else { pairs_in_order(counts) }
+    } catch { BadUsage { .. } => pairs_in_order(counts) }
+    if again { let at = std.num.min(d.sheets.at, d.sheets.pairs.len() - 1); d.take_pair(at); return }
+    d.sheets.at = 0
+    d.take_pair(0)
+    if d.pics.found.changed == 0 { d.turn_page(1, false) }
+    if d.pics.found.changed == 0 && !d.app.note.contains("look at more") { d.pics.edge = 0; d.app.note = "The pages look the same." }
+}
+
+priv fn pairs_in_order(n: [u64; 2]) -> Vec<PagePair> {
+    let out: Vec<PagePair> = []
+    for i in 0..std.num.max(n[0], n[1]) { out.push(PagePair { left: if i < n[0] { .Some(i) } else { .None }, right: if i < n[1] { .Some(i) } else { .None } }) }
+    out
+}
+
+priv fn page_picture(place: u64, name: str, page: Option<u64>, count: u64) -> Picture needs { PdfSys } {
+    let p = Picture { name: name.clone(), kind: "no such page" }
+    let .Some(n) = page else { return p }
+    p.kind = "page ${n + 1} of ${count}"
+    let w: u32 = 0
+    let h: u32 = 0
+    if !PdfSys.size(place.to_u32(), n, mut w, mut h) { return p }
+    let pixels: Vec<u8> = Vec.filled(w.to_u64() * h.to_u64() * 4, 0)
+    let out: [u8] = pixels.slice_mut(0, pixels.len())
+    if PdfSys.draw(place.to_u32(), n, w, h, mut out) { p.img = image.Image { w, h, pixels: move pixels } }
+    p
+}
+
+priv fn Desk.pair_pics(d: Desk, at: u64) -> Pics needs { PdfSys } {
+    let pair = d.sheets.pairs[at]
+    Pics.new(page_picture(0, d.raws[0].name, pair.left, d.sheets.counts[0]), page_picture(1, d.raws[1].name, pair.right, d.sheets.counts[1]))
+}
+
+/// Show one pair of pages.
+priv fn Desk.take_pair(mut d: Desk, at: u64) needs { std.sys.Fs, PdfSys } { let p = d.pair_pics(at); d.put_pair(at, move p) }
+
+priv fn Desk.put_pair(mut d: Desk, at: u64, move p: Pics) needs { std.sys.Fs } {
+    let child = d.app.child
+    // The zoom stays the same from one page to the next.
+    if d.paged() { p.zoom = d.pics.zoom }
+    d.take_pics(move p)
+    d.app.child = child
+    d.sheets.on = true
+    d.sheets.at = at
+    d.dress()
+}
+
+/// Go to the next (1) or the previous (-1) page. If `any` is false, go to a page that changed.
+fn Desk.turn_page(mut d: Desk, n: i64, any: bool) needs { std.sys.Fs, PdfSys } {
+    let count = d.sheets.pairs.len()
+    let at = d.sheets.at
+    let looked: u64 = 0
+    while if n > 0 { at + 1 < count } else { at > 0 } {
+        at = if n > 0 { at + 1 } else { at - 1 }
+        looked += 1
+        let p = d.pair_pics(at)
+        if !any && p.found.changed == 0 && looked < LOOKS { continue }
+        let changed = p.found.changed > 0
+        d.put_pair(at, move p)
+        if any { return }
+        if !changed { d.app.note = "${LOOKS} pages look the same. Press again to look at more."; return }
+        let spots = d.pics.found.spots.len()
+        if spots > 0 && d.pics.zoom > 0.0 { let g = d.app.geo; d.pics.go(g, if n > 0 { 0 } else { spots - 1 }) }
+        return
+    }
+    if any { d.app.note = if n > 0 { "This is the last page." } else { "This is the first page." }; return }
+    d.last_change(n)
+}

@@ -24,10 +24,12 @@ fn draw_pics(d: Desk, g: Geo, mut v: ui.View<Msg>) {
             }
         }
         area_input(g, d.pics.dragging(), mut v)
-        foot(t, g, Foot { note: d.app.note.clone(), count: pics_counter(d.pics), step: "change", keys: pics_keys(d, g), chips: [
+        let chips = [
             view_chip(d.pics, "Side by side", 88.0, .Side), view_chip(d.pics, "Wipe", 50.0, .Wipe), view_chip(d.pics, "Changes", 70.0, .Changes)
             Chip { label: percent(s.zoom), width: 58.0, on: d.pics.zoom > 0.0, msg: .Pic { what: .Fit } }
-        ] }, mut v)
+        ].to_vec()
+        if d.paged() { chips.push(Chip { label: "Pages", width: 58.0, on: true, msg: .Meaning }) }
+        foot(t, g, Foot { note: d.app.note.clone(), count: pics_counter(d.pics), step: "change", keys: pics_keys(d, g), chips }, mut v)
     }
     window_keys(mut v)
 }
@@ -37,7 +39,7 @@ priv fn view_chip(p: Pics, label: str, width: f32, view: PicView) -> Chip {
 }
 
 /// The format and the size of an image, for its title.
-priv fn Picture.about(p: Picture) -> str { if p.missing() { "no file" } else { "${p.kind} ${p.img.w} × ${p.img.h}" } }
+priv fn Picture.about(p: Picture) -> str { if p.kind.contains(" page") || p.kind.starts_with("page") { p.kind.clone() } else if p.missing() { "no file" } else { "${p.kind} ${p.img.w} × ${p.img.h}" } }
 
 priv fn percent(zoom: f32) -> str {
     let n = zoom * 100.0
@@ -56,6 +58,7 @@ fn pics_counter(p: Pics) -> str {
 priv fn pics_keys(d: Desk, g: Geo) -> str {
     let part = if d.pics.found.changed == 0 { "" } else { "${d.pics.found.share()} changed   " }
     if g.w < 1240.0 { return "${part}⌥⌘↑↓ change" }
+    if d.paged() { return "${part}⌥⌘↑↓ change   ⇞ ⇟ page   ⌥⌘E text   ⌘W ${if d.app.child { "files" } else { "close" }}" }
     "${part}⌥⌘↑↓ change   ⌘+ ⌘− zoom   ⌘W ${if d.app.child { "files" } else { "close" }}"
 }
 
@@ -74,7 +77,8 @@ priv fn pic_lines(p: Pics, t: Theme, g: Geo, mut v: ui.View<Msg>) {
             v.stack("inside", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
                 let blood = if i == 0 { t.venous() } else { t.arterial() }
                 if p.sides[i].missing() && s.view is .Side {
-                    let words = if i == 0 { "Only the right side has this image." } else { "Only the left side has this image." }
+                    let what = if p.sides[i].kind == "" { "image" } else { "page" }
+                    let words = "Only the ${if i == 0 { "right" } else { "left" }} side has this ${what}."
                     v.paint_text(words, ui.PaintText { at: ui.Rect.new(0.0, g.h / 2.0 - CELL_H / 2.0, width, CELL_H), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: t.ash() })
                 }
                 if !p.sides[i].missing() {

@@ -2,7 +2,7 @@ namespace hemodiff
 
 /// A PDF file with one page for each content. The font F1 has one byte for each code, and the font
 /// F2 has two bytes and a table that gives their text.
-priv fn paper(contents: Vec<str>) -> Vec<u8> {
+fn paper(contents: Vec<str>) -> Vec<u8> {
     let codes = "beginbfchar <0001> <65E5> <0002> <D83DDE00> endbfchar beginbfrange <0010> <0012> <0061> <0020> <0021> [<00660069> <FB02>] endbfrange"
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>"

@@ -1,0 +1,52 @@
+namespace hemodiff
+
+priv fn page_pair(left: Option<u64>, right: Option<u64>) -> PagePair { PagePair { left, right } }
+
+priv fn boxed(word: str, box: str) -> str { "BT /F1 40 Tf 10 700 Td (${word}) Tj ET ${box} re f" }
+
+test "each page goes with the page that has the most words in common" {
+    // A new page before a page that changed.
+    let a = ["ward report", "stock o 14 a 31", "notes"].to_vec()
+    let b = ["ward report", "contacts desk lab", "stock o 12 a 31", "notes"].to_vec()
+    assert page_pairs(a, b) == [page_pair(.Some(0), .Some(0)), page_pair(.None, .Some(1)), page_pair(.Some(1), .Some(2)), page_pair(.Some(2), .Some(3))]
+    assert page_pairs(b, a) == [page_pair(.Some(0), .Some(0)), page_pair(.Some(1), .None), page_pair(.Some(2), .Some(1)), page_pair(.Some(3), .Some(2))]
+    // The same number of pages stays in order, also with no text.
+    assert page_pairs(["x", "y"], ["p", "q"]) == [page_pair(.Some(0), .Some(0)), page_pair(.Some(1), .Some(1))]
+    assert page_pairs(["", ""], ["", "", ""]).len() == 3
+    assert page_pairs([], ["p"]) == [page_pair(.None, .Some(0))]
+}
+
+test "the window shows the pages, and goes to each page that changed" {
+    // Only macOS draws the pages.
+    if std.os.linux() { return }
+    provide { std.sys.MemFs, FakeTrash, PdfSys } {
+        std.sys.Fs.write("/a.pdf", paper([boxed("one", "9 9 90 90"), boxed("two", "9 9 90 90"), boxed("three", "9 9 90 90")]))?
+        std.sys.Fs.write("/b.pdf", paper([boxed("one", "9 9 90 90"), boxed("two", "9 9 90 95"), boxed("three", "9 9 95 90")]))?
+        let d = load_desk(Options { left: "/a.pdf", right: "/b.pdf" })?
+        // The texts are the same, so the pictures are the first view.
+        assert d.sheets.wanted
+        d.show_pages()
+        assert d.paged() && d.sheets.at == 1
+        assert d.pics.sides[0].img.w == 1200 && d.pics.sides[0].img.h == 1600
+        assert d.pics.found.spots.len() == 1
+        d.turn_page(1, false)
+        assert d.sheets.at == 2
+        d.turn_page(1, false)
+        assert d.sheets.at == 2 && d.app.note == "This is the last change."
+        d.turn_page(-1, true)
+        d.turn_page(-1, true)
+        assert d.sheets.at == 0 && d.pics.found.changed == 0
+        // The text and back.
+        d.turn()
+        assert !d.paged() && d.app.has_pages()
+        d.turn()
+        assert d.sheets.wanted
+        d.show_pages()
+        assert d.paged()
+        // A new file on the disk.
+        std.sys.Fs.write("/b.pdf", paper([boxed("one", "9 9 90 90")]))?
+        assert d.poll()
+        d.show_pages()
+        assert d.sheets.pairs.len() == 3 && d.sheets.at == 1 && d.pics.sides[1].missing()
+    }
+}
