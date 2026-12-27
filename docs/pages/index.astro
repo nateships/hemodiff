@@ -14,10 +14,10 @@ import versions from "../../.release-please-manifest.json";
 const github = "https://github.com/nateships/hemodiff";
 const tagline = "Diff anything.";
 // Only what the current release compares.
-const things = "Text, folders, Git changes, merges, images, CSV, JSON, YAML and TOML.";
+const things = ["Text", "Folders", "Git", "Merges", "Images", "PDF", "CSV", "JSON", "YAML", "TOML", "SQLite", "Zip", "Tar", "Hex"];
 const about = "The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.";
 const title = `hemodiff: ${tagline}`;
-const description = `${things} ${about} Written in Blood.`;
+const description = `Compare text, folders, Git changes, images, PDF, CSV, JSON, YAML, TOML, SQLite, archives and bytes, and merge text. ${about} Written in Blood.`;
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
 
 // Before the first release there is nothing to install.
@@ -25,6 +25,9 @@ const released = versions["."] !== "0.0.0";
 const install = "brew install --cask nateships/tap/hemodiff";
 const git = "hemodiff --git-setup on";
 const gitView = "hemodiff --open --git";
+const gitBranch = "hemodiff --open --git main...topic";
+const logs = "hemodiff --ignore-preset time old.log new.log";
+const report = "hemodiff --html report.html old/ new/";
 const gitUse = "git difftool --gui";
 const mergetoolUse = "git mergetool --gui";
 const agents =
@@ -77,7 +80,8 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
             <h1>{tagline}</h1>
           </div>
           <p class="made">Written in <a href="https://blood-lang.org">Blood</a></p>
-          <p><strong>{things}</strong> {about}</p>
+          <ul class="types" aria-label="What hemodiff compares">{things.map((thing) => <li>{thing}</li>)}</ul>
+          <p>{about}</p>
           {released ? (
             <>
               <Command text={install} label="Copy the Homebrew install command" />
@@ -91,19 +95,19 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
           )}
         </div>
         <div class="showcase">
-          <Tabs label="The window" tabs={{ files: "Files", folders: "Folders", merge: "Merge", images: "Images", start: "Start" }} />
+          <Tabs label="The window" tabs={{ files: "Files", folders: "Folders", merge: "Merge", images: "Images", table: "Tables", start: "Start" }} />
           <div class="panels">
             <div role="tabpanel" id="files" aria-labelledby="tab-files">
               <Shot name="window" first alt="The hemodiff window with two versions of transfusion.py. Changes on the left are blue, changes on the right are red, and a curved band joins the two sides of each change." />
               <div class="about">
-                <p>A vessel joins the two sides of each change. Edit either side, copy a change across, or find and replace.</p>
+                <p>Edit either side, copy a change across or as a patch, and ignore times, IDs or your own pattern.</p>
                 <code>hemodiff --open old.py new.py</code>
               </div>
             </div>
             <div role="tabpanel" id="folders" aria-labelledby="tab-folders" hidden>
               <Shot name="folders" alt="The list of files in the hemodiff window. Changed files are blue on the left and red on the right, and a file that only one side has becomes a thin line on the other side." />
               <div class="about">
-                <p>Compare two folders, or every change in a Git repository. Edit a file, copy it across, or restore it.</p>
+                <p>Compare folders, archives or the changes in a Git repository. Moved files stay together.</p>
                 <code>hemodiff --open --git</code>
               </div>
             </div>
@@ -117,8 +121,15 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
             <div role="tabpanel" id="images" aria-labelledby="tab-images" hidden>
               <Shot name="images" alt="Two versions of a picture of blood cells, side by side. A frame marks each of the four places that changed, blue on the left and red on the right." />
               <div class="about">
-                <p>See two images side by side, wipe from one to the other, or mark each pixel that changed.</p>
+                <p>See two images or PDF pages side by side, wipe or blink between them, or mark each pixel that changed.</p>
                 <code>hemodiff --open old.png new.png</code>
+              </div>
+            </div>
+            <div role="tabpanel" id="table" aria-labelledby="tab-table" hidden>
+              <Shot name="table" alt="Two versions of a table of blood donors. The columns with the same name are in line, and each cell that changed has a mark, blue on the left and red on the right." />
+              <div class="about">
+                <p>Each cell that changed has a mark. Match rows by ID, skip a column, or accept near numbers.</p>
+                <code>hemodiff --open --key donor old.csv new.csv</code>
               </div>
             </div>
             <div role="tabpanel" id="start" aria-labelledby="tab-start" hidden>
@@ -143,15 +154,23 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
           <h2>It never waits for a person</h2>
           <p>An agent that opens a diff window is stuck until someone closes it. The hemodiff CLI prints and exits, with the same exit status as <code>diff</code>. It has no permission to open the GUI, and the Blood compiler checks that on every build.</p>
           <h3>Use it with</h3>
-          <Tabs label="Use it with" tabs={{ agents: "Agents", changes: "Git changes", difftool: "git difftool", mergetool: "git mergetool" }} />
+          <Tabs label="Use it with" tabs={{ agents: "Agents", scripts: "Scripts", changes: "Git", difftool: "git difftool", mergetool: "git mergetool" }} />
           <div class="panels">
             <div role="tabpanel" id="agents" aria-labelledby="tab-agents">
               <p>Put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
               <Command text={agents} label="Copy the agent instructions" />
             </div>
+            <div role="tabpanel" id="scripts" aria-labelledby="tab-scripts" hidden>
+              <p>Compare two logs, but not their times:</p>
+              <Command text={logs} label="Copy the hemodiff command for logs" />
+              <p>Write a report that opens in any browser:</p>
+              <Command text={report} label="Copy the hemodiff command for a report" />
+            </div>
             <div role="tabpanel" id="changes" aria-labelledby="tab-changes" hidden>
               <p>See every change in a repository:</p>
               <Command text={gitView} label="Copy the hemodiff command for Git" />
+              <p>Or only what a branch adds:</p>
+              <Command text={gitBranch} label="Copy the hemodiff command for a branch" />
             </div>
             <div role="tabpanel" id="difftool" aria-labelledby="tab-difftool" hidden>
               <p>Add it one time:</p>
