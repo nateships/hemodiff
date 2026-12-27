@@ -5,8 +5,11 @@
   </picture>
 </h1>
 
-Compare text files, images and folders, and merge text files. hemodiff never
-makes a script or an agent wait for a person. It is written in [Blood](https://github.com/anomalyco/blood).
+**Diff anything. It’s in our blood.**
+
+hemodiff compares text, folders, Git changes and images, and it merges text
+files. It never makes a script or an agent wait for a person. It is written in
+[Blood](https://github.com/anomalyco/blood).
 
 ![The hemodiff window: blue changes on the left join red changes on the right](docs/window.png)
 
