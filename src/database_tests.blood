@@ -62,7 +62,8 @@ test "a file that is not a complete database gives a reason" {
 test "a table in the list opens as a table, and a change in the database makes a new list" {
     provide { std.sys.MemFs, FakeTrash } {
         make_db("/old.db", "CREATE TABLE city(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO city VALUES (1, 'Porto')")?
-        make_db("/new.db", "CREATE TABLE city(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO city VALUES (1, 'Lisbon')")?
+        // The time does not change in this test, so the size must change.
+        make_db("/new.db", "CREATE TABLE city(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO city VALUES (1, 'Lisbon'), (2, hex(zeroblob(9000)))")?
         let d = load_desk(Options { left: "/old.db", right: "/new.db" })?
         assert d.listing && d.files.differences() == 1
         d.files.send(0, .Left)
