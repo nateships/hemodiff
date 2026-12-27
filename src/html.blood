@@ -254,8 +254,9 @@ fn Paper.images(mut w: Paper, old: [u8], new: [u8], left: str, right: str, toler
     let a = try { picture_of(old, left, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return false }
     let b = try { picture_of(new, right, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return false }
     let one = a.missing() || b.missing()
-    let f = if one { Found {} } else { compare_images(a.img, b.img, tolerance) }
-    let what = if one { only_in(left, right) } else if f.changed == 0 { "the same pixels" } else { "${f.share()} changed" }
+    let large = !both_fit(a.img, b.img)
+    let f = if one || large { Found {} } else { compare_images(a.img, b.img, tolerance) }
+    let what = if one { only_in(left, right) } else if large { "different sizes" } else if f.changed == 0 { "the same pixels" } else { "${f.share()} changed" }
     w.open(PageItem { name: if right == "/dev/null" { left.clone() } else { right.clone() }, what: what.clone() })
     put_names(mut w.body, left, right, if one { "" } else { "<span class=\"n\">${what}</span>" })
     w.body.push_str("<div class=\"pics\">")

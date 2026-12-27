@@ -27,6 +27,8 @@ pub struct Pack {
     /// The place of each folder in `lists`.
     dirs: std.Map<str, u64>
     lists: Vec<Vec<std.sys.DirEntry>>
+    /// True when a later file replaced a file. Then a name in `lists` can have the type of the first file.
+    replaced: bool = false
 }
 
 /// The type of an archive or of a compressed file, from its first bytes.
@@ -36,7 +38,8 @@ fn pack_kind(d: [u8]) -> str {
     if d.starts_with(b"\x1f\x8b") { return "gzip" }
     if d.starts_with(b"\xfd7zXZ\x00") { return "xz" }
     if d.starts_with(b"\x28\xb5\x2f\xfd") { return "zstd" }
-    if d.starts_with(b"BZh") { return "bzip2" }
+    // After "BZh" and the size of the blocks, bzip2 has the mark of a block or of the end.
+    if d.len >= 10 && d.starts_with(b"BZh") && d[3] >= '1' && d[3] <= '9' && (d[4..10].eq(b"1AY&SY") || d[4..10].eq(b"\x17rE8P\x90")) { return "bzip2" }
     ""
 }
 
@@ -65,6 +68,7 @@ fn unpack(name: str, move bytes: Vec<u8>) -> Option<Pack> fails { BadUsage } {
         if pack_kind(bytes.view_of()) != "tar" { return .None }
         p.read_tar(name, move bytes)?
     }
+    if p.replaced { p.retype() }
     for i in 0..p.lists.len() { p.lists[i].sort_by { a, b => std.text.cmp(a.name, b.name) } }
     .Some(p)
 }
@@ -114,6 +118,8 @@ priv fn Pack.read_tar(mut p: Pack, name: str, move bytes: Vec<u8>) fails { BadUs
     let r = tar.Reader.with_options(tar.Options.raw())
     let sent: u64 = 0
     let count: u64 = 0
+    // Count the size of each name. A hard link uses the content of a file before it.
+    let total: u64 = 0
     try {
         loop {
             match r.next()? {
@@ -121,7 +127,7 @@ priv fn Pack.read_tar(mut p: Pack, name: str, move bytes: Vec<u8>) fails { BadUs
                     count += 1
                     if count > FILES_MAX { fail BadUsage { message: "${name} has more than ${FILES_MAX} files, which is too many to open" } }
                     match h.kind {
-                        .Regular => p.put(name, h.path, .File, r.offset(), h.size)?
+                        .Regular => { total += h.size; p.put(name, h.path, .File, r.offset(), h.size)? }
                         .Directory => p.put(name, h.path, .Dir, 0, 0)?
                         .Symlink => {
                             p.put(name, h.path, .Symlink, 0, 0)?
@@ -130,9 +136,11 @@ priv fn Pack.read_tar(mut p: Pack, name: str, move bytes: Vec<u8>) fails { BadUs
                         .Hardlink => {
                             // A hard link is a second name of a file before it.
                             let .Some(first) = p.items.lookup(clean(name, h.link)?) else { fail BadUsage { message: "${name} is damaged" } }
+                            total += first.len
                             p.put(name, h.path, first.kind, first.at, first.len)?
                         }
                     }
+                    if total > UNPACKED_MAX { fail BadUsage { message: "${name} has more than 1 GB of files, which is too large to open" } }
                 }
                 .Data { .. } | .EntryEnd => {}
                 .End => break
@@ -168,8 +176,19 @@ priv fn Pack.put(mut p: Pack, name: str, raw: str, kind: std.sys.FileKind, at: u
     if path == "" { return }
     if kind is .Dir { let _ = p.folder(path); return }
     // A later file replaces a file with the same name, as when a program unpacks a tar archive.
-    if !p.items.contains(path) && !p.dirs.contains(path) { p.list_in(path, kind) }
+    if p.items.contains(path) { p.replaced = true; let _ = p.links.remove(path) } else if !p.dirs.contains(path) { p.list_in(path, kind) }
     let _ = p.items.insert(path, Item { kind, at, len })
+}
+
+/// Give each file in the lists the type of its last entry.
+priv fn Pack.retype(mut p: Pack) {
+    for (dir, at) in p.dirs.entries() {
+        for i in 0..p.lists[at].len() {
+            if p.lists[at][i].kind is .Dir { continue }
+            let path = if dir == "" { p.lists[at][i].name.clone() } else { "${dir}/${p.lists[at][i].name}" }
+            if p.items.lookup(path) is .Some(item) { p.lists[at][i].kind = item.kind }
+        }
+    }
 }
 
 /// Add a name to the list of its folder.

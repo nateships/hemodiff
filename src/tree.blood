@@ -32,6 +32,8 @@ priv fn open_tree(path: str) -> Option<Tree> needs { std.sys.Fs } fails { std.sy
             let stamps = stamps_of(path)?
             let bytes = std.sys.Fs.read(path)?
             if is_database(bytes.view_of()) {
+                // The stamps have the sizes of the two other files. Thus hemodiff does not read a database that is too large.
+                if bytes.len() + stamps[1].1 + stamps[2].1 > PACKED_MAX { fail BadUsage { message: "${path} is a database of more than 512 MB, which is too large to open" } }
                 let files: Vec<Vec<u8>> = [move bytes, read_beside(path, "-wal")?, read_beside(path, "-journal")?]
                 // Three files from different times are not one database.
                 if stamps_of(path)? != stamps { fail BadUsage { message: "a program changed the database ${path} while hemodiff read it. Try again" } }

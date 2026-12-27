@@ -88,16 +88,19 @@ fn PdfReader.wide_font(mut r: PdfReader, d: [u8], id: pdf.ObjId, mut f: Font) fa
     if parts.is_empty() { return }
     if r.value(d, parts[0], "DW")? is .Some(n) { f.width = (r.number(d, n)? ?? 1000.0) / 1000.0 }
     let .Some(widths) = r.value(d, parts[0], "W")? else { return }
-    // The list has the forms `first [width width]` and `first last width`.
+    // The list has the forms `first [width width]` and `first last width`. The widths of all the
+    // fonts have a limit. A glyph after the limit has the width of its font.
     let w = r.items(widths, false)
     let i: u64 = 0
-    while i + 1 < w.len() {
+    while i + 1 < w.len() && r.widths > 0 {
         let first = std.num.clamp(r.number(d, w[i])? ?? 0.0, 0.0, 65535.0).to_u32()
         let second = pdf.resolve_obj(d, mut r.doc, w[i + 1])?
         if pdf.arena_get(r.doc.arena, second) is .Array { .. } {
             for item in r.items(second, false) {
+                if r.widths == 0 { break }
                 let _ = f.widths.insert(first, (r.number(d, item)? ?? 0.0) / 1000.0)
                 first += 1
+                r.widths -= 1
             }
             i += 2
             continue
@@ -105,7 +108,7 @@ fn PdfReader.wide_font(mut r: PdfReader, d: [u8], id: pdf.ObjId, mut f: Font) fa
         if i + 2 >= w.len() { break }
         let last = std.num.clamp(r.number(d, second)? ?? 0.0, 0.0, 65535.0).to_u32()
         let width = (r.number(d, w[i + 2])? ?? 0.0) / 1000.0
-        while first <= last { let _ = f.widths.insert(first, width); first += 1 }
+        while first <= last && r.widths > 0 { let _ = f.widths.insert(first, width); first += 1; r.widths -= 1 }
         i += 3
     }
 }
