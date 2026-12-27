@@ -1,0 +1,36 @@
+# The blood bank on the first floor
+[fridge]
+low = 2
+high = 6
+alarm = "pager"
+
+[stock]
+minimum = 12
+order_at = "06:00"
+supplier = "city"
+
+[release]
+crossmatch = true
+max_units = 6
+hold = "72h"
+
+[report]
+send_to = "ward"
+every = "24h"
+
+[courier]
+name = "night van"
+stops = 5
+cold_box = true
+
+[label]
+size = "small"
+barcode = true
+
+[audit]
+keep = "10y"
+owner = "lab"
+review = "monthly"
+
+[access]
+staff = ["nurse", "lab"]

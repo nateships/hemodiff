@@ -13,8 +13,11 @@ const site = data.config.site ?? "https://hemodiff.nateships.dev";
 const install = "brew install --cask nateships/tap/hemodiff";
 const git = `git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'`;
 const gitUse = "git difftool --tool=hemodiff";
+const mergetool = `git config --global mergetool.hemodiff.cmd 'hemodiff --open --wait --label Ours --label Base --label Theirs -o "$MERGED" "$LOCAL" "$BASE" "$REMOTE"'
+git config --global mergetool.hemodiff.trustExitCode true`;
+const mergetoolUse = "git mergetool --tool=hemodiff";
 const agents =
-  "To compare files or directories, run `hemodiff OLD NEW`. It prints a unified diff and exits. The exit status is 0 for no differences, 1 for differences and 2 for an error. Do not use `--wait`: it waits for a person.";
+  "To compare files or directories, run `hemodiff OLD NEW`. It prints a unified diff and exits. The exit status is 0 for no differences, 1 for differences and 2 for an error. To merge three files, run `hemodiff OURS BASE THEIRS`: 0 is a complete merge and 1 is a merge with conflicts. Do not use `--wait`: it waits for a person.";
 
 const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
 ---
@@ -90,6 +93,25 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
           <p>If another program changes a file while you have unsaved text in it, hemodiff keeps your text and warns you before it replaces the file.</p>
         </div>
       </section>
+
+      <section class="merge">
+        <div class="wrap">
+          <h2>Merge with the result in the middle</h2>
+          <p>hemodiff merges every change that only one version has. Amber marks a conflict. Take the left version, the right version or both, or type the result yourself.</p>
+        </div>
+        <figure class="wrap window wide">
+          <div>
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <img
+              src="/merge.webp"
+              width="3120"
+              height="1640"
+              loading="lazy"
+              alt="The merge window with three versions of bank.toml. The result is between our version and their version, and two conflicts are amber."
+            />
+          </div>
+        </figure>
+      </section>
     </div>
 
     <Vessel fill="#FFF4E9" line="#FF3448" />
@@ -122,6 +144,7 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
           <tbody>
             <tr><th scope="row"><code>hemodiff old new</code></th><td>A unified diff of two files or two directories</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --stat old new</code></th><td>The number of changed lines for each file</td><td>Immediately</td></tr>
+            <tr><th scope="row"><code>hemodiff ours base theirs</code></th><td>A three-way merge, with the usual markers at each conflict</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --open old new</code></th><td>The window, for two files</td><td>Immediately</td></tr>
             <tr><th scope="row"><code>hemodiff --open --wait old new</code></th><td>The window, for two files</td><td>When you close the window</td></tr>
           </tbody>
@@ -135,10 +158,14 @@ const ribbon = Array.from({ length: 9 }, (_, i) => i * 17);
       <div class="wrap">
         <div>
           <h2>Use it with Git</h2>
-          <p>Add hemodiff as a difftool. Git deletes its temporary files when the tool returns, so this is the one place that needs <code>--wait</code>.</p>
+          <p>Add hemodiff as a difftool. Git deletes its temporary files when the tool returns, so the Git commands need <code>--wait</code>.</p>
           <Command text={git} label="Copy the Git configuration command" />
           <p>Then look at your changes in the window:</p>
           <Command text={gitUse} label="Copy the git difftool command" />
+          <p>To resolve merge conflicts, add it as a mergetool too:</p>
+          <Command text={mergetool} label="Copy the Git mergetool configuration" />
+          <p>Then start it when a merge stops:</p>
+          <Command text={mergetoolUse} label="Copy the git mergetool command" />
         </div>
         <div>
           <h2>Use it with agents</h2>
