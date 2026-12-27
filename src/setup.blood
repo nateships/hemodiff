@@ -1,7 +1,7 @@
 /// Git with hemodiff as its tool: the settings, and their text for a configuration file.
 ///
 /// `git difftool` and `git mergetool` get the text output, so they never wait for a person. The
-/// same commands with `--gui` open the window.
+/// same commands with `--gui` open the GUI.
 namespace hemodiff
 
 /// One setting of Git.
@@ -49,10 +49,10 @@ fn git_sets(program: str, window: bool) -> Vec<GitSet> {
     let out: Vec<GitSet> = []
     for (kind, tool, words) in [("diff", "difftool", two), ("merge", "mergetool", three)] {
         out.push(GitSet { key: "${kind}.tool", value: "hemodiff" })
-        if window { out.push(GitSet { key: "${kind}.guitool", value: "hemodiff-window" }) }
+        if window { out.push(GitSet { key: "${kind}.guitool", value: "hemodiff-gui" }) }
         // Without this, Git asks before each file.
         if kind == "diff" { out.push(GitSet { key: "difftool.prompt", value: "false" }) }
-        for name in ["hemodiff", "hemodiff-window"] {
+        for name in ["hemodiff", "hemodiff-gui"] {
             let opens = name != "hemodiff"
             if opens && !window { continue }
             out.push(GitSet { key: "${tool}.${name}.cmd", value: "${run} ${if opens { "--open --wait " } else { "" }}${words}" })

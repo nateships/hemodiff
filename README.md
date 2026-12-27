@@ -60,25 +60,27 @@ GUI is a separate process, so the command still returns immediately. Only
 `hemodiff --open --git` lists every change in the repository, and needs no
 configuration. See [Git changes](#git-changes).
 
-hemodiff is also a tool for `git difftool` and `git mergetool`. Git deletes its
-temporary files when the tool returns, so this configuration needs `--wait`:
+hemodiff is also a tool for `git difftool` and `git mergetool`. To add it to
+your Git configuration:
 
 ```sh
-git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'
-git difftool --tool=hemodiff
+hemodiff --git-setup show   # print the settings and the values that they replace
+hemodiff --git-setup on     # add them
+hemodiff --git-setup off    # go back to your old settings
 ```
 
-To resolve merge conflicts:
+The app has the same steps on its start screen and in its settings. If you keep
+your configuration in a dotfiles repository, copy the settings to it.
 
 ```sh
-git config --global mergetool.hemodiff.cmd 'hemodiff --open --wait --label Ours --label Base --label Theirs -o "$MERGED" "$LOCAL" "$BASE" "$REMOTE"'
-git config --global mergetool.hemodiff.trustExitCode true
-git mergetool --tool=hemodiff
+git difftool          # print the changes and exit
+git difftool --gui    # open each file in the GUI
+git mergetool --gui   # resolve conflicts in the GUI
 ```
 
-Keep `trustExitCode`. With it, git adds a file only when you saved it with no
-open conflicts. If a conflict is still open, git puts back the file that it had
-before the tool started.
+`git mergetool` without `--gui` takes the changes that do not overlap, and
+refuses a conflict. Then, if there are more files, Git itself asks if it must
+continue.
 
 ## The GUI
 

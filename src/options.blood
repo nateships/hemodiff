@@ -12,7 +12,7 @@ Usage: hemodiff [options] LEFT RIGHT
 hemodiff prints the differences and exits. With three files, it merges the
 changes from BASE to LEFT and from BASE to RIGHT, and prints the result.
 For images, it prints their sizes and how many of their pixels changed.
-It opens a window only when you use --open, so a script or an agent never
+It opens the GUI only when you use --open, so a script or an agent never
 waits for a person.
 
 Output
@@ -31,9 +31,9 @@ Merge
   -o, --output FILE      write the result to FILE
       --diff3            show the BASE text in each conflict
 
-Window (macOS)
-      --open             open the comparison in a window and return immediately.
-                         Without paths, select what to compare in the window
+GUI (macOS)
+      --open             open the comparison in the GUI and return immediately.
+                         Without paths, select what to compare in the GUI
       --git              with --open, list the changes in the Git repository from
                          REV (default HEAD) to the files on disk or to a second REV
       --wait             with --open, return when the window closes
@@ -143,7 +143,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
     if o.git {
         if !o.open && o.screenshot == "" { fail BadUsage { message: "--git needs --open. For text output, use 'git diff'" } }
         if paths.len() > 2 { fail BadUsage { message: "give two revisions at most, not ${paths.len()}" } }
-        if o.stat || o.brief || o.diff3 || o.output != "" || !o.labels.is_empty() { fail BadUsage { message: "--git has only comparison and window options" } }
+        if o.stat || o.brief || o.diff3 || o.output != "" || !o.labels.is_empty() { fail BadUsage { message: "--git has only comparison and GUI options" } }
         o.left = if paths.is_empty() { "HEAD" } else { paths[0].clone() }
         if paths.len() == 2 { o.right = paths[1].clone() }
         return o
@@ -160,7 +160,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
     if o.labels.len() > paths.len() { fail BadUsage { message: "use --label one time for each path at most" } }
     if o.wait && !o.open { fail BadUsage { message: "--wait needs --open" } }
     if !merge && (o.output != "" || o.diff3) { fail BadUsage { message: "--output and --diff3 are for a merge of three files" } }
-    if merge && o.open && o.output == "" { fail BadUsage { message: "a merge in a window needs --output FILE" } }
+    if merge && o.open && o.output == "" { fail BadUsage { message: "a merge in the GUI needs --output FILE" } }
     if merge && compares { fail BadUsage { message: "a merge has no comparison options" } }
     o.left = paths[0].clone()
     if merge { o.base = paths[1].clone() }

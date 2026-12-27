@@ -52,7 +52,7 @@ test("off gives the old settings back", async (t) => {
   await hemo("off");
   assert.equal(await git(home, env, "config", "--get-all", "diff.tool"), "first\nsecond one\n");
   assert.equal(await git(home, env, "config", "difftool.hemodiff.cmd"), 'my "$LOCAL" command\n');
-  assert.doesNotMatch(read(), /hemodiff-window|mergetool|prompt/);
+  assert.doesNotMatch(read(), /hemodiff-gui|mergetool|prompt/);
   assert.match(read(), /# My settings\n\[user\]\n\tname = Someone # a comment\n/);
   const again = await run(hemodiff, ["--git-setup", "off"], { cwd: home, env });
   assert.equal(again.code, 2);
@@ -109,5 +109,5 @@ test("git difftool prints and never asks after the setup", async (t) => {
   assert.match(out, /^--- a\/a\.txt\n\+\+\+ b\/a\.txt\n/);
   assert.match(out, /-three\n\+changed\n/);
   const tool = await run("git", ["config", "diff.guitool"], { cwd, env });
-  assert.equal(tool.out, mac ? "hemodiff-window\n" : "");
+  assert.equal(tool.out, mac ? "hemodiff-gui\n" : "");
 });

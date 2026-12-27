@@ -23,7 +23,7 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
         let o = parse(args)?
         if o.open || o.screenshot.len > 0 {
             // Stop here, because --open starts a separate process that cannot report the problem.
-            if std.os.linux() { fail BadUsage { message: "the window needs macOS. Without --open, hemodiff prints the result" } }
+            if std.os.linux() { fail BadUsage { message: "the GUI needs macOS. Without --open, hemodiff prints the result" } }
             return .Window(move o)
         }
         if o.git_setup != "" { return .Setup(o.git_setup.clone()) }

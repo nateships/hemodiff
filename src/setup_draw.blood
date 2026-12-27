@@ -18,7 +18,7 @@ fn draw_setup(d: Desk, w: f32, mut v: ui.View<Msg>) {
         let pad = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: 24.0, right: EDGE, bottom: 0.0 } })
         v.col("words", ui.Box { style: pad, w: .Fill, h: .Fixed { pt: SETUP_TOP }, gap: 6.0 }) { mut v =>
             v.text_box("title", "Use hemodiff with Git", .Fill, .Fixed { pt: 26.0 }, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) }))
-            v.text_box("about", "git difftool and git mergetool print and exit, so scripts never wait. With --gui, they open this window. The file is ${s.file}.", .Fill, .Fixed { pt: CELL_H }, ash)
+            v.text_box("about", "git difftool and git mergetool print and exit, so scripts never wait. With --gui, they open this app.", .Fill, .Fixed { pt: CELL_H }, ash)
         }
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: h } }) { mut v => setup_rows(t, s, w, h, mut v) }
@@ -33,7 +33,7 @@ fn draw_setup(d: Desk, w: f32, mut v: ui.View<Msg>) {
         }
         let foot = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
         v.row("footer", ui.Box { style: foot, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
-            let words = if s.note != "" { s.note.clone() } else if s.done() { "Git uses hemodiff." } else { "Nothing changes before you select “Use hemodiff”." }
+            let words = if s.note != "" { s.note.clone() } else if s.done() { "Git uses hemodiff." } else { "The settings go to ${home_path(d.start.home, s.file)}, only after you select “Use hemodiff”." }
             v.text_box("note", words, .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
         }
     }
@@ -59,7 +59,7 @@ fn Setup.scroll(mut s: Setup, by: f32, h: f32) {
 priv fn setup_rows(t: Theme, s: Setup, w: f32, h: f32, mut v: ui.View<Msg>) {
     let font = ui.Font.sized(12.0, ui.FACE_MONO)
     let left = EDGE + std.num.min<f32>(w * 0.27, 310.0)
-    let room = std.num.max<f32>(w - left - EDGE, 80.0)
+    let room = std.num.max<f32>(w - left - EDGE - 6.0, 80.0)
     let columns = std.num.max((room / (v.measure_text(TEN, font) / 10.0)).to_u64(), 10)
     let y: f32 = 8.0 - s.top
     for g in s.sets {

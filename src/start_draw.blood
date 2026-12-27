@@ -42,10 +42,15 @@ priv fn slot_ink(s: Start, i: u64) -> ui.Color {
 /// Ivory is much brighter than the blood, so its color is weaker.
 priv fn strength(s: Start, i: u64) -> f32 { if s.merges() && i == 1 { 0.4 } else { 1.0 } }
 
+/// A path with `~` for the home folder.
+fn home_path(home: str, path: str) -> str {
+    if home != "" && (path == home || path.starts_with("${home}/")) { "~${path[home.len..path.len]}" } else { path.clone() }
+}
+
 /// A folder with `~` for the home folder. A long path loses its start, because its end is what makes
 /// two paths different.
 priv fn short_path(s: Start, path: str, font: ui.Font, width: f32, mut v: ui.View<Msg>) -> str {
-    let short = if s.home != "" && (path == s.home || path.starts_with("${s.home}/")) { "~${path[s.home.len..path.len]}" } else { path.clone() }
+    let short = home_path(s.home, path)
     if v.measure_text(short, font) <= width { return short }
     let from: u64 = 1
     while from < short.len {

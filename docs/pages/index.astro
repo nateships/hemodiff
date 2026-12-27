@@ -15,12 +15,10 @@ const description =
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
 
 const install = "brew install --cask nateships/tap/hemodiff";
-const git = `git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'`;
+const git = "hemodiff --git-setup on";
 const gitView = "hemodiff --open --git";
-const gitUse = "git difftool --tool=hemodiff";
-const mergetool = `git config --global mergetool.hemodiff.cmd 'hemodiff --open --wait --label Ours --label Base --label Theirs -o "$MERGED" "$LOCAL" "$BASE" "$REMOTE"'
-git config --global mergetool.hemodiff.trustExitCode true`;
-const mergetoolUse = "git mergetool --tool=hemodiff";
+const gitUse = "git difftool --gui";
+const mergetoolUse = "git mergetool --gui";
 const agents =
   "To compare files or directories, run `hemodiff OLD NEW`. It prints a unified diff and exits. The exit status is 0 for no differences, 1 for differences and 2 for an error. To merge three files, run `hemodiff OURS BASE THEIRS`: 0 is a complete merge and 1 is a merge with conflicts. Do not use `--wait`: it waits for a person.";
 
@@ -168,7 +166,7 @@ const [, venous, , , , signal] = blood;
           </div>
           <div role="tabpanel" id="mergetool" aria-labelledby="tab-mergetool" hidden>
             <p>Add it one time:</p>
-            <Command text={mergetool} label="Copy the Git mergetool configuration" />
+            <Command text={git} label="Copy the Git mergetool configuration" />
             <p>Then resolve conflicts:</p>
             <Command text={mergetoolUse} label="Copy the git mergetool command" />
           </div>

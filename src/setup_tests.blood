@@ -7,11 +7,11 @@ priv fn value_of(sets: Vec<GitSet>, key: str) -> str {
 
 test "Git gets a text tool and a window tool" {
     let sets = git_sets("/Applications/it's/hemodiff", true)
-    assert value_of(sets, "diff.tool") == "hemodiff" && value_of(sets, "diff.guitool") == "hemodiff-window"
+    assert value_of(sets, "diff.tool") == "hemodiff" && value_of(sets, "diff.guitool") == "hemodiff-gui"
     assert value_of(sets, "difftool.hemodiff.cmd") == "'/Applications/it'\\''s/hemodiff' --label \"a/$$MERGED\" --label \"b/$$MERGED\" \"$$LOCAL\" \"$$REMOTE\""
     // Only the window tool can wait for a person.
-    for s in sets { assert s.value.contains("--wait") == (s.key.contains("-window") && s.key.ends_with(".cmd")) }
-    for s in git_sets("/usr/bin/hemodiff", false) { assert !s.key.contains("gui") && !s.key.contains("window") }
+    for s in sets { assert s.value.contains("--wait") == (s.key.contains("-gui") && s.key.ends_with(".cmd")) }
+    for s in git_sets("/usr/bin/hemodiff", false) { assert !s.key.contains("gui") }
 }
 
 test "the text of the settings has each section one time and the old values" {

@@ -26,7 +26,6 @@ const screens = {
   wipe: ["--view", "wipe", "images/before.png", "images/after.png"],
   changes: ["--view", "changes", "images/before.png", "images/after.png"],
   start: ["--start"],
-  setup: ["--start", "--setup-page"],
 };
 
 if (mac) {

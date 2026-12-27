@@ -21,7 +21,7 @@ priv fn git(dir: str, args: Vec<str>) -> Vec<u8> needs { std.sys.Process } fails
     for arg in ["-C", dir.clone(), "--literal-pathspecs", "--no-optional-locks"] { std.sys.arg(mut cmd, arg) }
     for arg in args { std.sys.arg(mut cmd, arg) }
     let out = std.sys.run_bytes(cmd, BLOB_LIMIT)?
-    if out.truncated { fail BadUsage { message: "the file in Git is too large for the window" } }
+    if out.truncated { fail BadUsage { message: "the file in Git is too large for the GUI" } }
     if !(out.status is .Code(0)) { fail BadUsage { message: std.text.trim(std.text.from_utf8_lossy(out.stderr.view_of())).clone() } }
     out.stdout
 }
