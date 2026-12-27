@@ -2,6 +2,7 @@
 namespace hemodiff
 
 pub extern service ShellSys {
+    fn window() -> u32 = "hemodiff_shell_window"
     fn prepare() -> i32 = "hemodiff_shell_prepare"
     fn install() = "hemodiff_shell_install"
     fn next(mut x: f32, mut len: u64) -> u32 = "hemodiff_shell_next"

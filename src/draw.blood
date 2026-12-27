@@ -78,7 +78,7 @@ fn area_input(g: Geo, drags: bool, mut v: ui.View<Msg>) {
             }
             // The window has its own bindings for these keys.
             .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
-            .Key { key, .. } => .Send(.Key { g, key, mods: e.mods })
+            .Key { key, .. } => { let (key, mods) = key_in(key, e.mods); .Send(.Key { g, key, mods }) }
             .Text { text } => .Send(.Text { g, text: text.clone() })
             _ => .Pass
         }
@@ -587,8 +587,8 @@ fn foot(t: Theme, g: Geo, move f: Foot, mut v: ui.View<Msg>) {
     let options_w: ui.Sizing = if chips_w > (g.w - 218.0) / 2.0 { .Fixed { pt: chips_w } } else { .Fill }
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
         // A narrow window has no space for the keys.
-        if f.note == "" { v.text_box("keys", if g.w < 1100.0 { "" } else { f.keys }, .Fill, .Hug, keys) }
-        else { v.text_box("note", f.note, .Fill, .Hug, note) }
+        if f.note == "" { v.text_box("keys", if g.w < 1100.0 { "" } else { key_names(f.keys) }, .Fill, .Hug, keys) }
+        else { v.text_box("note", key_names(f.note), .Fill, .Hug, note) }
         v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
             step_button(t, "previous", "Previous ${f.step}", .Previous, .Step { n: -1 }, mut v)
             v.text_box("count", f.count, .Fixed { pt: 120.0 }, .Hug, middle)

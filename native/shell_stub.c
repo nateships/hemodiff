@@ -1,5 +1,27 @@
-// The window is only for macOS. Other systems have no events.
+// Linux. The window has no menus and no events from outside of it yet.
+#define _POSIX_C_SOURCE 200809L  // unsetenv
+#include <stdlib.h>
+#include <string.h>
 #include "shell.h"
+
+static bool is_set(const char *name) {
+    const char *value = getenv(name);
+    return value != NULL && value[0] != 0;
+}
+
+uint32_t hemodiff_shell_window(void) {
+// The static build has no desktop libraries, so the toolkit cannot open a window.
+#if __has_include(<wayland-client.h>)
+    if (!is_set("WAYLAND_DISPLAY") && !is_set("DISPLAY")) return 2;
+    // GNOME draws no title bar for a Wayland window, and the toolkit does not
+    // draw one. An X11 window gets the title bar of GNOME.
+    const char *desktop = getenv("XDG_CURRENT_DESKTOP");
+    if (desktop != NULL && strstr(desktop, "GNOME") != NULL && is_set("DISPLAY")) unsetenv("WAYLAND_DISPLAY");
+    return 1;
+#else
+    return 0;
+#endif
+}
 
 int32_t hemodiff_shell_prepare(void) { return -1; }
 

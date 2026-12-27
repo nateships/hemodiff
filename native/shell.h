@@ -45,6 +45,10 @@ enum {
     HEMO_ANSWER = 37,    // the answer to the check. `x` is the HTTP status, and the paths have the newest release
 };
 
+// Returns 0 if this build has no window, 1 if it can open one, or 2 if there is
+// no display. Call this one time, before everything else.
+uint32_t hemodiff_shell_window(void);
+
 // Get ready for the files that Finder gives to the app. Call this one time,
 // before the first window. The result is a file descriptor that is readable
 // after an event, or -1.

@@ -37,7 +37,7 @@ pub fn draw_start(s: Start, w: f32, typing: bool, mut v: ui.View<Msg>) {
                 match e.kind {
                     // The window has its own bindings for these keys.
                     .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass
-                    .Key { key, .. } => .Send(.Key { g, key, mods: e.mods })
+                    .Key { key, .. } => { let (key, mods) = key_in(key, e.mods); .Send(.Key { g, key, mods }) }
                     .Text { text } => .Send(.Text { g, text: text.clone() })
                     _ => .Pass
                 }
@@ -224,7 +224,7 @@ priv fn start_foot(s: Start, w: f32, mut v: ui.View<Msg>) {
     let keys = v.style(ui.Style { color: .Some(s.theme.ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center, gap: 8.0 }) { mut v =>
         v.text_box("note", if s.note == "" { "Version ${VERSION}" } else { s.note.clone() }, .Fill, .Hug, note)
-        v.text_box("keys", if w < 1000.0 && s.note != "" { "" } else { "⌘O open   ⌘V paste   ↑↓ recent   Esc clear" }, .Fixed { pt: 330.0 }, .Hug, keys)
+        v.text_box("keys", if w < 1000.0 && s.note != "" { "" } else { key_names("⌘O open   ⌘V paste   ↑↓ recent   Esc clear") }, .Fixed { pt: 330.0 }, .Hug, keys)
         settings_button(s.theme, mut v)
     }
 }

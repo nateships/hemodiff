@@ -195,6 +195,8 @@ static void install_compare_menu(void) {
     add_menu(menu, 4);
 }
 
+uint32_t hemodiff_shell_window(void) { return 1; }
+
 int32_t hemodiff_shell_prepare(void) {
     if (pipe(g_pipe) != 0) return -1;
     for (int i = 0; i < 2; i++) {

@@ -1,0 +1,36 @@
+/// The keys of the window on each system. The state uses the keys of macOS, so on Linux the input
+/// becomes those keys, and the texts name the keys of a Linux keyboard. The toolkit already gives
+/// Ctrl as `cmd` on Linux.
+namespace hemodiff
+
+/// A key of this keyboard as the key that the state knows.
+fn key_in(key: ui.KeyIn, mods: ui.Mods) -> (ui.KeyIn, ui.Mods) { if std.os.linux() { linux_key(key, mods) } else { (key, mods) } }
+
+/// The names of the keys in `text`, for this keyboard.
+fn key_names(text: str) -> str { if std.os.linux() { linux_names(text) } else { text.clone() } }
+
+fn linux_key(key: ui.KeyIn, mods: ui.Mods) -> (ui.KeyIn, ui.Mods) {
+    let shift = mods.shift
+    if mods.opt && !mods.cmd && !mods.ctrl {
+        // Many desktops use Ctrl+Alt with an arrow to change the workspace.
+        match key { .Up | .Down | .Left | .Right => return (key, ui.Mods { cmd: true, opt: true, shift }), _ => {} }
+    }
+    if mods.cmd && !mods.opt && !mods.ctrl {
+        match key {
+            .Left | .Right | .Backspace | .Delete => return (key, ui.Mods { opt: true, shift })
+            .Home => return (.Up, mods)
+            .End => return (.Down, mods)
+            .Char { .. } if letter(key, 'y') => { let z: u8 = 'z'; return (.Char { ch: z.to_u32() }, ui.Mods { cmd: true, shift: true }) }
+            _ => {}
+        }
+    }
+    (key, mods)
+}
+
+fn linux_names(text: str) -> str {
+    let out = text.clone()
+    for (mac, linux) in [("⌥⌘E", "Ctrl+Alt+E"), ("⌥⌘⏎", "Ctrl+Alt+Enter"), ("⌥⌘", "Alt+"), ("⌘", "Ctrl+"), ("⏎", "Enter"), ("⇧", "Shift"), ("⇞ ⇟", "PgUp PgDn")] {
+        out = std.text.replace(out, mac, linux)
+    }
+    out
+}
