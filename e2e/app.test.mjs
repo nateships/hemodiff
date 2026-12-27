@@ -57,6 +57,16 @@ test("shows the values of data files, and saves the text", options, async (t) =>
   assert.equal(read("old.yml"), "x1: 2\nb: 1\n");
 });
 
+test("opens tables as tables, and edits their text", options, async (t) => {
+  // A key in the table changes nothing. After alt+cmd+e the keys go to the text.
+  const { cwd, env, read } = setup(t, "x alt+cmd+e x cmd+s cmd+w");
+  writeFileSync(join(cwd, "a.csv"), "name,n\nAda,1\n");
+  writeFileSync(join(cwd, "b.csv"), "name,n\nAda,2\n");
+  const r = await run(hemodiff, ["--open", "--wait", "a.csv", "b.csv"], { cwd, env, timeout });
+  assert.deepEqual(r, { code: 0, out: "", err: "" });
+  assert.equal(read("a.csv"), "name,n\nxAda,1\n");
+});
+
 test("--open returns while the window is open", options, async (t) => {
   const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+right cmd+s cmd+w");
   const r = await run(hemodiff, ["--open", "old.txt", "new.txt"], { cwd, env });

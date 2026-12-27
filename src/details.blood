@@ -10,20 +10,22 @@ pub struct Jump { pub pane: u64, pub text: str = "" }
 
 /// The languages of the menu: the label, and the name for `syntax.start`. The first item uses the
 /// name of the file.
-const LANGUAGES: [(str, str); 15] = [
+const LANGUAGES: [(str, str); 18] = [
     ("Automatic", ""), ("Plain text", "plain"), ("Blood", "blood"), ("C/C++", "cpp"), ("Diff", "diff"), ("JS/TS", "tsx"), ("JSON", "json")
-    ("Kotlin", "kotlin"), ("Python", "python"), ("Rust", "rust"), ("Shell", "sh"), ("SQL", "sql"), ("Swift", "swift"), ("YAML/TOML", "toml"), ("Code", "generic")
+    ("Kotlin", "kotlin"), ("Python", "python"), ("Rust", "rust"), ("Shell", "sh"), ("SQL", "sql"), ("Swift", "swift"), ("YAML", "yaml"), ("TOML", "toml"), ("CSV", "csv"), ("TSV", "tsv"), ("Code", "generic")
 ]
 
 /// The name for `syntax.start`: the choice of the user, or the language of the file.
-fn Pane.lexer_name(p: Pane) -> str { if p.language != "" { p.language.clone() } else { language_of(p.path, p.doc.text()) } }
+fn Pane.lexer_name(p: Pane) -> str { if p.language != "" { p.language.clone() } else if p.data() != "" { p.data() } else { language_of(p.path, p.doc.text()) } }
 
-/// The label of the language that gives the colors.
+/// The label of the type of a text: its data format, or the language that gives the colors.
 fn Pane.language_label(p: Pane) -> str {
+    let kind = if p.data() != "" { p.data() } else { p.language.clone() }
+    if data_kind(".${kind}") != "" { return std.text.ascii_upper_str(kind) }
     match syntax.lang_from_name(p.lexer_name()) {
         .Plain => "Plain text", .Generic => "Code", .Blood => "Blood", .Rust => "Rust", .Swift => "Swift", .Kotlin => "Kotlin"
         .WebScript => "JS/TS", .Python => "Python", .Shell => "Shell", .Json => "JSON", .C => "C/C++", .Sql => "SQL"
-        .Config => "YAML/TOML", .Diff => "Diff"
+        .Config => "Config", .Diff => "Diff"
     }
 }
 
@@ -44,6 +46,7 @@ fn App.speak(mut a: App, choice: u64) {
     for p in 0..a.panes.len() {
         if p != a.menu && a.panes[p].language_label() != before { continue }
         a.panes[p].language = LANGUAGES[choice].1.clone()
+        a.panes[p].detect()
         a.panes[p].read_colors()
     }
     a.note = if a.theme.colors { "" } else { "The syntax colors are off in the settings." }

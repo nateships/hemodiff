@@ -1,0 +1,54 @@
+namespace hemodiff
+
+priv fn both(a: str, b: str) -> Values fails { BadUsage } { data_values(a, b, ("csv", "csv"), "a.csv", "b.csv")? }
+
+test "a table has its columns in line, and numbers are on the right" {
+    let v = both("name,n\nAda,5\nBo,12\n", "name,n\nAda,5\nBo,7\n")?
+    assert v.table && v.head
+    assert v.left == "name │  n\n─────┼───\nAda  │  5\nBo   │ 12\n"
+    assert v.right == "name │  n\n─────┼───\nAda  │  5\nBo   │  7\n"
+}
+
+test "columns with a new order or a new column stay in the same place" {
+    let moved = both("a,b,c\nx,y,z\n", "c,a,b\nz,x,y\n")?
+    assert moved.left == moved.right
+    let more = both("a,b\nx,y\n", "a,new,b\nx,1,y\n")?
+    assert more.left == "a │     │ b\n──┼─────┼──\nx │     │ y\n"
+    assert more.right == "a │ new │ b\n──┼─────┼──\nx │   1 │ y\n"
+    // Without names, a column has the place that the file gives it.
+    let plain = both("1,2\n3,4\n", "2,1\n3,4\n")?
+    assert !plain.head && plain.left == "1 │ 2\n3 │ 4\n" && plain.right == "2 │ 1\n3 │ 4\n"
+}
+
+test "quotes and separators do not change a table, but its spaces do" {
+    let same = both("a,b\n\"x\",\"1;2\"\n", "a;b\r\nx;\"1;2\"\r\n")?
+    assert same.left == same.right
+    let space = both("a,b\nx,y\n", "a,b\nx,y \n")?
+    assert space.left != space.right && space.right.contains("\"y \"")
+    let text = both("a,b\nx,\"one\ntwo │ \"\"3\"\"\"\n", "")?
+    assert text.left.contains("x │ \"one\\ntwo \\u2502 \\\"3\\\"\"\n") && text.right == ""
+    let tabs = data_values("a\tb\n1,5\t2\n", "a,b\n\"1,5\",2\n", ("tsv", "csv"), "a.tsv", "b.csv")?
+    assert tabs.left == tabs.right
+}
+
+test "a long cell does not make each row long" {
+    let v = both("a,b\n${std.text.repeat("x", 500)},1\ny,2\n", "")?
+    assert v.left.len < 1000
+}
+
+test "a table that is not correct is an error, and so is a table and a different format" {
+    let one = try { let _ = both("a,b\n\"x,1\n", "")?; "" } catch { BadUsage { message } => message.clone() }
+    assert one == "a.csv is not a correct table: the quote on line 2 has no end"
+    let two = try { let _ = data_values("a,b\n", "{}", ("csv", "json"), "a.csv", "b.json")?; "" } catch { BadUsage { message } => message.clone() }
+    assert two == "only one of a.csv and b.json is a table"
+}
+
+test "the marks are on full cells of the same row" {
+    let a = "7 │ Ada │ 5.0\n8 │ Bo  │ 1.0\n"
+    let b = "8 │ Bo  │ 1.5\n9 │ Cy  │ 2.0\n"
+    let w = Words {}
+    mark_cells(a, 100, b, 0, mut w)
+    assert w.left.len() == 1 && w.right.len() == 1
+    assert a[w.left[0].start - 100..w.left[0].end - 100] == "1.0"
+    assert b[w.right[0].start..w.right[0].end] == "1.5"
+}

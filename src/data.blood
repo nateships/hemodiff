@@ -28,6 +28,8 @@ fn data_kind(path: str) -> str {
         "json" | "jsonc" | "json5" | "jsonl" | "ndjson" | "geojson" | "webmanifest" => "json"
         "yaml" | "yml" => "yaml"
         "toml" => "toml"
+        "csv" => "csv"
+        "tsv" | "tab" => "tsv"
         "lock" => if leaf == "cargo.lock" || leaf == "poetry.lock" || leaf == "uv.lock" { "toml" } else if leaf == "composer.lock" { "json" } else { "" }
         _ => ""
     }
@@ -35,20 +37,53 @@ fn data_kind(path: str) -> str {
 
 /// The formats of two sides. A side without a format of its own, such as /dev/null, has the format
 /// of the other side.
-fn data_kinds(left: str, right: str) -> (str, str) {
-    let a = data_kind(left)
-    let b = data_kind(right)
+fn both_kinds(a: str, b: str) -> (str, str) {
     (if a == "" { b.clone() } else { a.clone() }, if b == "" { a.clone() } else { b.clone() })
+}
+
+/// Do not search a very large text for its format.
+priv const SEARCH_MAX: u64 = 4_194_304
+
+/// The data format of a text, or nothing. The name of the file decides if it is the name of a known
+/// format or language. If not, the content decides, because a file from a pipe or a program often
+/// has a name that tells nothing.
+fn kind_of(path: str, file: str) -> str {
+    let named = data_kind(path)
+    if named != "" || language_of(path, file) != "" || file.len > SEARCH_MAX { return named }
+    let text = std.text.trim(without_mark(file)).clone()
+    if text == "" { return "" }
+    let first = text.byte(0)
+    if first == '{' || first == '[' {
+        let docs: Vec<Fact> = try { json_facts(text)? } catch { std.json.Bad { .. } => [] }
+        if holds_data(docs) { return "json" }
+    }
+    // A text in Markdown can also start with three dashes, but it has more than data.
+    if text.starts_with("---\n") || text.starts_with("%YAML") {
+        let docs: Vec<Fact> = try { yaml_facts(text)? } catch { yaml.Error { .. } | TooLarge => [] }
+        if holds_data(docs) { return "yaml" }
+    }
+    if text.contains("=") {
+        let docs: Vec<Fact> = try { toml_facts(text)? } catch { toml.Error { .. } => [] }
+        if holds_data(docs) { return "toml" }
+    }
+    if looks_like_table(text) { "csv" } else { "" }
+}
+
+priv fn holds_data(docs: Vec<Fact>) -> bool {
+    for d in docs { if !(d is .Map { .. } || d is .List { .. }) { return false } }
+    !docs.is_empty()
 }
 
 /// The options that apply to a comparison by meaning. The spaces at the start of a line show what
 /// a value belongs to, so they always count.
 fn meant(o: diff.Options) -> diff.Options { diff.Options { ignore_case: o.ignore_case } }
 
+/// The mark at the start of a file is not data.
+fn without_mark(file: str) -> str { if file.starts_with("\u{FEFF}") { file[3..file.len].clone() } else { file.clone() } }
+
 /// The text that shows the meaning of a data file.
 fn meaning_of(file: str, kind: str, name: str) -> str fails { BadUsage } {
-    // The mark at the start of a file is not data.
-    let text = if file.starts_with("\u{FEFF}") { file[3..file.len].clone() } else { file.clone() }
+    let text = without_mark(file)
     if std.text.trim(text) == "" { return "" }
     let docs = match kind {
         "json" => try { json_facts(text)? } catch {

@@ -245,6 +245,7 @@ priv fn pane(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
                         color: if a.active == p && r.line == here { a.theme.text() } else { a.theme.ash().with_alpha(0.75) }
                     })
                 }
+                if a.head && a.top(p) > 0.0 { names(a.theme, g, "", 0.0, number_w, mut v) }
             }
             v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => text_of(a, g, p, rows, mut v) }
         }
@@ -298,6 +299,16 @@ priv fn text_of(a: App, g: Geo, p: u64, rows: Vec<RowPart>, mut v: ui.View<Msg>)
         let x = 0.0 - a.scroll_x - r.col.to_f32() * g.cell_w
         text_part(a.theme, a.panes[p].line_text(r.line), r, colors, a.panes[p].tab, x, a.row_y(p, r.row), g.cell_w, width, mut v)
     }
+    if a.head && a.top(p) > 0.0 { names(a.theme, g, a.panes[p].line_text(0), a.scroll_x, width, mut v) }
+}
+
+/// The names of the columns stay at the top of a table. They have their own layer, because all the
+/// texts of one layer are above its colors.
+priv fn names(t: Theme, g: Geo, line: str, scroll_x: f32, width: f32, mut v: ui.View<Msg>) {
+    let layer = v.style(ui.Style { bg: .Some(t.raised()), clip_children: true })
+    v.stack("names", ui.Box { style: layer, w: .Fill, h: .Fixed { pt: g.cell_h } }) { mut v =>
+        text_line(t, line, [], 4, 0.0 - scroll_x, 0.0, g.cell_w, width, mut v)
+    }
 }
 
 /// The color behind a changed word. In the result of a merge, the words of the two versions can
@@ -350,6 +361,8 @@ priv fn text_part(t: Theme, line: str, r: RowPart, colors: Vec<syntax.Span>, tab
             i = next_char(line, start)
             col += cell_width(line, start, i, col, tab)
             if line.byte(start) == '\t' { continue }
+            // The lines of a table are quiet.
+            if line[start..i] == "│" || line[start..i] == "─" || line[start..i] == "┼" { color = t.ash().with_alpha(0.5) }
         } else {
             // The next character can be a mark that joins the last ASCII letter.
             col += i - start
@@ -503,9 +516,9 @@ priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
     let chips: Vec<Chip> = []
-    if a.has_meaning() { chips.push(Chip { label: "By meaning", width: 88.0, on: a.meaning, msg: .Meaning }) }
+    if a.has_meaning() { chips.push(Chip { label: if a.has_table() { "Table" } else { "By meaning" }, width: if a.has_table() { 56.0 } else { 88.0 }, on: a.meaning, msg: .Meaning }) }
     if !a.merges() && !a.meaning { chips.push(space_chip(!(a.compare.space is .Exact))) }
-    chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } })
+    if !a.table { chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } }) }
     chips.push(Chip { label: "Find", width: 50.0, on: a.find.open, msg: if a.find.open { .Find { what: .Close } } else { .Find { what: .Open } } })
     foot(a.theme, g, Foot { note: text, count: counter(a), keys, step: "change", chips }, mut v)
 }
