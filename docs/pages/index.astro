@@ -9,12 +9,11 @@ import Vessel from "../components/Vessel.astro";
 import "../components/page.css";
 
 const github = "https://github.com/nateships/hemodiff";
-// Each sentence is on its own line.
-const tagline = ["Diff anything.", "It’s in our blood."];
+const tagline = "Diff anything.";
 // Only what the current release compares.
 const things = "Text, folders, Git changes, merges and images.";
 const about = "The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.";
-const title = `hemodiff: ${tagline.join(" ")}`;
+const title = `hemodiff: ${tagline}`;
 const description = `${things} ${about}`;
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
 
@@ -29,7 +28,7 @@ const agents =
 // Blood is dark in a vein and bright in an artery. The page goes from the first
 // color to the last.
 const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"];
-const [, venous, , , , signal] = blood;
+const venous = blood[1];
 ---
 
 <!doctype html>
@@ -49,6 +48,8 @@ const [, venous, , , , signal] = blood;
     <meta property="og:description" content={description} />
     <meta property="og:image" content={`${site}/og.png`} />
     <meta name="twitter:card" content="summary_large_image" />
+    {/* Vercel Web Analytics. Vercel serves this file, so a local build does not have it. */}
+    {import.meta.env.PROD && <script is:inline defer src="/_vercel/insights/script.js" />}
     <noscript><style is:inline>[role="tablist"] { display: none !important } [role="tabpanel"] { grid-area: auto !important; visibility: visible !important }</style></noscript>
   </head>
   <body>
@@ -61,26 +62,25 @@ const [, venous, , , , signal] = blood;
         </nav>
       </header>
 
-      <main class="wrap intro">
-        <h1>{tagline[0]} <br />{tagline[1]}</h1>
-        <p><strong>{things}</strong> {about}</p>
-        <div class="install">
+      <main class="wrap stage">
+        <div class="intro">
+          <div class="tagline">
+            <svg class="stream" viewBox="0 0 1440 900" aria-hidden="true">
+              {blood.map((color, i) => (
+                <path stroke={color} style={`--i: ${i}`} d={`M3000 ${40 + i * 46}H1330C1010 ${40 + i * 46} 1010 ${560 + i * 46} 560 ${560 + i * 46}H-1560`} />
+              ))}
+            </svg>
+            <h1>{tagline}</h1>
+          </div>
+          <p class="made">Written in <a href="https://blood-lang.org">Blood</a>, a compiled programming language.</p>
+          <p><strong>{things}</strong> {about}</p>
           <Command text={install} label="Copy the Homebrew install command" />
-          <p>
-            Or download <a href={`${github}/releases/latest/download/hemodiff.dmg`}>hemodiff.dmg</a>.
-            For macOS 15 or later on Apple silicon.
-            On Linux, <a href={`${github}#install-on-linux`}>install the CLI</a> without the GUI.
+          <p class="other">
+            Or download <a href={`${github}/releases/latest/download/hemodiff.dmg`}>hemodiff.dmg</a> for macOS 15 or later on Apple silicon.
+            On Linux, <a href={`${github}#install-on-linux`}>install the CLI</a>.
           </p>
         </div>
-      </main>
-
-      <div class="stage">
-        <svg class="stream" viewBox="0 0 1440 900" aria-hidden="true">
-          {blood.map((color, i) => (
-            <path stroke={color} style={`--i: ${i}`} d={`M3000 ${40 + i * 52}H1330C1010 ${40 + i * 52} 1010 ${560 + i * 52} 560 ${560 + i * 52}H-1560`} />
-          ))}
-        </svg>
-        <div class="wrap showcase">
+        <div class="showcase">
           <div class="controls">
             <Tabs label="The window" tabs={{ files: "Files", folders: "Folders", merge: "Merge", images: "Images", start: "Start" }} />
             <fieldset class="tabs look">
@@ -127,68 +127,58 @@ const [, venous, , , , signal] = blood;
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
 
     <Vessel layers={["#2a0a12", venous]} />
     <Speed script={`${github}/tree/main/scripts`} />
     <div class="onto-ivory"><Vessel layers={[...blood.slice(2), "#fff4e9"]} flip /></div>
 
-    <section class="exits">
+    <section class="exits" id="setup">
       <div class="wrap">
         <div class="lead">
           <h2>It never waits for a person</h2>
-          <p>An agent that opens a diff window is stuck until someone closes it. The hemodiff CLI prints and exits, with the same exit status as <code>diff</code>.</p>
-          <p>The part that prints text has no permission to open the GUI. The Blood compiler checks that on every build.</p>
+          <p>An agent that opens a diff window is stuck until someone closes it. The hemodiff CLI prints and exits, with the same exit status as <code>diff</code>. It has no permission to open the GUI, and the Blood compiler checks that on every build.</p>
+          <h3>Use it with</h3>
+          <Tabs label="Use it with" tabs={{ agents: "Agents", changes: "Git changes", difftool: "git difftool", mergetool: "git mergetool" }} />
+          <div class="panels">
+            <div role="tabpanel" id="agents" aria-labelledby="tab-agents">
+              <p>Put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
+              <Command text={agents} label="Copy the agent instructions" />
+            </div>
+            <div role="tabpanel" id="changes" aria-labelledby="tab-changes" hidden>
+              <p>See every change in a repository:</p>
+              <Command text={gitView} label="Copy the hemodiff command for Git" />
+            </div>
+            <div role="tabpanel" id="difftool" aria-labelledby="tab-difftool" hidden>
+              <p>Add it one time:</p>
+              <Command text={git} label="Copy the Git configuration command" />
+              <p>Then compare:</p>
+              <Command text={gitUse} label="Copy the git difftool command" />
+            </div>
+            <div role="tabpanel" id="mergetool" aria-labelledby="tab-mergetool" hidden>
+              <p>Add it one time:</p>
+              <Command text={git} label="Copy the Git mergetool configuration" />
+              <p>Then resolve conflicts:</p>
+              <Command text={mergetoolUse} label="Copy the git mergetool command" />
+            </div>
+          </div>
         </div>
         <Session />
       </div>
     </section>
 
-    <div class="onto-signal"><Vessel layers={[...blood.slice(1, -1), signal]} /></div>
-
-    <section class="setup" id="setup">
-      <div class="wrap">
-        <div class="choice">
-          <h2>Use it with</h2>
-          <Tabs label="Use it with" tabs={{ agents: "Agents", changes: "Git changes", difftool: "git difftool", mergetool: "git mergetool" }} />
-        </div>
-        <div class="panels">
-          <div role="tabpanel" id="agents" aria-labelledby="tab-agents">
-            <p>Put this in your <code>AGENTS.md</code> or <code>CLAUDE.md</code>:</p>
-            <Command text={agents} label="Copy the agent instructions" />
-          </div>
-          <div role="tabpanel" id="changes" aria-labelledby="tab-changes" hidden>
-            <p>See every change in a repository:</p>
-            <Command text={gitView} label="Copy the hemodiff command for Git" />
-          </div>
-          <div role="tabpanel" id="difftool" aria-labelledby="tab-difftool" hidden>
-            <p>Add it one time:</p>
-            <Command text={git} label="Copy the Git configuration command" />
-            <p>Then compare:</p>
-            <Command text={gitUse} label="Copy the git difftool command" />
-          </div>
-          <div role="tabpanel" id="mergetool" aria-labelledby="tab-mergetool" hidden>
-            <p>Add it one time:</p>
-            <Command text={git} label="Copy the Git mergetool configuration" />
-            <p>Then resolve conflicts:</p>
-            <Command text={mergetoolUse} label="Copy the git mergetool command" />
-          </div>
-        </div>
-      </div>
-    </section>
-
     <footer>
-      <img src="/keyboard.webp" alt="" width="1600" height="900" loading="lazy" />
       <div class="wrap">
         <Command text={install} label="Copy the Homebrew install command" />
         <nav aria-label="Project">
           <a href={github}>Source</a>
           <a href={`${github}/releases`}>Releases</a>
           <a href={`${github}/issues`}>Report a problem</a>
-          <a href="https://github.com/anomalyco/blood">Written in Blood</a>
+          <a href="https://blood-lang.org">The Blood language</a>
         </nav>
       </div>
+      <img src="/keyboard.webp" alt="" width="1600" height="900" loading="lazy" />
     </footer>
 
     <p class="status" role="status"></p>
