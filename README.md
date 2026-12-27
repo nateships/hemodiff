@@ -38,6 +38,7 @@ hemodiff --as hex old.bin new.bin # print the bytes that changed
 hemodiff --by-meaning a.json b.yml # print the values that changed
 hemodiff --key id old.csv new.csv # find the partner of each row by its id
 hemodiff --stat old/ new/         # print only the number of changed lines
+hemodiff --html report.html old/ new/ # write the changes to a web page
 hemodiff --open old.txt new.txt   # open the GUI and return immediately
 hemodiff --open old/ new/         # browse two directories in the GUI
 hemodiff --open                    # select what to compare in the GUI
@@ -426,6 +427,18 @@ The two images always have the same zoom and position. If their sizes are not th
 same, they share the top left corner, and the pixels that only one image has count
 as changed. If another program saves an image again, the window shows the new
 one.
+
+### Web page
+
+`hemodiff --html report.html old/ new/` writes the changes to one file that opens in
+any browser. Attach it to a ticket or keep it with a CI run. It works for files,
+folders, archives, databases, tables, PDF files, images and bytes, and it uses the
+same comparison options as the text output. The exit status is the same too.
+
+The page has the two versions side by side, a list of the files, and a light and
+a dark look. The images are in the file. It has no scripts and loads nothing from
+the network, and code in a compared file shows as text. The page contains the
+compared lines and paths, so share it as you would share the files.
 
 ### Merge
 

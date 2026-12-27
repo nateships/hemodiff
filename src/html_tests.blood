@@ -1,0 +1,98 @@
+namespace hemodiff
+
+/// Compare files in memory with --html. The result is the exit status, the text output and the page.
+priv fn page_for(files: Vec<(str, str)>, args: Vec<str>) -> (u8, str, str) fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
+        for dir in ["l", "r"] { std.sys.Fs.make_dir_all(dir)? }
+        for (path, text) in files { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+        let all: Vec<str> = ["--html", "page.html"]
+        for arg in args { all.push(arg.clone()) }
+        let .Exit(code) = run(all) else { return (255, "", "") }
+        let page = if std.sys.Fs.exists("page.html")? { std.text.from_utf8_lossy(std.sys.Fs.read("page.html")?.view_of()) } else { "" }
+        (code, "${std.sys.Stdio.Capture.stdout_text()?}${std.sys.Stdio.Capture.stderr_text()?}", page)
+    }
+}
+
+test "a page has the lines of each side, and the command prints nothing" {
+    let (code, out, page) = page_for([("a", "one\ntwo words\nthree\n"), ("b", "one\ntwo birds\nthree")], ["a", "b"])?
+    assert code == 1
+    assert out == ""
+    assert page.starts_with("<!doctype html>")
+    assert page.contains("<tr><td>1<td class=\"l\">one<td>1<td class=\"r\">one")
+    assert page.contains("<td>2<td class=\"l\">two <mark>words</mark>")
+    assert page.contains("<td>2<td class=\"r\">two <mark>birds</mark>")
+    assert page.contains("three<i>no line break at the end</i>")
+    assert page.contains("1 difference <b class=\"r\">+2</b> <b class=\"l\">−2</b>")
+}
+
+test "equal files give a page that says so" {
+    let (code, _, page) = page_for([("a", "x\n"), ("b", "x\n")], ["a", "b"])?
+    assert code == 0
+    assert page.contains("No differences")
+}
+
+test "nothing in a file or in a name becomes a part of the page" {
+    let bad = "<script>alert(1)</script><img src=x onerror='y'>&amp;\"\n"
+    let name = "r/<b onclick=x>\"'&.txt"
+    let (_, _, page) = page_for([("l/x", bad.clone()), ("r/x", "ok\n"), (name, bad)], ["l", "r"])?
+    assert page.contains("&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=&#39;y&#39;&gt;&amp;amp;&quot;")
+    assert page.contains("r/&lt;b onclick=x&gt;&quot;&#39;&amp;.txt")
+    for part in ["<script", "<img", "<b onclick", "http:", "https:", "url("] { assert !page.contains(part) }
+    assert page.contains("default-src 'none'")
+}
+
+test "characters that a person cannot see get a sign" {
+    let out = std.bytes.Bytes.new()
+    put_safe(mut out, "a\0b\x1b\tc\u{202e}d\u{2069}e — é", false)
+    assert out.into_str_lossy() == "a&#9216;b&#9243;\tc<i>U+202E</i>d<i>U+2069</i>e — é"
+    // Bytes that are not UTF-8 do not stop the page.
+    let (_, _, page) = page_for([("a", "x\n"), ("b", "y\r\n")], ["a", "b"])?
+    assert page.contains("y&#9229;") || page.contains("y<mark>&#9229;</mark>")
+}
+
+test "a folder has a list, and a file on one side has one column" {
+    let (code, _, page) = page_for([("l/a", "1\n"), ("r/a", "2\n"), ("l/gone", "g\n"), ("r/new", "n\n"), ("l/same", "s\n"), ("r/same", "s\n")], ["l", "r"])?
+    assert code == 1
+    assert page.contains("3 differences")
+    assert page.contains("<a href=\"#f1\">r/a</a>")
+    assert page.contains("<a href=\"#f2\">l/gone</a>") && page.contains("<em>only in left</em>")
+    assert page.contains("<section id=\"f3\">") && page.contains("<em>only in right</em>")
+    assert page.contains("<table class=\"solo\">")
+    assert !page.contains("same")
+}
+
+test "the lines near a change are in the page, and a gap is between the changes" {
+    let a = ""
+    let b = ""
+    for i in 1u64..21 { a = "${a}line ${i}\n"; b = "${b}${if i == 2 || i == 18 { "new" } else { "line" }} ${i}\n" }
+    let (_, _, page) = page_for([("a", a), ("b", b)], ["-U", "1", "a", "b"])?
+    assert page.contains("line 3") && !page.contains("line 4") && !page.contains("line 16<") && page.contains("line 17")
+    assert page.contains("⋯")
+}
+
+test "the page of a table marks only the cells that count" {
+    let (_, _, page) = page_for([("a.csv", "id,n,t\n1,5,x\n2,6,y\n"), ("b.csv", "id,n,t\n2,6,z\n1,7,q\n")], ["--key", "id", "--skip-column", "t", "a.csv", "b.csv"])?
+    assert page.contains("The tables, with their columns in line.")
+    assert page.contains("Ignored: the column t")
+    assert page.contains("<mark>5</mark>") && page.contains("<mark>7</mark>")
+    assert !page.contains("<mark>x</mark>") && !page.contains("<mark>q</mark>")
+}
+
+test "the page of bytes has the place of each row" {
+    let (_, _, page) = page_for([("a", "0123456789abcdefX"), ("b", "0123456789abcdefY")], ["--as", "hex", "a", "b"])?
+    assert page.contains("<td>00000000<td class=\"l\">") && page.contains("<td>00000010<td class=\"r\">")
+    assert !page.contains("no line break")
+}
+
+test "--html never replaces a file to compare, and a wrong use writes nothing" {
+    let files: Vec<(str, str)> = [("a", "1\n"), ("page.html", "2\n")]
+    let (code, out, page) = page_for(files, ["a", "./page.html"])?
+    assert code == 2 && out.contains("would replace") && page == "2\n"
+    // A page from an earlier run is not a file to compare.
+    let (again, _, new) = page_for([("a", "1\n"), ("b", "2\n"), ("page.html", "old\n")], ["a", "b"])?
+    assert again == 1 && new.starts_with("<!doctype html>")
+    let (stat, _, none) = page_for([("a", "1\n"), ("b", "2\n")], ["--stat", "a", "b"])?
+    assert stat == 2 && none == ""
+    let (missing, _, no_page) = page_for([("a", "1\n")], ["a", "nothing"])?
+    assert missing == 2 && no_page == ""
+}

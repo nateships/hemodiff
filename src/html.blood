@@ -1,0 +1,371 @@
+/// The page that --html writes. It is one file with no script and no link to other files, so a person can
+/// attach it to a ticket. The names and the content of the files are not trusted: each text goes through
+/// `put_safe`, and the policy of the page stops scripts and the network.
+namespace hemodiff
+
+/// The place where the result goes: to stdout at once, or into the sections of a page.
+struct Paper {
+    pub html: bool = false
+    pub body: std.bytes.Bytes = std.bytes.Bytes.new()
+    pub list: Vec<PageItem> = []
+}
+
+/// A file in the list at the top of the page.
+struct PageItem { pub name: str, pub added: u64 = 0, pub deleted: u64 = 0, pub what: str = "" }
+
+/// One of the two texts. `starts` has the start of each line and the end of the text. `at` has the place of
+/// each row of bytes, and is empty for a text with lines.
+struct Half { pub name: str, pub text: std.bytes.Bytes, pub starts: Vec<u64>, pub at: Vec<u64> = [] }
+
+/// Lines that are the same or that changed, with the lines near them.
+struct PagePart { pub page: str = "", pub steps: Vec<PageStep> = [] }
+
+@derive(Copy)
+struct PageStep { pub same: bool, pub c: Chunk }
+
+/// Print a line, or give it a section of its own.
+fn Paper.say(mut w: Paper, line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if !w.html { std.sys.Stdio.write_out("${line}\n")?; return }
+    w.open(PageItem { name: line.clone() })
+    w.body.push_str("<h2 class=\"one\">")
+    put_safe(mut w.body, line, false)
+    w.body.push_str("</h2></section>\n")
+}
+
+/// Report a problem with one file of a folder. The page has it too, because the page must not look complete.
+fn Paper.trouble(mut w: Paper, message: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.eprintln("hemodiff: ${message}")
+    if w.html { w.say("Not compared: ${message}")? }
+}
+
+priv fn Paper.open(mut w: Paper, move item: PageItem) {
+    w.list.push(move item)
+    w.body.push_str("<section id=\"f${w.list.len()}\">")
+}
+
+/// The parts of a text comparison.
+fn parts_of(a: [u8], b: [u8], c: diff.Comparison, context: u64, pages: Vec<u64>) -> Vec<PagePart> {
+    let out: Vec<PagePart> = []
+    let at: u64 = 0
+    while c.next(a, b, context, mut at) is .Some(h) {
+        let part = PagePart {}
+        // The lines of a change that is not complete.
+        let open = Chunk { a0: h.a0, a1: h.a0, b0: h.b0, b1: h.b0 }
+        for k in 0..h.parts() {
+            let e = h.part(c.edits.view_of(), k)
+            if e.op is .Equal {
+                if open.a1 > open.a0 || open.b1 > open.b0 { part.steps.push(PageStep { same: false, c: open }) }
+                open = Chunk { a0: e.a_start + e.a_len, a1: e.a_start + e.a_len, b0: e.b_start + e.b_len, b1: e.b_start + e.b_len }
+                part.steps.push(PageStep { same: true, c: Chunk { a0: e.a_start, a1: open.a0, b0: e.b_start, b1: open.b0 } })
+                continue
+            }
+            if part.page == "" && !pages.is_empty() { part.page = "Page ${page_of(pages, e.b_start) + 1}" }
+            if e.op is .Delete { open.a1 = e.a_start + e.a_len } else { open.b1 = e.b_start + e.b_len }
+        }
+        if open.a1 > open.a0 || open.b1 > open.b0 { part.steps.push(PageStep { same: false, c: open }) }
+        out.push(move part)
+    }
+    out
+}
+
+/// The parts of a comparison of bytes.
+fn hex_parts(h: Hex, context: u64) -> Vec<PagePart> {
+    let out: Vec<PagePart> = []
+    let rows = lines_in(h.left).len()
+    let i: u64 = 0
+    while i < h.chunks.len() {
+        let part = PagePart {}
+        let before = std.num.min(context, h.chunks[i].a0)
+        let a = h.chunks[i].a0 - before
+        let b = h.chunks[i].b0 - before
+        loop {
+            let c = h.chunks[i]
+            part.steps.push(PageStep { same: true, c: Chunk { a0: a, a1: c.a0, b0: b, b1: c.b0 } })
+            part.steps.push(PageStep { same: false, c })
+            a = c.a1
+            b = c.b1
+            i += 1
+            if i == h.chunks.len() || h.chunks[i].a0 - a > context * 2 { break }
+        }
+        let after = std.num.min(context, rows - a)
+        part.steps.push(PageStep { same: true, c: Chunk { a0: a, a1: a + after, b0: b, b1: b + after } })
+        out.push(move part)
+    }
+    out
+}
+
+/// Add the section for two texts. `rows` has the pairs of the rows if the texts are tables.
+fn Paper.texts(mut w: Paper, a: Half, b: Half, parts: Vec<PagePart>, note: str, rows: Option<RowMatch>) {
+    let item = PageItem { name: if b.name == "/dev/null" { a.name.clone() } else { b.name.clone() }, what: only_in(a.name, b.name) }
+    for p in parts { for s in p.steps { if !s.same { item.deleted += s.c.a1 - s.c.a0; item.added += s.c.b1 - s.c.b0 } } }
+    let counts = "<span class=\"n\"><b class=\"r\">+${item.added}</b> <b class=\"l\">−${item.deleted}</b></span>"
+    let one = item.what != ""
+    w.open(move item)
+    put_names(mut w.body, a.name, b.name, counts)
+    if note != "" { w.body.push_str("<p>${note}.</p>") }
+    // The columns of a table must stay in line, so its lines do not wrap.
+    let wide = rows is .Some(_)
+    if wide { w.body.push_str("<div class=\"wide\">") }
+    // A file that only one side has uses the whole width.
+    w.body.push_str(if one { "<table class=\"solo\"><col class=\"n\"><col>" } else { "<table><col class=\"n\"><col><col class=\"n\"><col>" })
+    let seen: Vec<(u64, u64)> = if rows is .Some(m) { lines_in(m.seen) } else { [] }
+    for i in 0..parts.len() {
+        if i > 0 || parts[i].page != "" { w.body.push_str("<tr class=\"gap\"><td colspan=\"4\">${if parts[i].page == "" { "⋯" } else { parts[i].page }}") }
+        for s in parts[i].steps {
+            let from = a.block(s.c.a0, s.c.a1)
+            let to = b.block(s.c.b0, s.c.b1)
+            let words = Words {}
+            if !s.same && s.c.replaces() {
+                if rows is .Some(m) { m.mark(s.c, from, 0, to, 0, seen, mut words) } else { mark_words(from, 0, to, 0, mut words) }
+            }
+            let left = cells(from, move words.left, s.same)
+            let right = cells(to, move words.right, s.same)
+            for k in 0..std.num.max(left.len(), right.len()) {
+                w.body.push_str(if s.same { "<tr>" } else { "<tr class=\"x\">" })
+                if !one || b.name == "/dev/null" { a.cell(mut w.body, left, s.c.a0, k, "l") }
+                if !one || a.name == "/dev/null" { b.cell(mut w.body, right, s.c.b0, k, "r") }
+            }
+        }
+    }
+    w.body.push_str(if wide { "</table></div></section>\n" } else { "</table></section>\n" })
+}
+
+/// The words for a file that only one side has.
+priv fn only_in(left: str, right: str) -> str {
+    if left == "/dev/null" { "only in right" } else if right == "/dev/null" { "only in left" } else { "" }
+}
+
+/// The head of a section: the name on each side, and the counts.
+priv fn put_names(mut out: std.bytes.Bytes, left: str, right: str, counts: str) {
+    out.push_str("<h2>")
+    if left != "/dev/null" { out.push_str("<span class=\"l\">"); put_safe(mut out, left, false); out.push_str("</span>") }
+    if right != "/dev/null" { out.push_str("<span class=\"r\">"); put_safe(mut out, right, false); out.push_str("</span>") }
+    let only = only_in(left, right)
+    if only != "" { out.push_str("<em>${only}</em>") }
+    out.push_str("${counts}</h2>")
+}
+
+/// The text of some lines. Bytes that are not UTF-8 become a replacement character.
+priv fn Half.block(h: Half, from: u64, to: u64) -> str {
+    if to <= from { return "" }
+    std.text.from_utf8_lossy(h.text.view_of()[h.starts[from]..h.starts[to]])
+}
+
+/// Put the number and the text of row `k` of a step, or an empty place if this side has fewer rows.
+priv fn Half.cell(h: Half, mut out: std.bytes.Bytes, lines: Vec<str>, first: u64, k: u64, side: str) {
+    if k >= lines.len() { out.push_str("<td class=\"e\"><td class=\"e\">"); return }
+    let n = first + k
+    out.push_str("<td>${if h.at.is_empty() { "${n + 1}" } else { place_text(h.at[n], 8) }}<td class=\"${side}\">${lines[k]}")
+    let size = h.text.view_of().len
+    if n + 2 == h.starts.len() && h.at.is_empty() && size > 0 && h.text.view_of()[size - 1] != '\n' { out.push_str("<i>no line break at the end</i>") }
+}
+
+/// Each line of a text as HTML, with the marks in it.
+priv fn cells(text: str, move marks: Vec<ui.doc.ByteSpan>, same: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    marks.sort_by { a, b => if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+    let m: u64 = 0
+    for (from, to) in lines_in(text) {
+        let line = std.bytes.Bytes.new()
+        // The line break of Windows is important only in a line that changed.
+        let end = if same && to > from && text.byte(to - 1) == '\r' { to - 1 } else { to }
+        let at = from
+        while m < marks.len() && marks[m].start < end {
+            let start = std.num.max(marks[m].start, at)
+            let stop = std.num.min(marks[m].end, end)
+            if stop > start {
+                put_safe(mut line, text[at..start], false)
+                line.push_str("<mark>")
+                put_safe(mut line, text[start..stop], false)
+                line.push_str("</mark>")
+                at = stop
+            }
+            // A mark can go on in the next line.
+            if marks[m].end > end { break }
+            m += 1
+        }
+        put_safe(mut line, text[at..end], false)
+        out.push(line.into_str_lossy())
+    }
+    out
+}
+
+/// Put a text that is not trusted into the page. The result is safe in an element and in a quoted attribute.
+/// Characters that a person cannot see, or that change the direction of the text, get a visible sign.
+fn put_safe(mut out: std.bytes.Bytes, text: str, plain: bool) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len {
+        let c = text.byte(i)
+        let n: u64 = 1
+        let sign = match c {
+            '&' => "&amp;"
+            '<' => "&lt;"
+            '>' => "&gt;"
+            '"' => "&quot;"
+            '\'' => "&#39;"
+            '\t' => ""
+            127 => "␡"
+            _ => {
+                if c < 32 { "&#${9216 + c.to_u64()};" }
+                else if c == 0xe2 && i + 2 < text.len && turns(text.byte(i + 1), text.byte(i + 2)) {
+                    n = 3
+                    let code = "U+20${if text.byte(i + 1) == 0x80 { "2" } else { "6" }}${"0123456789ABCDEF"[(text.byte(i + 2) & 15).to_u64()..(text.byte(i + 2) & 15).to_u64() + 1]}"
+                    if plain { code } else { "<i>${code}</i>" }
+                } else { "" }
+            }
+        }
+        if sign != "" {
+            out.push_str(text[from..i])
+            out.push_str(sign)
+            from = i + n
+        }
+        i += n
+    }
+    out.push_str(text[from..text.len])
+}
+
+/// True for U+202A to U+202E and U+2066 to U+2069, which can show a text in a false order.
+priv fn turns(b: u8, c: u8) -> bool { (b == 0x80 && c >= 0xaa && c <= 0xae) || (b == 0x81 && c >= 0xa6 && c <= 0xa9) }
+
+/// Add the section for two images, or return false if hemodiff cannot read them.
+fn Paper.images(mut w: Paper, old: [u8], new: [u8], left: str, right: str, tolerance: u8) -> bool {
+    if !both_images(old, new) { return false }
+    let a = try { picture_of(old, left, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return false }
+    let b = try { picture_of(new, right, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return false }
+    let one = a.missing() || b.missing()
+    let f = if one { Found {} } else { compare_images(a.img, b.img, tolerance) }
+    let what = if one { only_in(left, right) } else if f.changed == 0 { "the same pixels" } else { "${f.share()} changed" }
+    w.open(PageItem { name: if right == "/dev/null" { left.clone() } else { right.clone() }, what: what.clone() })
+    put_names(mut w.body, left, right, if one { "" } else { "<span class=\"n\">${what}</span>" })
+    w.body.push_str("<div class=\"pics\">")
+    put_picture(mut w.body, a, old, f, "l")
+    put_picture(mut w.body, b, new, f, "r")
+    w.body.push_str("</div></section>\n")
+    true
+}
+
+/// Put an image into the page, with a frame around each place that changed.
+priv fn put_picture(mut out: std.bytes.Bytes, p: Picture, bytes: [u8], f: Found, side: str) {
+    if p.missing() { return }
+    let kind = p.kind
+    let data = bytes
+    // A browser cannot show QOI.
+    let png: Vec<u8> = []
+    if kind == "QOI" {
+        png = try { image.png_encode(p.img)? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return }
+        kind = "PNG"
+        data = png.view_of()
+    }
+    out.push_str("<figure class=\"${side}\"><div><img alt=\"\" src=\"data:image/${std.text.lower(kind)};base64,${std.enc.base64_str(data, .Standard)}\">")
+    let w = p.img.w.to_u64()
+    let h = p.img.h.to_u64()
+    for s in f.spots {
+        if s.x0 >= w || s.y0 >= h { continue }
+        let (x1, y1) = (std.num.min(s.x1, w), std.num.min(s.y1, h))
+        out.push_str("<b style=\"left:${share(s.x0, w)};top:${share(s.y0, h)};width:${share(x1 - s.x0, w)};height:${share(y1 - s.y0, h)}\"></b>")
+    }
+    out.push_str("</div><figcaption>${p.kind} ${w} × ${h}</figcaption></figure>")
+}
+
+/// A part of a length in percent, with two digits after the point.
+priv fn share(n: u64, all: u64) -> str {
+    let part = n * 10000 / all
+    "${part / 100}.${if part % 100 < 10 { "0" } else { "" }}${part % 100}%"
+}
+
+/// The complete page.
+fn Paper.page(w: Paper, o: Options) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let left = o.label(0, o.left)
+    let right = o.label(1, o.right)
+    out.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<meta name=\"color-scheme\" content=\"dark light\">\n<title>")
+    put_safe(mut out, "${left} ⇄ ${right}", true)
+    out.push_str("</title>\n<style>${STYLE}</style>\n</head>\n<body>\n<header>${LOGO}<h1><span class=\"l\">")
+    put_safe(mut out, left, false)
+    out.push_str("</span><span class=\"r\">")
+    put_safe(mut out, right, false)
+    out.push_str("</span></h1><p>")
+    let added: u64 = 0
+    let deleted: u64 = 0
+    for i in w.list { added += i.added; deleted += i.deleted }
+    let n = w.list.len()
+    out.push_str(if n == 0 { "No differences" } else if n == 1 { "1 difference" } else { "${n} differences" })
+    if added + deleted > 0 { out.push_str(" <b class=\"r\">+${added}</b> <b class=\"l\">−${deleted}</b>") }
+    let rules = rules_text(o)
+    if rules != "" { out.push_str("<br>"); put_safe(mut out, rules, false) }
+    out.push_str("</p></header>\n")
+    if n > 1 {
+        out.push_str("<nav><ol>\n")
+        for i in 0..n {
+            out.push_str("<li><a href=\"#f${i + 1}\">")
+            put_safe(mut out, w.list[i].name, false)
+            out.push_str("</a> ")
+            if w.list[i].added + w.list[i].deleted > 0 { out.push_str("<b class=\"r\">+${w.list[i].added}</b> <b class=\"l\">−${w.list[i].deleted}</b> ") }
+            out.push_str("<em>${w.list[i].what}</em>\n")
+        }
+        out.push_str("</ol></nav>\n")
+    }
+    out.push_str("<main>\n")
+    out.push_bytes(w.body.view_of())
+    out.push_str("</main>\n</body>\n</html>\n")
+    out
+}
+
+/// The options that hide differences, because a reader of the page does not see the command.
+priv fn rules_text(o: Options) -> str {
+    let all: Vec<str> = []
+    match o.compare.space {
+        .All => all.push("all white space")
+        .Change | .Trailing => all.push("the amount of white space")
+        .Exact => {}
+    }
+    if o.compare.ignore_blank { all.push("blank lines") }
+    if o.compare.ignore_case { all.push("case") }
+    for name in o.rules.skips { all.push("the column ${name}") }
+    if o.rules.near is .Some(near) { all.push("number differences to ${near.text()}") }
+    if o.pixels > 0 { all.push("color differences to ${o.pixels}") }
+    if all.is_empty() { "" } else { "Ignored: ${std.text.join(all, ", ")}" }
+}
+
+priv const LOGO: str = "<svg viewBox=\"0 0 96 96\" role=\"img\" aria-label=\"hemodiff\" fill-rule=\"evenodd\"><path class=\"s\" d=\"M0 27A27 27 0 1 1 54 27C54 55 10 51 0 87ZM13 22.5H41V31.5H13Z\"/><path fill=\"currentColor\" transform=\"rotate(180 48 48)\" d=\"M0 27A27 27 0 1 1 54 27C54 55 10 51 0 87ZM22.5 13H31.5V22.5H41V31.5H31.5V41H22.5V31.5H13V22.5H22.5Z\"/></svg>"
+
+/// The colors are the colors of the window, in `Theme`.
+priv const STYLE: str = "
+:root{--ground:#141318;--raised:#1f1d22;--text:#fff4e9;--ash:#9d958f;--blue:#8b9af0;--red:#ff5c6c;--l:#5468e01f;--r:#dc1f3a24;--lw:#5468e080;--rw:#dc1f3a80;--line:#fff4e914;--signal:#ff3448}
+@media (prefers-color-scheme:light){:root{--ground:#fffaf5;--raised:#f8ebde;--text:#141318;--ash:#6e645e;--blue:#3a50e6;--red:#c9142f;--l:#3a50e624;--r:#e0203c24;--lw:#3a50e652;--rw:#e0203c52;--line:#14131814;--signal:#e81739}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--text);font:14px/1.5 system-ui,sans-serif;-webkit-text-size-adjust:none}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:20px 24px;background:var(--raised)}
+header svg{width:36px;height:36px}.s{fill:var(--signal)}
+h1{flex:1;min-width:240px;margin:0;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+h1 .r:before{content:\"⇄\";margin:0 .6em;color:var(--ash);font-weight:400}
+header p{margin:0;color:var(--ash);text-align:right}
+b{font-weight:600;font-variant-numeric:tabular-nums}b.l,h2 .l{color:var(--blue)}b.r,h2 .r{color:var(--red)}
+nav{padding:16px 24px 0}nav ol{margin:0;padding:0;list-style:none;columns:360px;column-gap:32px}
+nav li{padding:3px 0;break-inside:avoid;overflow-wrap:anywhere}
+a{color:inherit;text-decoration-color:var(--ash);text-underline-offset:3px}a:hover{color:var(--red)}
+em{color:var(--ash);font-style:normal;font-weight:400}
+main{padding:16px 24px 48px}
+section{margin:0 0 20px;border:1px solid var(--line);border-radius:10px;overflow:clip}
+h2{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:0 24px;margin:0;padding:9px 16px;background:var(--raised);font-size:13px;font-weight:600;overflow-wrap:anywhere}
+h2.one{font-weight:400}h2 .n{margin-left:auto;color:var(--ash);font-weight:400}
+section p{margin:0;padding:8px 16px;color:var(--ash)}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+col.n{width:76px}
+td{padding:0 10px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+td:nth-child(odd){padding-right:6px;color:var(--ash);text-align:right;font-size:11px;line-height:19.4px;user-select:none;-webkit-user-select:none}
+.x .l{background:var(--l)}.x .r{background:var(--r)}
+.x .e{background:repeating-linear-gradient(135deg,var(--line) 0 1px,transparent 1px 7px)}
+.wide{overflow-x:auto}.wide table{width:auto;min-width:100%;table-layout:auto}.wide td{white-space:pre}.wide td:nth-child(odd){width:76px}
+mark{border-radius:3px;background:var(--lw);color:inherit}.r mark{background:var(--rw)}
+tr.gap td{padding:3px;border-block:1px solid var(--line);color:var(--ash);text-align:center}
+i{margin-left:4px;padding:0 4px;border:1px solid var(--line);border-radius:4px;color:var(--ash);font-size:.85em}
+.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;padding:16px}
+figure{margin:0;text-align:center}figure div{position:relative;display:inline-block}
+img{display:block;max-width:100%;background:repeating-conic-gradient(#8883 0 25%,transparent 0 50%) 0 0/16px 16px}
+figure b{position:absolute;outline:1.5px solid var(--red);outline-offset:3px;border-radius:2px}figure.l b{outline-color:var(--blue)}
+figcaption{padding-top:8px;color:var(--ash);font-size:12px}
+@media (max-width:700px){main{padding:12px 0}section{border-radius:0;border-inline:0}col.n{width:44px}td{padding:0 5px}}
+@media print{h2{position:static}section{break-inside:auto}tr{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+"
