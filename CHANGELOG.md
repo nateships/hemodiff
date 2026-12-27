@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/nateships/hemodiff/compare/v0.1.0...v0.2.0) (2026-12-27)
+
+
+### Features
+
+* add the GUI for Linux ([#89](https://github.com/nateships/hemodiff/issues/89)) ([2a85ec5](https://github.com/nateships/hemodiff/commit/2a85ec5a75ed513c08127aef83fa2ae5172bbb35))
+
+
+### Bug Fixes
+
+* send keys to the text right after a file dialog or a drop opens a comparison ([2a85ec5](https://github.com/nateships/hemodiff/commit/2a85ec5a75ed513c08127aef83fa2ae5172bbb35))
+
 ## 0.1.0 (2026-12-27)
 
 
