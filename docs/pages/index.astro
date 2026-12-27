@@ -11,7 +11,7 @@ import "../components/page.css";
 const github = "https://github.com/nateships/hemodiff";
 const title = "hemodiff: compare in the terminal, merge side by side";
 const description =
-  "A diff and merge tool for macOS. It prints the diff and exits, so scripts and agents never wait for a window.";
+  "A diff and merge tool for macOS. The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.";
 const site = data.config.site ?? "https://hemodiff.nateships.dev";
 
 const install = "brew install --cask nateships/tap/hemodiff";
@@ -61,13 +61,13 @@ const [, venous, , , , signal] = blood;
 
       <main class="wrap intro">
         <h1>Compare in the terminal. Merge side by side.</h1>
-        <p>hemodiff prints the diff and exits, so scripts and agents never wait. The window opens only when you ask.</p>
+        <p>The CLI prints the diff and exits, so scripts and agents never wait. The GUI opens only when you ask.</p>
         <div class="install">
           <Command text={install} label="Copy the Homebrew install command" />
           <p>
             Or download <a href={`${github}/releases/latest/download/hemodiff.dmg`}>hemodiff.dmg</a>.
             For macOS 15 or later on Apple silicon.
-            On Linux, <a href={`${github}#install-on-linux`}>install the command</a> without the window.
+            On Linux, <a href={`${github}#install-on-linux`}>install the CLI</a> without the GUI.
           </p>
         </div>
       </main>
@@ -136,8 +136,8 @@ const [, venous, , , , signal] = blood;
       <div class="wrap">
         <div class="lead">
           <h2>It never waits for a person</h2>
-          <p>An agent that opens a diff window is stuck until someone closes it. hemodiff prints and exits, with the same exit status as <code>diff</code>.</p>
-          <p>The part that prints text has no permission to open a window. The Blood compiler checks that on every build.</p>
+          <p>An agent that opens a diff window is stuck until someone closes it. The hemodiff CLI prints and exits, with the same exit status as <code>diff</code>.</p>
+          <p>The part that prints text has no permission to open the GUI. The Blood compiler checks that on every build.</p>
         </div>
         <Session />
       </div>
