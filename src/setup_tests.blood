@@ -1,0 +1,39 @@
+namespace hemodiff
+
+priv fn value_of(sets: Vec<GitSet>, key: str) -> str {
+    for s in sets { if s.key == key { return s.value.clone() } }
+    ""
+}
+
+test "Git gets a text tool and a window tool" {
+    let sets = git_sets("/Applications/it's/hemodiff", true)
+    assert value_of(sets, "diff.tool") == "hemodiff" && value_of(sets, "diff.guitool") == "hemodiff-window"
+    assert value_of(sets, "difftool.hemodiff.cmd") == "'/Applications/it'\\''s/hemodiff' --label \"a/$$MERGED\" --label \"b/$$MERGED\" \"$$LOCAL\" \"$$REMOTE\""
+    // Only the window tool can wait for a person.
+    for s in sets { assert s.value.contains("--wait") == (s.key.contains("-window") && s.key.ends_with(".cmd")) }
+    for s in git_sets("/usr/bin/hemodiff", false) { assert !s.key.contains("gui") && !s.key.contains("window") }
+}
+
+test "the text of the settings has each section one time and the old values" {
+    let sets: Vec<GitSet> = [
+        GitSet { key: "diff.tool", value: "hemodiff" }
+        GitSet { key: "difftool.hemodiff.cmd", value: "'h' \"$$LOCAL\" \\" }
+        GitSet { key: "difftool.hemodiff.other", value: "true" }
+    ]
+    fill_sets(mut sets, git_values("diff.tool\nold\0diff.tool\nolder\0difftool.hemodiff.other\0"))
+    assert sets[0].now == ["old", "older"] && !sets[0].done() && sets[2].done()
+    assert git_text_of(sets, true) == "[diff]\n\t# now: old\n\t# now: older\n\ttool = hemodiff\n[difftool \"hemodiff\"]\n\tcmd = \"'h' \\\"$$LOCAL\\\" \\\\\"\n\tother = true\n"
+    assert !git_text_of(sets, false).contains("#")
+}
+
+test "Escape and Command W close the page and keep the start screen" {
+    let d = Desk.one(blank())
+    d.starting = true
+    let cmds = ui.Cmds<Msg>.new()
+    for msg in [Msg.Setup { what: .Close }, Msg.Back] {
+        d.setup.open = true
+        desk_on(mut d, msg.clone(), mut cmds)
+        for what in std.mem.take(mut d.setup.asks) { if what is .Close { d.setup.open = false } }
+        assert !d.setup.open && d.starting && d.app.asks.is_empty()
+    }
+}

@@ -8,12 +8,13 @@ pub fn main() -> u8 {
         if args.is_empty() && std.sys.Env.var("HEMODIFF_APP") is .Some(_) { args.push("--start") }
         match run(args) {
             .Exit(code) => code
+            .Setup(what) => run_setup(what)
             .Window(o) => run_window(o, args)
         }
     }
 }
 
-enum Outcome { Exit(u8), Window(Options) }
+enum Outcome { Exit(u8), Setup(str), Window(Options) }
 
 /// Do everything that does not need a window. This function has no `ui.WindowHost`, so the
 /// compiler proves that a comparison without --open cannot open a window and block an agent.
@@ -25,6 +26,7 @@ fn run(args: Vec<str>) -> Outcome needs { std.sys.Fs, std.sys.Stdio, std.sys.Env
             if std.os.linux() { fail BadUsage { message: "the window needs macOS. Without --open, hemodiff prints the result" } }
             return .Window(move o)
         }
+        if o.git_setup != "" { return .Setup(o.git_setup.clone()) }
         if o.help { std.sys.Stdio.write_out(HELP)?; return .Exit(SAME) }
         if o.version { std.sys.Stdio.write_out("hemodiff ${VERSION}\n")?; return .Exit(SAME) }
         if o.base != "" { return .Exit(report_merge(o)?) }
@@ -48,6 +50,7 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         a.panel = o.settings
         a.pics.view = o.view
         a.settle(set, options)
+        if o.page { a.setup.asks.push(.Show); let _ = a.set_up() }
         if o.screenshot.len > 0 { return if screenshot(mut a, o.screenshot) { SAME } else { TROUBLE } }
         if o.wait { return provide { ui.desktop.Host.Live } { show(move a) } }
         let own: Vec<str> = ["--wait"]

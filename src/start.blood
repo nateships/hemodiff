@@ -44,6 +44,8 @@ pub struct Start {
     /// The home folder of the user.
     pub home: str = ""
     pub note: str = ""
+    /// Offer the setup of Git.
+    pub card: bool = false
     pub theme: Theme = Theme {}
     pub asks: Vec<StartAsk> = []
 }

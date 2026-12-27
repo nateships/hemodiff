@@ -215,7 +215,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Step { n } => { f.note = ""; f.step(n) }
         .Close => f.asks.push(.Quit)
         .Back => f.asks.push(.Back)
-        .Start | .Find { .. } | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } => {}
+        .Start | .Find { .. } | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } => {}
     }
 }
 
@@ -303,6 +303,7 @@ pub struct Desk {
     pub set: Settings = Settings {}
     pub stored: Settings = Settings {}
     pub set_asks: Vec<SetDo> = []
+    pub setup: Setup = Setup {}
     /// True while the panel of the settings shows.
     pub panel: bool = false
     /// True if macOS uses its dark look.
@@ -326,7 +327,17 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if !d.starting { cmds.focus(area_id()) }
         return
     }
+    if msg is .Setup { what } { d.setup.asks.push(what.clone()); return }
     if msg is .Tick { d.set_asks.push(.Read) }
+    if d.setup.open {
+        match msg {
+            .Wheel { g, dy, .. } => d.setup.scroll(dy, g.h)
+            .Back => d.setup.open = false
+            .Close => d.app.asks.push(.Quit)
+            _ => if escapes(msg) { d.setup.open = false }
+        }
+        return
+    }
     if d.panel && escapes(msg) { d.panel = false; return }
     if d.starting {
         match msg {

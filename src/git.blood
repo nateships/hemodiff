@@ -30,7 +30,7 @@ priv fn git_line(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fail
     std.text.trim(git_text(dir, args)?).clone()
 }
 
-priv fn git_text(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
+fn git_text(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, BadUsage } {
     std.text.from_utf8_lossy(git(dir, args)?.view_of())
 }
 

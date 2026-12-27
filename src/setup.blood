@@ -1,0 +1,107 @@
+/// Git with hemodiff as its tool: the settings, and their text for a configuration file.
+///
+/// `git difftool` and `git mergetool` get the text output, so they never wait for a person. The
+/// same commands with `--gui` open the window.
+namespace hemodiff
+
+/// One setting of Git.
+pub struct GitSet {
+    pub key: str
+    pub value: str
+    /// The values that the file has now.
+    pub now: Vec<str> = []
+}
+
+/// One value in a configuration file. Git writes the last word of the key in lower case.
+@derive(Eq)
+pub struct GitValue { pub key: str, pub value: str }
+
+pub enum SetupDo {
+    Show, Close, Use, Undo, Copy
+    /// Remove the card from the start screen.
+    Dismiss
+}
+
+/// The page that shows the settings before Git gets them.
+pub struct Setup {
+    pub open: bool = false
+    pub file: str = ""
+    pub sets: Vec<GitSet> = []
+    /// True if hemodiff has the old values of the settings, so the user can have them again.
+    pub saved: bool = false
+    pub note: str = ""
+    pub top: f32 = 0.0
+    pub asks: Vec<SetupDo> = []
+}
+
+fn GitSet.done(s: GitSet) -> bool { s.now.len() == 1 && s.now[0] == s.value }
+
+/// The key as Git writes it in a list.
+fn GitSet.name(s: GitSet) -> str { std.text.replace(s.key, "trustExitCode", "trustexitcode") }
+
+fn Setup.done(s: Setup) -> bool { !s.sets.any({ g => !g.done() }) }
+
+/// The settings for the command at the path `program`. Linux has no window.
+fn git_sets(program: str, window: bool) -> Vec<GitSet> {
+    let run = "'${std.text.replace(program, "'", "'\\''")}'"
+    let two = "--label \"a/$$MERGED\" --label \"b/$$MERGED\" \"$$LOCAL\" \"$$REMOTE\""
+    let three = "--label Ours --label Base --label Theirs -o \"$$MERGED\" \"$$LOCAL\" \"$$BASE\" \"$$REMOTE\""
+    let out: Vec<GitSet> = []
+    for (kind, tool, words) in [("diff", "difftool", two), ("merge", "mergetool", three)] {
+        out.push(GitSet { key: "${kind}.tool", value: "hemodiff" })
+        if window { out.push(GitSet { key: "${kind}.guitool", value: "hemodiff-window" }) }
+        // Without this, Git asks before each file.
+        if kind == "diff" { out.push(GitSet { key: "difftool.prompt", value: "false" }) }
+        for name in ["hemodiff", "hemodiff-window"] {
+            let opens = name != "hemodiff"
+            if opens && !window { continue }
+            out.push(GitSet { key: "${tool}.${name}.cmd", value: "${run} ${if opens { "--open --wait " } else { "" }}${words}" })
+            if kind == "merge" { out.push(GitSet { key: "${tool}.${name}.trustExitCode", value: "true" }) }
+        }
+    }
+    out
+}
+
+/// Put the values that the file has now in the settings.
+fn fill_sets(mut sets: Vec<GitSet>, list: Vec<GitValue>) {
+    for i in 0..sets.len() { sets[i].now = values_of(list, sets[i].name()) }
+}
+
+fn values_of(list: Vec<GitValue>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for v in list { if v.key == name { out.push(v.value.clone()) } }
+    out
+}
+
+/// Read the output of `git config --null --list`. A key without a value is true.
+fn git_values(text: str) -> Vec<GitValue> {
+    let out: Vec<GitValue> = []
+    for part in std.text.split(text, "\0") {
+        if part == "" { continue }
+        let end = std.text.find_byte_in(part, 0, part.len, '\n')
+        out.push(GitValue { key: part[0..end].clone(), value: if end < part.len { part[end + 1..part.len].clone() } else { "true" } })
+    }
+    out
+}
+
+/// The settings as the text of a configuration file. With `notes`, a comment has each value that
+/// the setting replaces.
+fn git_text_of(sets: Vec<GitSet>, notes: bool) -> str {
+    let out = ""
+    let last = ""
+    for s in sets {
+        let dot = std.text.find_byte_in(s.key, 0, s.key.len, '.')
+        let end = s.key.len
+        while s.key.byte(end - 1) != '.' { end -= 1 }
+        let head = if end - 1 == dot { "[${s.key[0..dot]}]" } else { "[${s.key[0..dot]} \"${s.key[dot + 1..end - 1]}\"]" }
+        if head != last { out = "${out}${head}\n"; last = head.clone() }
+        if notes && !s.done() { for v in s.now { out = "${out}\t# now: ${std.text.replace(v, "\n", " ")}\n" } }
+        let plain = !s.value.contains("\"") && !s.value.contains(" ")
+        let value = if plain { s.value.clone() } else { "\"${std.text.replace(std.text.replace(s.value, "\\", "\\\\"), "\"", "\\\"")}\"" }
+        out = "${out}\t${s.key[end..s.key.len]} = ${value}\n"
+    }
+    out
+}
+
+/// The message after a change of the file.
+fn setup_words(n: u64, file: str) -> str { "${n} ${if n == 1 { "setting" } else { "settings" }} changed in ${file}." }

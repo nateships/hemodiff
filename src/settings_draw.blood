@@ -50,6 +50,8 @@ fn draw_settings(d: Desk, mut v: ui.View<Msg>) {
         v.stack("gap", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }) { _ => }
         switch(t, "blank", "Ignore blank lines", s.blank, .Blank { on: !s.blank }, mut v)
         switch(t, "case", "Ignore case", s.ignore_case, .Case { on: !s.ignore_case }, mut v)
+        heading(t, "Git", mut v)
+        word_button(t, "git", "Use hemodiff with Git…", INNER, .Setup { what: .Show }, mut v)
         let small = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
         v.stack("space_end", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }) { _ => }
         v.text_box("merge", "A merge always compares the exact text.", .Fill, .Fixed { pt: 16.0 }, small)

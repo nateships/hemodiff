@@ -38,6 +38,11 @@ Window (macOS)
                          REV (default HEAD) to the files on disk or to a second REV
       --wait             with --open, return when the window closes
 
+Git
+      --git-setup show   print the settings that make Git use hemodiff
+      --git-setup on     add these settings to your Git configuration
+      --git-setup off    go back to your old settings
+
 Other
   -h, --help             show this help
   -V, --version          show the version
@@ -77,6 +82,10 @@ pub struct Options {
     pub settings: bool = false
     /// The hidden --view option selects how the window shows images.
     pub view: PicView = .Side
+    /// The hidden --setup-page option opens the window with the page for the setup of Git.
+    pub page: bool = false
+    /// Set up Git and stop: "show", "on" or "off".
+    pub git_setup: str = ""
 }
 
 pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
@@ -108,6 +117,13 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--label" => o.labels.push(value(args, mut i, arg)?)
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
             "--settings" => o.settings = true
+            "--setup-page" => o.page = true
+            "--git-setup" => {
+                o.git_setup = value(args, mut i, arg)?
+                if o.git_setup != "show" && o.git_setup != "on" && o.git_setup != "off" { fail BadUsage { message: "--git-setup needs show, on or off, not '${o.git_setup}'" } }
+                if args.len() > 2 { fail BadUsage { message: "use --git-setup without other options" } }
+                return o
+            }
             "--view" => o.view = match value(args, mut i, arg)? { "wipe" => .Wipe, "changes" => .Changes, _ => .Side }
             "--" => {
                 while i < args.len() { paths.push(args[i].clone()); i += 1 }
