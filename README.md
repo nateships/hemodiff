@@ -17,14 +17,19 @@ hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open a window and return immediately
+
+hemodiff mine.txt base.txt theirs.txt                       # print a three-way merge
+hemodiff -o out.txt mine.txt base.txt theirs.txt            # write the merge to a file
+hemodiff --open -o out.txt mine.txt base.txt theirs.txt     # merge in a window
 ```
 
 The exit status is 0 for no differences, 1 for differences, and 2 for an
-error, the same as `diff`. `hemodiff --help` lists every option.
+error, the same as `diff`. For a merge, 0 is a complete merge and 1 is a merge
+with conflicts. `hemodiff --help` lists every option.
 
 ### Agents and scripts
 
-A comparison without `--open` cannot open a window. The compiler checks this:
+A command without `--open` cannot open a window. The compiler checks this:
 the code for the text output does not have the permission to open one. With
 `--open`, the window is a separate process, so the command still returns
 immediately. Only `--open --wait` waits for the window to close.
@@ -38,6 +43,18 @@ needs `--wait`:
 git config --global difftool.hemodiff.cmd 'hemodiff --open --wait "$LOCAL" "$REMOTE"'
 git difftool --tool=hemodiff
 ```
+
+To resolve merge conflicts:
+
+```sh
+git config --global mergetool.hemodiff.cmd 'hemodiff --open --wait --label Ours --label Base --label Theirs -o "$MERGED" "$LOCAL" "$BASE" "$REMOTE"'
+git config --global mergetool.hemodiff.trustExitCode true
+git mergetool --tool=hemodiff
+```
+
+Keep `trustExitCode`. With it, git adds a file only when you saved it with no
+open conflicts. If a conflict is still open, git puts back the file that it had
+before the tool started.
 
 ## The window
 
@@ -57,15 +74,35 @@ shows all the changes in the files.
 The buttons between the texts also copy (← →) or remove (×) a change. Each
 button is on the side of the text that it changes.
 
-If another program changes a file, the window shows the new text. If you also
+In a comparison, if another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before
 it replaces the file.
+
+### Merge
+
+![The merge window: two conflicts in amber between the left and right versions](docs/merge.png)
+
+The result is in the middle, between the two versions. hemodiff has already
+merged each change that only one version has. Amber marks a conflict, and the
+result shows the base text there until you choose. The footer counts the
+conflicts that are left.
+
+| Key | Action |
+| --- | --- |
+| ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous conflict |
+| ⇧⌥⌘↓ / ⇧⌥⌘↑ | Go to the next or the previous change |
+| ⌥⌘→ / ⌥⌘← | Use the left or the right version |
+| ⇧⌥⌘→ / ⇧⌥⌘← | Add that version after the text that you chose |
+| ⌥⌘↩ | Keep the base text |
+
+You can also edit the result. If you save with an open conflict, the file gets
+the usual conflict markers there.
 
 ## Limits
 
 - macOS only.
 - The window compares two files. Directories have text output only.
-- There is no three-way merge, version control view, syntax color or search yet.
+- There is no version control view, syntax color or search yet.
 
 ## Develop
 

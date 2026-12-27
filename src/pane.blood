@@ -10,14 +10,23 @@ pub struct Pane {
     /// The first byte of each line. A text that ends with a line break has an empty last line.
     pub starts: Vec<u64> = [0]
     pub sel: ui.doc.Selection = ui.doc.Selection {}
-    /// The text on disk, as this program knows it.
+    /// The document at the last save.
     pub saved: str = ""
+    /// The text on disk, as this program knows it. It is not the same as `saved` if a merge
+    /// wrote conflict markers.
+    pub disk: str = ""
+    /// True for a merge result until its first save.
+    pub fresh: bool = false
     pub read_only: bool = false
     /// The column that Up and Down keep when they pass a shorter line.
     goal: Option<u64> = .None
     /// Edits with the same tag undo together. The document stores one step for each edit.
     undo_tags: Vec<u64> = []
     redo_tags: Vec<u64> = []
+    /// Byte ranges that move with the edits. Undo and redo put the previous ranges back.
+    pub marks: Vec<ui.doc.ByteSpan> = []
+    undo_marks: Vec<Vec<ui.doc.ByteSpan>> = []
+    redo_marks: Vec<Vec<ui.doc.ByteSpan>> = []
     tag: u64 = 0
     typing: bool = false
 }
@@ -27,7 +36,7 @@ pub enum Move { Left, Right, WordLeft, WordRight, Up, Down, LineStart, LineEnd, 
 
 pub fn Pane.new(name: str, move text: str) -> Pane {
     let saved = text.clone()
-    let p = Pane { name: name.clone(), path: name.clone(), doc: document(move text), saved: move saved }
+    let p = Pane { name: name.clone(), path: name.clone(), doc: document(move text), disk: saved.clone(), saved: move saved }
     p.index()
     p
 }
@@ -40,9 +49,12 @@ priv fn document(move text: str) -> ui.doc.Document {
 fn Pane.reload(mut p: Pane, move text: str) {
     let line = p.line_of(p.sel.caret)
     p.saved = text.clone()
+    p.disk = text.clone()
     p.doc = document(move text)
     p.undo_tags.clear()
     p.redo_tags.clear()
+    p.undo_marks.clear()
+    p.redo_marks.clear()
     p.typing = false
     p.goal = .None
     p.index()
@@ -59,7 +71,7 @@ fn Pane.index(mut p: Pane) {
     }
 }
 
-fn Pane.modified(p: Pane) -> bool { p.doc.text() != p.saved }
+fn Pane.modified(p: Pane) -> bool { p.fresh || p.doc.text() != p.saved }
 
 fn Pane.lines(p: Pane) -> u64 { p.starts.len() }
 
@@ -171,9 +183,24 @@ fn Pane.replace(mut p: Pane, start: u64, end: u64, text: str, join: bool) -> boo
     if !join || p.undo_tags.is_empty() { p.tag += 1 }
     p.undo_tags.push(p.tag)
     p.redo_tags.clear()
+    p.undo_marks.push(p.marks.clone())
+    p.redo_marks.clear()
+    for i in 0..p.marks.len() { p.marks[i] = moved(p.marks[i], start, end, text.len) }
     p.index()
     p.place(d.at + d.inserted_len, false)
     true
+}
+
+/// The new range of a mark after `n` bytes replace the bytes `start..end`. An insertion at the
+/// start of a mark is in the mark. An insertion at the end is in the mark only if the mark is
+/// empty.
+priv fn moved(m: ui.doc.ByteSpan, start: u64, end: u64, n: u64) -> ui.doc.ByteSpan {
+    let insertion = start == end && start == m.start
+    if end <= m.start && !insertion {
+        return ui.doc.ByteSpan { start: m.start - end + start + n, end: m.end - end + start + n }
+    }
+    if start >= m.end && !insertion { return m }
+    ui.doc.ByteSpan { start: std.num.min(m.start, start), end: std.num.max(m.end, end) - end + start + n }
 }
 
 /// Type a text at the caret. Letters in a row undo together, up to the next space.
@@ -283,6 +310,7 @@ fn Pane.undo(mut p: Pane) -> bool {
         p.undo_tags.truncate(p.undo_tags.len() - 1)
         let .Some(d) = p.doc.apply(p.doc.rev(), .Undo) else { break }
         p.redo_tags.push(tag)
+        swap_marks(mut p.marks, mut p.undo_marks, mut p.redo_marks)
         p.place(d.at + d.inserted_len, false)
         changed = true
         if p.undo_tags.is_empty() || p.undo_tags[p.undo_tags.len() - 1] != tag { break }
@@ -298,10 +326,27 @@ fn Pane.redo(mut p: Pane) -> bool {
         p.redo_tags.truncate(p.redo_tags.len() - 1)
         let .Some(d) = p.doc.apply(p.doc.rev(), .Redo) else { break }
         p.undo_tags.push(tag)
+        swap_marks(mut p.marks, mut p.redo_marks, mut p.undo_marks)
         p.place(d.at + d.inserted_len, false)
         changed = true
         if p.redo_tags.is_empty() || p.redo_tags[p.redo_tags.len() - 1] != tag { break }
     }
     if changed { p.index() }
     changed
+}
+
+/// Take the last marks from one history, and put the current marks in the other history.
+priv fn swap_marks(mut marks: Vec<ui.doc.ByteSpan>, mut from: Vec<Vec<ui.doc.ByteSpan>>, mut to: Vec<Vec<ui.doc.ByteSpan>>) {
+    if from.is_empty() { return }
+    let last = from.len() - 1
+    to.push(marks.clone())
+    marks = from[last].clone()
+    from.truncate(last)
+}
+
+/// The lines `from..to` that contain a byte range. An empty range at the start of a line has no
+/// lines.
+fn Pane.lines_of(p: Pane, r: ui.doc.ByteSpan) -> (u64, u64) {
+    let to = p.line_of(r.end)
+    (p.line_of(r.start), if r.end > p.starts[to] { to + 1 } else { to })
 }

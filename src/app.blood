@@ -1,24 +1,45 @@
-/// The state of the comparison window, and what each input does to it.
+/// The state of the window, and what each input does to it.
 namespace hemodiff
 
 pub const CELL_H: f32 = 20.0
 pub const GUTTER: f32 = 72.0
+/// The merge window has two gutters, and each change has one button there.
+pub const MERGE_GUTTER: f32 = 52.0
 pub const MAP: f32 = 14.0
 /// The size of one button of a change. The two buttons of a change are side by side.
 pub const BUTTON_W: f32 = 23.0
 pub const BUTTON_H: f32 = 20.0
 
-/// The size of the comparison area and of one character. Each input brings the current values.
+/// The size of the text area and of one character. Each input brings the current values.
 @derive(Copy)
-pub struct Geo { pub w: f32 = 1200.0, pub h: f32 = 700.0, pub cell_w: f32 = 7.8 }
+pub struct Geo { pub w: f32 = 1200.0, pub h: f32 = 700.0, pub cell_w: f32 = 7.8, pub panes: u64 = 2 }
 
-fn Geo.pane_w(g: Geo) -> f32 { std.num.max<f32>((g.w - GUTTER - MAP) / 2.0, 1.0) }
+fn Geo.gutter_w(g: Geo) -> f32 { if g.panes == 3 { MERGE_GUTTER } else { GUTTER } }
 
+fn Geo.pane_w(g: Geo) -> f32 {
+    let n = g.panes.to_f32()
+    std.num.max<f32>((g.w - g.gutter_w() * (n - 1.0) - MAP) / n, 1.0)
+}
+
+/// The left edge of a pane.
+fn Geo.pane_x(g: Geo, p: u64) -> f32 { p.to_f32() * (g.pane_w() + g.gutter_w()) }
+
+/// One button of a change: copy the side `from` over the other side.
 @derive(Copy, Eq)
-pub struct Badge { pub chunk: u64, pub from: Side }
+pub struct Badge { pub link: u64 = 0, pub chunk: u64, pub from: Side }
+
+/// The comparison of pane `k` and pane `k + 1`.
+pub struct Link {
+    pub chunks: Vec<Chunk> = []
+    /// The band of each chunk.
+    pub band: Vec<u64> = []
+    /// For each chunk, true if it is in a conflict that the user has not resolved.
+    pub open: Vec<bool> = []
+    pub words: Words = Words {}
+}
 
 @derive(Copy)
-priv enum Drag { None, Select { side: Side }, Map }
+priv enum Drag { None, Select { pane: u64 }, Map }
 
 /// Work that needs the disk, the clipboard or the window. The window loop does it.
 pub enum Ask { Save, Copy { text: str }, Paste, Poll, Quit }
@@ -39,15 +60,18 @@ pub enum Msg {
 }
 
 pub struct App {
-    /// The left text, then the right text.
+    /// The left text and the right text. A merge has its result between them.
     pub panes: Vec<Pane>
-    pub chunks: Vec<Chunk> = []
-    pub words: Words = Words {}
+    pub links: Vec<Link> = []
+    pub bands: Vec<Band> = []
+    /// The conflicts of a merge. Their places are the marks of the result pane.
+    pub conflicts: Vec<Conflict> = []
     pub compare: diff.Options = diff.Options {}
     pub geo: Geo = Geo {}
     pub row: f64 = 0.0
     pub scroll_x: f32 = 0.0
-    pub active: Side = .Left
+    pub active: u64 = 0
+    /// The band at the caret.
     pub current: Option<u64> = .None
     pub hover: Option<Badge> = .None
     pub note: str = ""
@@ -55,6 +79,8 @@ pub struct App {
     drag: Drag = .None
     /// True after the first close request with unsaved text. The next request closes the window.
     leaving: bool = false
+    /// The exit status when the window closes.
+    pub status: u8 = SAME
 }
 
 fn Side.ix(s: Side) -> u64 { match s { .Left => 0, .Right => 1 } }
@@ -66,15 +92,66 @@ pub fn App.new(move left: Pane, move right: Pane, compare: diff.Options) -> App 
     a
 }
 
+/// The window for a merge. The two versions are read-only, and `result` has the marks of the
+/// conflicts.
+pub fn App.merge(move left: Pane, move result: Pane, move right: Pane, move conflicts: Vec<Conflict>) -> App {
+    left.read_only = true
+    right.read_only = true
+    result.fresh = true
+    let a = App { panes: [move left, move result, move right], conflicts, active: 1, status: DIFFERENT, geo: Geo { panes: 3 } }
+    a.rediff()
+    a.current = .None
+    if a.conflicts_left() > 0 { a.step(1) } else { a.go(0) }
+    a
+}
+
+pub fn App.merges(a: App) -> bool { a.panes.len() == 3 }
+
+/// A conflict is open while the result has the base version and the user has not accepted it.
+pub fn App.is_open(a: App, conflict: u64) -> bool {
+    let m = a.panes[1].marks[conflict]
+    !a.conflicts[conflict].kept && a.panes[1].doc.text()[m.start..m.end] == a.conflicts[conflict].base
+}
+
+pub fn App.conflicts_left(a: App) -> u64 {
+    let n: u64 = 0
+    for i in 0..a.conflicts.len() { if a.is_open(i) { n += 1 } }
+    n
+}
+
 fn App.rediff(mut a: App) {
-    a.chunks = chunks_of(a.panes[0].doc.text(), a.panes[1].doc.text(), a.compare)
-    a.words = Words {}
-    for c in a.chunks {
-        if !c.replaces() { continue }
-        let (l0, l1) = a.panes[0].bytes_of(c.a0, c.a1)
-        let (r0, r1) = a.panes[1].bytes_of(c.b0, c.b1)
-        mark_words(a.panes[0].doc.text()[l0..l1], l0, a.panes[1].doc.text()[r0..r1], r0, mut a.words)
+    let links: Vec<Link> = []
+    for k in 0..a.panes.len() - 1 {
+        let l = Link { chunks: chunks_of(a.panes[k].doc.text(), a.panes[k + 1].doc.text(), a.compare) }
+        // The result is the right side of the first link and the left side of the second link.
+        let side: Side = if k == 0 { .Right } else { .Left }
+        let places: Vec<(u64, u64)> = []
+        for i in 0..a.conflicts.len() {
+            if !a.is_open(i) { continue }
+            let (m0, m1) = a.panes[1].lines_of(a.panes[1].marks[i])
+            join_chunks(mut l.chunks, side, m0, m1)
+            places.push((m0, m1))
+        }
+        for c in l.chunks {
+            let open = false
+            for (m0, m1) in places { if c.start(side) <= m0 && c.end(side) >= m1 { open = true } }
+            l.open.push(open)
+            if !c.replaces() { continue }
+            let (l0, l1) = a.panes[k].bytes_of(c.a0, c.a1)
+            let (r0, r1) = a.panes[k + 1].bytes_of(c.b0, c.b1)
+            mark_words(a.panes[k].doc.text()[l0..l1], l0, a.panes[k + 1].doc.text()[r0..r1], r0, mut l.words)
+        }
+        links.push(move l)
     }
+    a.bands = if links.len() == 2 { bands_of_three(links[0].chunks, links[1].chunks) } else { bands_of(links[0].chunks) }
+    for k in 0..links.len() {
+        let b: u64 = 0
+        for i in 0..links[k].chunks.len() {
+            while a.bands[b].to[k] < links[k].chunks[i].a1 || a.bands[b].to[k + 1] < links[k].chunks[i].b1 { b += 1 }
+            links[k].band.push(b)
+        }
+    }
+    a.links = move links
     a.follow_caret()
 }
 
@@ -84,20 +161,20 @@ fn Pane.bytes_of(p: Pane, from: u64, to: u64) -> (u64, u64) { (p.line_start(from
 // Scroll position.
 
 pub fn App.rows(a: App) -> f64 {
-    std.num.max<f64>(rows_of(a.chunks, a.panes[0].lines()), 1.0)
+    std.num.max<f64>(rows_of(a.bands, a.panes[0].lines()), 1.0)
 }
 
 priv fn App.scrolls(a: App) -> bool { a.rows() * CELL_H.to_f64() > a.geo.h.to_f64() }
 
-/// The distance from the top of a text to the top of the area. The point that both sides share
-/// moves down the area with the scroll position, so both texts start and end together.
-pub fn App.top(a: App, s: Side) -> f64 {
+/// The distance from the top of a text to the top of the area. The point that the texts share
+/// moves down the area with the scroll position, so the texts start and end together.
+pub fn App.top(a: App, p: u64) -> f64 {
     if !a.scrolls() { return 0.0 }
-    line_at(a.chunks, s, a.row) * CELL_H.to_f64() - a.geo.h.to_f64() * a.row / a.rows()
+    line_at(a.bands, p, a.row) * CELL_H.to_f64() - a.geo.h.to_f64() * a.row / a.rows()
 }
 
-pub fn App.line_y(a: App, s: Side, line: u64) -> f32 {
-    (line.to_f64() * CELL_H.to_f64() - a.top(s)).to_f32()
+pub fn App.line_y(a: App, p: u64, line: u64) -> f32 {
+    (line.to_f64() * CELL_H.to_f64() - a.top(p)).to_f32()
 }
 
 fn App.scroll_by(mut a: App, points: f64) {
@@ -106,28 +183,29 @@ fn App.scroll_by(mut a: App, points: f64) {
     else { a.row = 0.0 }
 }
 
-fn App.scroll_to_line(mut a: App, s: Side, line: f64) {
-    a.row = std.num.min<f64>(row_at(a.chunks, s, line), a.rows())
+fn App.scroll_to_line(mut a: App, p: u64, line: f64) {
+    a.row = std.num.min<f64>(row_at(a.bands, p, line), a.rows())
 }
 
 /// Scroll the shortest distance that shows the caret.
 fn App.show_caret(mut a: App) {
-    let s = a.active
-    let line = a.panes[s.ix()].line_of(a.panes[s.ix()].sel.caret)
+    let p = a.active
+    let line = a.panes[p].line_of(a.panes[p].sel.caret)
     for _ in 0..4 {
-        let y = a.line_y(s, line)
+        let y = a.line_y(p, line)
         let over = if y < 0.0 { y } else if y + CELL_H > a.geo.h { y + CELL_H - a.geo.h } else { break }
         a.scroll_by(over.to_f64())
     }
-    let y = a.line_y(s, line)
-    if y < -1.0 || y + CELL_H > a.geo.h + 1.0 { a.scroll_to_line(s, line.to_f64()) }
-    let x = a.panes[s.ix()].caret_column().to_f32() * a.geo.cell_w
+    let y = a.line_y(p, line)
+    if y < -1.0 || y + CELL_H > a.geo.h + 1.0 { a.scroll_to_line(p, line.to_f64()) }
+    let x = a.panes[p].caret_column().to_f32() * a.geo.cell_w
     let room = a.geo.pane_w() - a.number_w() - a.geo.cell_w * 3.0
     if x < a.scroll_x { a.scroll_x = x } else if x > a.scroll_x + room { a.scroll_x = x - room }
 }
 
 pub fn App.number_w(a: App) -> f32 {
-    let n = std.num.max(a.panes[0].lines(), a.panes[1].lines())
+    let n: u64 = 0
+    for p in 0..a.panes.len() { n = std.num.max(n, a.panes[p].lines()) }
     let digits: f32 = 1.0
     while n >= 10 { n /= 10; digits += 1.0 }
     std.num.max<f32>(digits, 3.0) * a.geo.cell_w + 18.0
@@ -136,63 +214,102 @@ pub fn App.number_w(a: App) -> f32 {
 // Changes.
 
 priv fn App.follow_caret(mut a: App) {
-    let line = a.panes[a.active.ix()].line_of(a.panes[a.active.ix()].sel.caret)
+    let p = a.active
+    let line = a.panes[p].line_of(a.panes[p].sel.caret)
     a.current = .None
-    for i in 0..a.chunks.len() {
-        let c = a.chunks[i]
-        if line >= c.start(a.active) && line < std.num.max(c.end(a.active), c.start(a.active) + 1) { a.current = .Some(i) }
+    for i in 0..a.bands.len() {
+        let b = a.bands[i]
+        if line >= b.from[p] && line < std.num.max(b.to[p], b.from[p] + 1) { a.current = .Some(i) }
     }
 }
 
 /// Go to a change. Scroll only if the change is not already easy to see.
 fn App.go(mut a: App, ix: u64) {
-    if ix >= a.chunks.len() { return }
-    let c = a.chunks[ix]
-    if c.len(a.active) == 0 { a.active = a.active.other() }
-    let s = a.active
-    a.panes[s.ix()].place(a.panes[s.ix()].line_start(c.start(s)), false)
+    if ix >= a.bands.len() { return }
+    let b = a.bands[ix]
+    if a.merges() { a.active = 1 }
+    else if b.len(a.active) == 0 { a.active = 1 - a.active }
+    let p = a.active
+    a.panes[p].place(a.panes[p].line_start(b.from[p]), false)
     a.current = .Some(ix)
-    let y = a.line_y(s, c.start(s))
-    let end = a.line_y(s, c.end(s))
-    if y < 0.0 || end > a.geo.h * 0.85 { a.scroll_to_line(s, c.start(s).to_f64()) }
+    let y = a.line_y(p, b.from[p])
+    let end = a.line_y(p, b.to[p])
+    if y < 0.0 || end > a.geo.h * 0.85 { a.scroll_to_line(p, b.from[p].to_f64()) }
 }
 
-/// Go to the next (1) or the previous (-1) change from the caret.
-fn App.step(mut a: App, n: i64) {
-    let p = a.active.ix()
+/// True if a band has an open conflict.
+pub fn App.band_open(a: App, band: u64) -> bool {
+    for l in a.links {
+        for i in 0..l.chunks.len() { if l.band[i] == band && l.open[i] { return true } }
+    }
+    false
+}
+
+/// Go to the next (1) or the previous (-1) change from the caret. `open` goes only to the
+/// conflicts that the user has not resolved.
+fn App.step_in(mut a: App, n: i64, open: bool) {
+    let p = a.active
     let line = a.panes[p].line_of(a.panes[p].sel.caret)
     let to: Option<u64> = .None
-    for i in 0..a.chunks.len() {
-        let start = a.chunks[i].start(a.active)
-        let after = match a.current { .Some(at) => i > at, .None => start > line }
+    for i in 0..a.bands.len() {
+        if open && !a.band_open(i) { continue }
+        let start = a.bands[i].from[p]
+        let after = match a.current { .Some(at) => i > at, .None => start >= line }
         let before = match a.current { .Some(at) => i < at, .None => start < line }
         if n > 0 && after { to = .Some(i); break }
         if n < 0 && before { to = .Some(i) }
     }
+    let what = if open { "conflict" } else { "change" }
     match to {
         .Some(i) => a.go(i)
-        .None => a.note = if a.chunks.is_empty() { "The texts are the same." } else if n > 0 { "This is the last change." } else { "This is the first change." }
+        .None => a.note = if a.bands.is_empty() { "The texts are the same." } else if n > 0 { "This is the last ${what}." } else { "This is the first ${what}." }
     }
 }
 
-/// Make one change disappear: the side `from` replaces the other side.
-fn App.copy_change(mut a: App, b: Badge) {
-    if b.chunk >= a.chunks.len() { return }
-    let c = a.chunks[b.chunk]
-    let to = b.from.other()
-    let (s0, s1) = a.panes[b.from.ix()].bytes_of(c.start(b.from), c.end(b.from))
-    let (d0, d1) = a.panes[to.ix()].bytes_of(c.start(to), c.end(to))
-    let text = a.panes[b.from.ix()].doc.text()[s0..s1].clone()
-    let line = line_at(a.chunks, b.from, a.row)
-    if !a.panes[to.ix()].replace(d0, d1, text, false) {
-        a.note = "${a.panes[to.ix()].name} is read-only."
+/// Go to the next or the previous conflict. If no conflict is open, go to a change.
+fn App.step(mut a: App, n: i64) { a.step_in(n, a.conflicts_left() > 0) }
+
+/// Copy the side `from` of a change over the other side. `after` keeps the other side and puts
+/// the copy after it, so a merge can have both versions. An open conflict has no selected
+/// version, and there a copy always replaces the text.
+fn App.put(mut a: App, b: Badge, after: bool) {
+    if b.link >= a.links.len() || b.chunk >= a.links[b.link].chunks.len() { return }
+    let c = a.links[b.link].chunks[b.chunk]
+    let source = b.link + b.from.ix()
+    let to = b.link + b.from.other().ix()
+    let (s0, s1) = a.panes[source].bytes_of(c.start(b.from), c.end(b.from))
+    let (d0, d1) = a.panes[to].bytes_of(c.start(b.from.other()), c.end(b.from.other()))
+    let text = a.panes[source].doc.text()[s0..s1].clone()
+    if after && !a.links[b.link].open[b.chunk] {
+        if d1 > 0 && a.panes[to].doc.text().byte(d1 - 1) != '\n' { text = "\n${text}" }
+        d0 = d1
+    }
+    let line = line_at(a.bands, source, a.row)
+    if !a.panes[to].replace(d0, d1, text, false) {
+        a.note = "${a.panes[to].name} is read-only."
         return
     }
-    a.panes[to.ix()].place(d0, false)
+    a.panes[to].place(d0, false)
     a.active = to
     a.edited()
-    a.row = row_at(a.chunks, b.from, line)
+    a.row = row_at(a.bands, source, line)
     a.hover = .None
+}
+
+/// Accept the base version of the conflict at the caret, or open the conflict again.
+fn App.keep(mut a: App) {
+    for i in 0..a.conflicts.len() {
+        let (m0, m1) = a.panes[1].lines_of(a.panes[1].marks[i])
+        let here = a.current is .Some(at) && a.bands[at].from[1] <= m0 && m1 <= a.bands[at].to[1]
+        if !here { continue }
+        a.conflicts[i].kept = !a.conflicts[i].kept
+        // The text is the same, but the file gets or loses conflict markers.
+        a.panes[1].fresh = true
+        a.edited()
+        a.note = if a.conflicts[i].kept { "This conflict keeps its current text." } else { "This conflict is open again." }
+        return
+    }
+    a.note = "Go to a conflict first: ⌥⌘↓ or ⌥⌘↑."
 }
 
 priv fn App.edited(mut a: App) {
@@ -202,51 +319,68 @@ priv fn App.edited(mut a: App) {
 }
 
 pub fn App.describe(a: App, b: Badge) -> str {
-    let c = a.chunks[b.chunk]
-    let to = b.from.other()
-    let place = match to { .Left => "left", .Right => "right" }
+    let c = a.links[b.link].chunks[b.chunk]
     let n = c.len(b.from)
-    if n == 0 { return "Remove ${lines(c.len(to))} from the ${place}" }
+    if a.merges() {
+        let version = if b.link == 0 { "left" } else { "right" }
+        if n == 0 { return "Remove ${lines(c.len(b.from.other()))}, the same as the ${version} version" }
+        let more = if a.links[b.link].open[b.chunk] { "" } else { "   (⇧ adds the text and keeps the current text)" }
+        return "Use ${lines(n)} from the ${version} version${more}"
+    }
+    let place = match b.from { .Left => "right", .Right => "left" }
+    if n == 0 { return "Remove ${lines(c.len(b.from.other()))} from the ${place}" }
     "Copy ${lines(n)} to the ${place}"
 }
 
 priv fn lines(n: u64) -> str { if n == 1 { "1 line" } else { "${n} lines" } }
 
+/// A number of open conflicts, with its verb.
+fn open_conflicts(n: u64) -> str { if n == 1 { "1 conflict is" } else { "${n} conflicts are" } }
+
 // Places.
 
-/// The center of a button, relative to the gutter. The two buttons of a change are in the
-/// middle of the vessel, on one row. Each button is on the side of the text that it changes.
-/// The buttons stay in the area while a part of the change is in the area.
+/// True if a link has buttons that copy from this side. A merge copies only into the result.
+pub fn App.offers(a: App, link: u64, from: Side) -> bool {
+    !a.merges() || (link == 0) == (from is .Left)
+}
+
+/// The center of a button, relative to its gutter. The buttons of a change are in the middle of
+/// the vessel, on one row. If there are two, each button is on the side of the text that it
+/// changes. The buttons stay in the area while a part of the change is in the area.
 pub fn App.badge_at(a: App, b: Badge) -> (f32, f32) {
-    let c = a.chunks[b.chunk]
+    let c = a.links[b.link].chunks[b.chunk]
     // Halfway across the gutter, the edges of the vessel are halfway between its two ends.
-    let y0 = (a.line_y(.Left, c.a0) + a.line_y(.Right, c.b0)) / 2.0
-    let y1 = (a.line_y(.Left, c.a1) + a.line_y(.Right, c.b1)) / 2.0
+    let y0 = (a.line_y(b.link, c.a0) + a.line_y(b.link + 1, c.b0)) / 2.0
+    let y1 = (a.line_y(b.link, c.a1) + a.line_y(b.link + 1, c.b1)) / 2.0
     let top = std.num.min<f32>(std.num.max<f32>(y0, 0.0), y1)
     let bottom = std.num.max<f32>(std.num.min<f32>(y1, a.geo.h), y0)
-    let half = BUTTON_W / 2.0
-    (GUTTER / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), (top + bottom) / 2.0)
+    // A change with no height on the first line still shows its full button.
+    let first = (a.line_y(b.link, 0) + a.line_y(b.link + 1, 0)) / 2.0 + BUTTON_H / 2.0 + 2.0
+    let half = if a.merges() { 0.0 } else { BUTTON_W / 2.0 }
+    (a.geo.gutter_w() / 2.0 + (match b.from { .Right => 0.0 - half, .Left => half }), std.num.max<f32>((top + bottom) / 2.0, first))
 }
 
 priv fn App.badge_under(a: App, x: f32, y: f32) -> Option<Badge> {
-    for i in 0..a.chunks.len() {
-        for from in [Side.Left, Side.Right] {
-            let b = Badge { chunk: i, from }
-            let (bx, by) = a.badge_at(b)
-            let dx = std.f32.abs(x - a.geo.pane_w() - bx)
-            if dx <= BUTTON_W / 2.0 && std.f32.abs(y - by) <= BUTTON_H / 2.0 + 1.0 { return .Some(b) }
+    for link in 0..a.links.len() {
+        let gutter = a.geo.pane_x(link) + a.geo.pane_w()
+        if x < gutter || x > gutter + a.geo.gutter_w() { continue }
+        for chunk in 0..a.links[link].chunks.len() {
+            for from in [Side.Left, Side.Right] {
+                if !a.offers(link, from) { continue }
+                let b = Badge { link, chunk, from }
+                let (bx, by) = a.badge_at(b)
+                if std.f32.abs(x - gutter - bx) <= BUTTON_W / 2.0 && std.f32.abs(y - by) <= BUTTON_H / 2.0 + 1.0 { return .Some(b) }
+            }
         }
     }
     .None
 }
 
 /// The byte of the text under a point. A point outside the text gives the nearest byte.
-priv fn App.byte_under(a: App, s: Side, x: f32, y: f32) -> u64 {
-    let p = s.ix()
-    let line = std.num.max<f64>((y.to_f64() + a.top(s)) / CELL_H.to_f64(), 0.0).to_u64()
+priv fn App.byte_under(a: App, p: u64, x: f32, y: f32) -> u64 {
+    let line = std.num.max<f64>((y.to_f64() + a.top(p)) / CELL_H.to_f64(), 0.0).to_u64()
     if line >= a.panes[p].lines() { return a.panes[p].doc.len() }
-    let left = a.number_w() + (match s { .Left => 0.0, .Right => a.geo.pane_w() + GUTTER })
-    let col = (x - left + a.scroll_x) / a.geo.cell_w
+    let col = (x - a.geo.pane_x(p) - a.number_w() + a.scroll_x) / a.geo.cell_w
     a.panes[p].starts[line] + byte_of(a.panes[p].line_text(line), std.num.max<f32>(col, 0.0).to_f64())
 }
 
@@ -268,38 +402,44 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Key { g, key, mods } => { a.geo = g; a.pressed_key(key, mods) }
         .Text { g, text } => {
             a.geo = g
-            if a.panes[a.active.ix()].insert(text) { a.edited() } else { a.refuse() }
+            if a.panes[a.active].insert(text) { a.edited() } else { a.refuse() }
             a.show_caret()
         }
         .Step { n } => { a.step(n); cmds.focus(area_id()) }
         .Tick => a.asks.push(.Poll)
         .Close => {
-            if a.leaving || (!a.panes[0].modified() && !a.panes[1].modified()) { a.asks.push(.Quit) }
+            let left = a.conflicts_left()
+            if a.leaving || (!a.unsaved() && left == 0) { a.asks.push(.Quit) }
             else {
                 a.leaving = true
-                a.note = "You have unsaved text. Close again to discard it, or press ⌘S to save."
+                a.note = if a.unsaved() { "You have unsaved text. Close again to discard it, or press ⌘S to save." }
+                    else { "${open_conflicts(left)} still open. Close again to stop the merge." }
             }
         }
     }
 }
 
+priv fn App.unsaved(a: App) -> bool {
+    for p in 0..a.panes.len() { if a.panes[p].modified() { return true } }
+    false
+}
+
 priv fn App.refuse(mut a: App) {
-    if a.panes[a.active.ix()].read_only { a.note = "${a.panes[a.active.ix()].name} is read-only." }
+    if a.panes[a.active].read_only { a.note = "${a.panes[a.active].name} is read-only." }
 }
 
 priv fn App.press(mut a: App, x: f32, y: f32, clicks: u32, mods: ui.Mods) {
-    let pane = a.geo.pane_w()
-    if a.badge_under(x, y) is .Some(b) { a.copy_change(b); return }
+    if a.badge_under(x, y) is .Some(b) { a.put(b, mods.shift); return }
     if x >= a.geo.w - MAP { a.drag = .Map; a.dragged(x, y); return }
-    if x >= pane && x < pane + GUTTER { return }
-    let s: Side = if x < pane { .Left } else { .Right }
-    let at = a.byte_under(s, x, y)
-    let extend = mods.shift && a.active == s
-    a.active = s
-    a.panes[s.ix()].place(at, extend)
-    if clicks == 2 { a.panes[s.ix()].select_word() }
-    if clicks >= 3 { a.panes[s.ix()].select_line() }
-    a.drag = if clicks == 1 { .Select { side: s } } else { .None }
+    let p = std.num.min(std.num.max<f32>(x / (a.geo.pane_w() + a.geo.gutter_w()), 0.0).to_u64(), a.panes.len() - 1)
+    if x >= a.geo.pane_x(p) + a.geo.pane_w() { return }
+    let at = a.byte_under(p, x, y)
+    let extend = mods.shift && a.active == p
+    a.active = p
+    a.panes[p].place(at, extend)
+    if clicks == 2 { a.panes[p].select_word() }
+    if clicks >= 3 { a.panes[p].select_line() }
+    a.drag = if clicks == 1 { .Select { pane: p } } else { .None }
     a.follow_caret()
 }
 
@@ -307,9 +447,9 @@ priv fn App.dragged(mut a: App, x: f32, y: f32) {
     match a.drag {
         .None => {}
         .Map => a.row = std.num.min<f64>(std.num.max<f64>((y / a.geo.h).to_f64(), 0.0), 1.0) * a.rows()
-        .Select { side } => {
-            let at = a.byte_under(side, x, y)
-            a.panes[side.ix()].place(at, true)
+        .Select { pane } => {
+            let at = a.byte_under(pane, x, y)
+            a.panes[pane].place(at, true)
             a.show_caret()
         }
     }
@@ -320,14 +460,15 @@ priv fn letter(key: ui.KeyIn, c: u8) -> bool {
 }
 
 priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
-    let p = a.active.ix()
+    let p = a.active
     a.note = ""
     if mods.cmd && mods.opt {
         match key {
-            .Down => a.step(1)
-            .Up => a.step(-1)
-            .Right => a.copy_current(.Left)
-            .Left => a.copy_current(.Right)
+            .Down => if mods.shift { a.step_in(1, false) } else { a.step(1) }
+            .Up => if mods.shift { a.step_in(-1, false) } else { a.step(-1) }
+            .Right => a.copy_current(.Left, mods.shift)
+            .Left => a.copy_current(.Right, mods.shift)
+            .Enter if a.merges() => a.keep()
             _ => {}
         }
         return
@@ -379,9 +520,13 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
     a.show_caret()
 }
 
-priv fn App.copy_current(mut a: App, from: Side) {
-    match a.current {
-        .Some(chunk) => a.copy_change(Badge { chunk, from })
-        .None => a.note = "Go to a change first: ⌥⌘↓ or ⌥⌘↑."
-    }
+/// Copy the change at the caret. A band of a merge can have more than one chunk for each link.
+priv fn App.copy_current(mut a: App, from: Side, after: bool) {
+    let .Some(band) = a.current else { a.note = "Go to a change first: ⌥⌘↓ or ⌥⌘↑."; return }
+    let link: u64 = if a.merges() && from is .Right { 1 } else { 0 }
+    let found: Vec<u64> = []
+    for i in 0..a.links[link].chunks.len() { if a.links[link].band[i] == band { found.push(i) } }
+    // From the last to the first, because a copy moves only the chunks after it.
+    for i in 0..found.len() { a.put(Badge { link, chunk: found[found.len() - 1 - i], from }, after) }
+    if found.is_empty() { a.note = "The result already has the text of this version." }
 }

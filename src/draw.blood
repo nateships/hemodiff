@@ -1,6 +1,7 @@
 /// The look of the window. The surfaces and the text use the brand palette (brand/palette.css).
 /// The comparison has its own colors: venous blue is the left text and arterial red is the right
-/// text. A vessel joins the two sides of each change.
+/// text. A vessel joins the two sides of each change. In a merge, plasma amber marks each
+/// conflict that is open.
 namespace hemodiff
 
 priv const FONT_PT: f32 = 13.0
@@ -21,7 +22,18 @@ priv fn ash() -> ui.Color { ui.Color.from_rgb(0x9d958f, 1.0) }
 priv fn venous() -> ui.Color { ui.Color.from_rgb(0x5468e0, 1.0) }
 priv fn arterial() -> ui.Color { ui.Color.from_rgb(0xdc1f3a, 1.0) }
 
-priv fn blood_of(s: Side) -> ui.Color { match s { .Left => venous(), .Right => arterial() } }
+priv fn plasma() -> ui.Color { ui.Color.from_rgb(0xe8a33d, 1.0) }
+
+/// The color of a text. The result of a merge has neither blood.
+priv fn blood_of(a: App, p: u64) -> ui.Color {
+    if p == 0 { venous() } else if p == 1 && a.merges() { ivory() } else { arterial() }
+}
+
+/// The color of one side of a change. In a merge, a change has the color of its version.
+priv fn chunk_ink(a: App, link: u64, chunk: u64, s: Side) -> ui.Color {
+    if a.links[link].open[chunk] { return plasma() }
+    if a.merges() { blood_of(a, link * 2) } else { blood_of(a, s.ix()) }
+}
 
 fn area_id() -> ui.Id { ui.key("root").child("area") }
 
@@ -32,15 +44,16 @@ priv fn mono(pt: f32) -> ui.Font { ui.Font.sized(pt, ui.FACE_MONO) }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let cell_w = v.measure_text("MMMMMMMMMM", mono(FONT_PT)) / 10.0
-    let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 } }
+    let g = Geo { w: v.width(), h: std.num.max<f32>(v.height() - HEADER_H - FOOTER_H, CELL_H), cell_w: if cell_w > 1.0 { cell_w } else { 7.8 }, panes: a.panes.len() }
     let root = v.style(ui.Style { bg: .Some(ink()) })
     v.col("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
         header(a, g, mut v)
         let clip = v.style(ui.Style { clip_children: true })
         v.row("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: g.h } }) { mut v =>
-            pane(a, g, .Left, mut v)
-            gutter(a, g, mut v)
-            pane(a, g, .Right, mut v)
+            for p in 0..g.panes {
+                if p > 0 { gutter(a, g, p - 1, mut v) }
+                pane(a, g, p, mut v)
+            }
             map(a, g, mut v)
         }
         v.on_input { move e =>
@@ -73,8 +86,7 @@ priv fn dragging(a: App) -> bool { !(a.drag is .None) }
 priv fn header(a: App, g: Geo, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(raised()) })
     v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
-        title(a, .Left, LIGHTS, .Fixed { pt: g.pane_w() + GUTTER }, mut v)
-        title(a, .Right, 0.0, .Fill, mut v)
+        for p in 0..g.panes { title(a, p, if p == 0 { LIGHTS } else { 0.0 }, g.pane_w() + g.gutter_w(), mut v) }
     }
 }
 
@@ -92,7 +104,10 @@ priv fn step_button(key: str, label: str, icon: Icon, n: i64, mut v: ui.View<Msg
 }
 
 fn counter(a: App) -> str {
-    let n = a.chunks.len()
+    let left = a.conflicts_left()
+    if left > 0 { return if left == 1 { "1 conflict left" } else { "${left} conflicts left" } }
+    if a.conflicts.len() > 0 { return "All resolved" }
+    let n = a.bands.len()
     if n == 0 { return "No changes" }
     match a.current {
         .Some(i) => "${i + 1} of ${n}"
@@ -100,16 +115,16 @@ fn counter(a: App) -> str {
     }
 }
 
-priv fn title(a: App, s: Side, inset: f32, width: ui.Sizing, mut v: ui.View<Msg>) {
-    let p = s.ix()
+/// The name of a text. A path that is too long for its space shows only the file name.
+priv fn title(a: App, p: u64, inset: f32, width: f32, mut v: ui.View<Msg>) {
     let name = a.panes[p].name.clone()
     let leaf = try { std.path.file_name_in(.Posix, name)? } catch { std.NotFound => name.clone() }
     let dir = name[0..name.len - leaf.len].clone()
     let state = if a.panes[p].read_only { "read-only" } else if a.panes[p].modified() { "unsaved" } else { "" }
-    let key = match s { .Left => "title_left", .Right => "title_right" }
-    v.stack(key, ui.Box { w: width, h: .Fill }) { mut v =>
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("title${p}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
         // The drop is hollow when the text is saved, and full when the text needs a save.
-        let blood = blood_of(s)
+        let blood = blood_of(a, p)
         let full = a.panes[p].modified()
         v.paint_rect(ui.PaintRect {
             at: ui.Rect.new(inset + 14.0, HEADER_H / 2.0 - 5.0, 10.0, 10.0), radius: 5.0
@@ -118,6 +133,8 @@ priv fn title(a: App, s: Side, inset: f32, width: ui.Sizing, mut v: ui.View<Msg>
         let x = inset + 34.0
         let line = ui.Font.sized(13.0, ui.FACE_REGULAR)
         let strong = ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
+        let whole = v.measure_text(dir, line) + v.measure_text(leaf, strong) + v.measure_text(state, line)
+        if x + whole + 24.0 > width { dir = "" }
         for (text, font, color) in [(dir, line, ash()), (leaf, strong, ivory()), (state, line, blood)] {
             if text.len == 0 { continue }
             let w = v.measure_text(text, font)
@@ -127,65 +144,80 @@ priv fn title(a: App, s: Side, inset: f32, width: ui.Sizing, mut v: ui.View<Msg>
     }
 }
 
-priv fn pane(a: App, g: Geo, s: Side, mut v: ui.View<Msg>) {
-    let p = s.ix()
+priv fn pane(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
     let clip = v.style(ui.Style { clip_children: true })
-    let key = match s { .Left => "left", .Right => "right" }
     let width = g.pane_w()
     let number_w = a.number_w()
-    let blood = blood_of(s)
-    let first = std.num.max<f64>(a.top(s) / CELL_H.to_f64(), 0.0).to_u64()
+    let first = std.num.max<f64>(a.top(p) / CELL_H.to_f64(), 0.0).to_u64()
     let last = std.num.min(first + (g.h / CELL_H).to_u64() + 2, a.panes[p].lines())
-    v.stack(key, ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
-        for i in 0..a.chunks.len() {
-            let c = a.chunks[i]
-            let y0 = a.line_y(s, c.start(s))
-            let y1 = a.line_y(s, c.end(s))
-            if y1 < 0.0 || y0 > g.h { continue }
-            let here = a.current == .Some(i)
-            if c.len(s) == 0 {
-                // The other side has lines that go here.
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0 - 1.0, width, 2.0), fill: blood_of(s.other()).with_alpha(if here { 0.9 } else { 0.5 }) })
-            } else {
-                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, width, y1 - y0), fill: blood.with_alpha(tint(here)) })
-            }
-        }
+    v.stack("pane${p}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+        if p > 0 { backs(a, g, p - 1, .Right, mut v) }
+        if p < a.links.len() { backs(a, g, p, .Left, mut v) }
         v.row("columns", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.stack("numbers", ui.Box { w: .Fixed { pt: number_w }, h: .Fill }) { mut v =>
                 let here = a.panes[p].line_of(a.panes[p].sel.caret)
                 for line in first..last {
                     v.paint_text("${line + 1}", ui.PaintText {
-                        at: ui.Rect.new(0.0, a.line_y(s, line), number_w - 12.0, CELL_H)
+                        at: ui.Rect.new(0.0, a.line_y(p, line), number_w - 12.0, CELL_H)
                         font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right)
-                        color: if a.active == s && line == here { ivory() } else { ash().with_alpha(0.75) }
+                        color: if a.active == p && line == here { ivory() } else { ash().with_alpha(0.75) }
                     })
                 }
             }
-            v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => lines_of(a, g, s, first, last, mut v) }
+            v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => text_of(a, g, p, first, last, mut v) }
         }
     }
 }
 
-priv fn lines_of(a: App, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<Msg>) {
-    let p = s.ix()
-    let width = g.pane_w() - a.number_w()
-    for w in (match s { .Left => a.words.left, .Right => a.words.right }) {
-        span(a, g, s, w, first, last, blood_of(s).with_alpha(0.5), 3.0, false, mut v)
-    }
-    if a.active == s {
-        span(a, g, s, a.panes[p].range(), first, last, ivory().with_alpha(0.22), 0.0, true, mut v)
-        let line = a.panes[p].line_of(a.panes[p].sel.caret)
-        let x = a.panes[p].caret_column().to_f32() * g.cell_w - a.scroll_x
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(s, line) + 1.0, 2.0, CELL_H - 2.0), fill: ivory(), radius: 1.0 })
-    }
-    for line in first..last {
-        text_line(a.panes[p].line_text(line), 0.0 - a.scroll_x, a.line_y(s, line), g.cell_w, width, mut v)
+/// Paint the color behind the changes of one side of a link.
+priv fn backs(a: App, g: Geo, link: u64, s: Side, mut v: ui.View<Msg>) {
+    let p = link + s.ix()
+    for i in 0..a.links[link].chunks.len() {
+        let c = a.links[link].chunks[i]
+        let y0 = a.line_y(p, c.start(s))
+        let y1 = a.line_y(p, c.end(s))
+        if y1 < 0.0 || y0 > g.h { continue }
+        // The two links have the same conflict in the result. Paint it one time.
+        if a.links[link].open[i] && p == 1 && link == 1 { continue }
+        let here = a.current == .Some(a.links[link].band[i])
+        if c.len(s) == 0 {
+            // The other side has lines that go here.
+            let ink = chunk_ink(a, link, i, s.other())
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0 - 1.0, g.pane_w(), 2.0), fill: ink.with_alpha(if here { 0.9 } else { 0.5 }) })
+        } else {
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, g.pane_w(), y1 - y0), fill: chunk_ink(a, link, i, s).with_alpha(tint(here)) })
+        }
     }
 }
 
+priv fn text_of(a: App, g: Geo, p: u64, first: u64, last: u64, mut v: ui.View<Msg>) {
+    let width = g.pane_w() - a.number_w()
+    if p > 0 {
+        for w in a.links[p - 1].words.right { span(a, g, p, w, first, last, word_ink(a, p - 1, .Right), 3.0, false, mut v) }
+    }
+    if p < a.links.len() {
+        for w in a.links[p].words.left { span(a, g, p, w, first, last, word_ink(a, p, .Left), 3.0, false, mut v) }
+    }
+    if a.active == p {
+        span(a, g, p, a.panes[p].range(), first, last, ivory().with_alpha(0.22), 0.0, true, mut v)
+        let line = a.panes[p].line_of(a.panes[p].sel.caret)
+        let x = a.panes[p].caret_column().to_f32() * g.cell_w - a.scroll_x
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, 2.0, CELL_H - 2.0), fill: ivory(), radius: 1.0 })
+    }
+    for line in first..last {
+        text_line(a.panes[p].line_text(line), 0.0 - a.scroll_x, a.line_y(p, line), g.cell_w, width, mut v)
+    }
+}
+
+/// The color behind a changed word. In the result of a merge, the words of the two versions can
+/// be at the same place, so the color is weaker there.
+priv fn word_ink(a: App, link: u64, s: Side) -> ui.Color {
+    if !a.merges() { return blood_of(a, s.ix()).with_alpha(0.5) }
+    blood_of(a, link * 2).with_alpha(if link + s.ix() == 1 { 0.3 } else { 0.5 })
+}
+
 /// Paint a byte range behind the text, one bar for each line.
-priv fn span(a: App, g: Geo, s: Side, r: ui.doc.ByteSpan, first: u64, last: u64, fill: ui.Color, radius: f32, breaks: bool, mut v: ui.View<Msg>) {
-    let p = s.ix()
+priv fn span(a: App, g: Geo, p: u64, r: ui.doc.ByteSpan, first: u64, last: u64, fill: ui.Color, radius: f32, breaks: bool, mut v: ui.View<Msg>) {
     if r.len() == 0 { return }
     let from = a.panes[p].line_of(r.start)
     let to = a.panes[p].line_of(r.end)
@@ -198,7 +230,7 @@ priv fn span(a: App, g: Geo, s: Side, r: ui.doc.ByteSpan, first: u64, last: u64,
         if breaks && line < to { x1 += 1 }
         if x1 <= x0 { continue }
         let x = x0.to_f32() * g.cell_w - a.scroll_x
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(s, line) + 1.0, (x1 - x0).to_f32() * g.cell_w, CELL_H - 2.0), fill, radius })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, a.line_y(p, line) + 1.0, (x1 - x0).to_f32() * g.cell_w, CELL_H - 2.0), fill, radius })
     }
 }
 
@@ -225,22 +257,22 @@ priv fn text_line(line: str, x: f32, y: f32, cell_w: f32, width: f32, mut v: ui.
     }
 }
 
-priv fn gutter(a: App, g: Geo, mut v: ui.View<Msg>) {
+priv fn gutter(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
     let clip = v.style(ui.Style { clip_children: true })
-    v.stack("gutter", ui.Box { style: clip, w: .Fixed { pt: GUTTER }, h: .Fill }) { mut v =>
-        for i in 0..a.chunks.len() {
-            let c = a.chunks[i]
-            let l0 = a.line_y(.Left, c.a0)
-            let l1 = a.line_y(.Left, c.a1)
-            let r0 = a.line_y(.Right, c.b0)
-            let r1 = a.line_y(.Right, c.b1)
+    v.stack("gutter${link}", ui.Box { style: clip, w: .Fixed { pt: g.gutter_w() }, h: .Fill }) { mut v =>
+        for i in 0..a.links[link].chunks.len() {
+            let c = a.links[link].chunks[i]
+            let l0 = a.line_y(link, c.a0)
+            let l1 = a.line_y(link, c.a1)
+            let r0 = a.line_y(link + 1, c.b0)
+            let r1 = a.line_y(link + 1, c.b1)
             if (l1 < 0.0 && r1 < 0.0) || (l0 > g.h && r0 > g.h) { continue }
-            let alpha = tint(a.current == .Some(i))
-            let from = if c.len(.Left) == 0 { arterial() } else { venous() }
-            let to = if c.len(.Right) == 0 { venous() } else { arterial() }
-            vessel(l0, l1, r0, r1, from.with_alpha(alpha), to.with_alpha(alpha), mut v)
+            let alpha = tint(a.current == .Some(a.links[link].band[i]))
+            let from = chunk_ink(a, link, i, if c.len(.Left) == 0 { .Right } else { .Left })
+            let to = chunk_ink(a, link, i, if c.len(.Right) == 0 { .Left } else { .Right })
+            vessel(g.gutter_w(), l0, l1, r0, r1, from.with_alpha(alpha), to.with_alpha(alpha), mut v)
         }
-        v.stack("badges", ui.Box { w: .Fill, h: .Fill }) { mut v => badges(a, g, mut v) }
+        v.stack("badges", ui.Box { w: .Fill, h: .Fill }) { mut v => badges(a, g, link, mut v) }
     }
 }
 
@@ -250,11 +282,11 @@ priv fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
 
 /// A curved band from the left edge `l0..l1` to the right edge `r0..r1`. The band is upright
 /// slices of one pixel, because triangles show a seam at each shared edge.
-priv fn vessel(l0: f32, l1: f32, r0: f32, r1: f32, from: ui.Color, to: ui.Color, mut v: ui.View<Msg>) {
+priv fn vessel(width: f32, l0: f32, l1: f32, r0: f32, r1: f32, from: ui.Color, to: ui.Color, mut v: ui.View<Msg>) {
     let slice: f32 = 0.5
     let x: f32 = 0.0
-    while x < GUTTER {
-        let t = (x + slice / 2.0) / GUTTER
+    while x < width {
+        let t = (x + slice / 2.0) / width
         let (y0, y1) = edge(l0, l1, r0, r1, t)
         v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y0, slice, y1 - y0), fill: mix(from, to, t) })
         x += slice
@@ -270,31 +302,33 @@ priv fn edge(l0: f32, l1: f32, r0: f32, r1: f32, t: f32) -> (f32, f32) {
     (y0 - thin, y1 + thin)
 }
 
-/// The two buttons of each change, as one capsule in the middle of the vessel.
-priv fn badges(a: App, g: Geo, mut v: ui.View<Msg>) {
-    for i in 0..a.chunks.len() {
-        let (x, y) = a.badge_at(Badge { chunk: i, from: .Right })
+/// The buttons of each change, as one capsule in the middle of the vessel.
+priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
+    let n = a.links[link].chunks.len()
+    let width = if a.merges() { BUTTON_W } else { BUTTON_W * 2.0 }
+    for i in 0..n {
+        let (_, y) = a.badge_at(Badge { link, chunk: i, from: .Left })
         if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
-        let left = x - BUTTON_W / 2.0
         let top = y - BUTTON_H / 2.0
-        let whole = ui.Rect.new(left, top, BUTTON_W * 2.0, BUTTON_H)
+        let whole = ui.Rect.new((g.gutter_w() - width) / 2.0, top, width, BUTTON_H)
         v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ink() })
-        if a.hover is .Some(b) && b.chunk == i {
-            let blood = blood_of(if a.chunks[i].len(b.from) == 0 { b.from.other() } else { b.from })
-            let at = left + (match b.from { .Right => 0.0, .Left => BUTTON_W })
-            v.paint_rect(ui.PaintRect { at: ui.Rect.new(at, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: blood })
+        if a.hover is .Some(b) && b.link == link && b.chunk == i {
+            let (x, _) = a.badge_at(b)
+            let blood = chunk_ink(a, link, i, if a.links[link].chunks[i].len(b.from) == 0 { b.from.other() } else { b.from })
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, top, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill: blood })
         }
-        let line = ivory().with_alpha(if a.current == .Some(i) { 0.55 } else { 0.28 })
+        let line = if a.links[link].open[i] { plasma() } else { ivory().with_alpha(if a.current == .Some(a.links[link].band[i]) { 0.55 } else { 0.28 }) }
         v.paint_rect(ui.PaintRect { at: whole, radius: BUTTON_H / 2.0, fill: ui.Color.clear(), border_w: 1.0, border_color: line })
     }
     // One canvas for each side, because one canvas holds a limited number of strokes.
     for from in [Side.Left, Side.Right] {
+        if !a.offers(link, from) { continue }
         let key = match from { .Left => "icons_left", .Right => "icons_right" }
-        v.canvas_static(key, ui.Size { w: GUTTER, h: g.h }, |mut c| {
-            for i in 0..a.chunks.len() {
-                let (x, y) = a.badge_at(Badge { chunk: i, from })
+        v.canvas_static(key, ui.Size { w: g.gutter_w(), h: g.h }, |mut c| {
+            for i in 0..n {
+                let (x, y) = a.badge_at(Badge { link, chunk: i, from })
                 if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
-                let icon: Icon = if a.chunks[i].len(from) == 0 { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
+                let icon: Icon = if a.links[link].chunks[i].len(from) == 0 { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
                 icon.paint(mut c, x, y, 12.0, ivory())
             }
         })
@@ -306,11 +340,18 @@ priv fn map(a: App, g: Geo, mut v: ui.View<Msg>) {
     let rows = a.rows()
     v.stack("map", ui.Box { w: .Fixed { pt: MAP }, h: .Fill }) { mut v =>
         v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MAP, g.h), fill: raised() })
-        for c in a.chunks {
-            let y = (row_at(a.chunks, .Left, c.a0.to_f64()) / rows).to_f32() * g.h
-            let h = std.num.max<f32>((c.rows().to_f64() / rows).to_f32() * g.h, 2.0)
-            if c.len(.Left) > 0 { v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, y, 4.0, h), fill: venous() }) }
-            if c.len(.Right) > 0 { v.paint_rect(ui.PaintRect { at: ui.Rect.new(7.0, y, 4.0, h), fill: arterial() }) }
+        for link in 0..a.links.len() {
+            for i in 0..a.links[link].chunks.len() {
+                let c = a.links[link].chunks[i]
+                let b = a.bands[a.links[link].band[i]]
+                let y = (b.row.to_f64() / rows).to_f32() * g.h
+                let h = std.num.max<f32>((b.rows().to_f64() / rows).to_f32() * g.h, 2.0)
+                for s in [Side.Left, Side.Right] {
+                    // A comparison has a column for each side, and a merge has one for each version.
+                    let shows = if a.merges() { s.ix() == link || a.links[link].open[i] } else { c.len(s) > 0 }
+                    if shows { v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0 + s.ix().to_f32() * 4.0, y, 4.0, h), fill: chunk_ink(a, link, i, s) }) }
+                }
+            }
         }
         let shown = std.num.min<f64>(g.h.to_f64() / CELL_H.to_f64() / rows, 1.0).to_f32() * g.h
         if shown < g.h {
@@ -328,11 +369,11 @@ priv fn footer(a: App, mut v: ui.View<Msg>) {
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
         v.text_box("note", text, .Fill, .Hug, note)
-        v.row("changes", ui.Box { w: .Fixed { pt: 160.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+        v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
             step_button("previous", "Previous change", .Previous, -1, mut v)
-            v.text_box("count", counter(a), .Fixed { pt: 90.0 }, .Hug, count)
+            v.text_box("count", counter(a), .Fixed { pt: 120.0 }, .Hug, count)
             step_button("next", "Next change", .Next, 1, mut v)
         }
-        v.text_box("keys", "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save", .Fill, .Hug, keys)
+        v.text_box("keys", if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" } else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save" }, .Fill, .Hug, keys)
     }
 }

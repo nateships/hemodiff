@@ -1,0 +1,128 @@
+/// The three-way merge. LEFT and RIGHT are two versions of BASE. A change that only one of them
+/// made goes into the result. A place that both of them changed in different ways is a conflict.
+namespace hemodiff
+
+/// The three versions of one conflict. The merge puts the base version in the result until the
+/// user selects or writes something else.
+pub struct Conflict {
+    pub base: str
+    pub left: str
+    pub right: str
+    /// The user accepted the base version.
+    pub kept: bool = false
+}
+
+/// A merge result. `spans` has the byte range in `text` of each conflict.
+pub struct Merged {
+    pub text: str = ""
+    pub spans: Vec<ui.doc.ByteSpan> = []
+    pub conflicts: Vec<Conflict> = []
+}
+
+/// Merge two versions of a text. The `diff` package gives a text with markers. This function
+/// uses markers that no input contains, so it never takes a line of an input for a marker.
+fn merge_texts(base: str, left: str, right: str) -> Merged fails { std.Malformed } {
+    let label = "hemodiff"
+    while base.contains(label) || left.contains(label) || right.contains(label) { label = "${label}-" }
+    let width: u64 = 64
+    while width > 1 && (has_rule(base, width) || has_rule(left, width) || has_rule(right, width)) { width -= 1 }
+    let marked = diff.merge_lines_3way(std.bytes.of_str(base), std.bytes.of_str(left), std.bytes.of_str(right),
+        diff.Merge3Options { marker_size: width, style: .Diff3, ours_label: label.clone(), base_label: label.clone(), theirs_label: label.clone() })
+    let text = marked.bytes.to_str()?
+    let out = std.bytes.Bytes.with_capacity(text.len)
+    let m = Merged {}
+    // The text between two markers. 0: outside a conflict, 1: left, 2: base, 3: right.
+    let part: u64 = 0
+    let from: u64 = 0
+    let c = Conflict { base: "", left: "", right: "" }
+    let at: u64 = 0
+    while at < text.len {
+        let next = line_after(text, at)
+        if !is_marker(text[at..next], label, width, part == 2) { at = next; continue }
+        let piece = text[from..at]
+        match part {
+            0 => out.push_str(piece)
+            1 => c.left = piece.clone()
+            2 => c.base = piece.clone()
+            _ => {
+                c.right = piece.clone()
+                // The diff package ends each version with a line break, also when the text has none.
+                if next == text.len {
+                    if !ends_line(base) { c.base = no_break(c.base).to_owned() }
+                    if !ends_line(left) { c.left = no_break(c.left).to_owned() }
+                    if !ends_line(right) { c.right = no_break(c.right).to_owned() }
+                }
+                let start = out.len()
+                out.push_str(c.base)
+                m.spans.push(ui.doc.ByteSpan { start, end: out.len() })
+                m.conflicts.push(move c)
+                c = Conflict { base: "", left: "", right: "" }
+            }
+        }
+        part = (part + 1) % 4
+        from = next
+        at = next
+    }
+    out.push_str(text[from..text.len])
+    m.text = out.to_str()?
+    m
+}
+
+/// Merge the three files and write the result as text. The exit status is `DIFFERENT` if the
+/// result has conflicts.
+fn report_merge(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, BadUsage } {
+    let left = std.sys.Fs.read(o.left)?
+    let base = std.sys.Fs.read(o.base)?
+    let right = std.sys.Fs.read(o.right)?
+    for (path, bytes) in [(o.left.clone(), left.view_of()), (o.base.clone(), base.view_of()), (o.right.clone(), right.view_of())] {
+        if binary(bytes) { fail BadUsage { message: "${path} is not a text file" } }
+    }
+    let m = diff.merge_lines_3way(base.view_of(), left.view_of(), right.view_of(), diff.Merge3Options {
+        style: if o.diff3 { .Diff3 } else { .Merge }
+        ours_label: o.label(0, o.left), base_label: o.label(1, o.base), theirs_label: o.label(2, o.right)
+    })
+    if o.output == "" { std.sys.Stdio.write_out(m.bytes.view_of())? }
+    else { std.sys.Fs.write(o.output, m.bytes.into_vec())? }
+    if m.conflicts == 0 { return SAME }
+    std.sys.Stdio.eprintln("hemodiff: ${if m.conflicts == 1 { "1 conflict" } else { "${m.conflicts} conflicts" }}")
+    DIFFERENT
+}
+
+priv fn line_after(text: str, at: u64) -> u64 {
+    let i = at
+    while i < text.len && text.byte(i) != '\n' { i += 1 }
+    std.num.min(i + 1, text.len)
+}
+
+priv fn ends_line(text: str) -> bool { text.len == 0 || text.ends_with("\n") }
+
+priv fn no_break(text: str) -> view str from { text } {
+    if text.ends_with("\r\n") { return text[0..text.len - 2] }
+    if text.ends_with("\n") { return text[0..text.len - 1] }
+    text
+}
+
+/// True if a line has only `width` signs of equality.
+priv fn is_rule(line: str, width: u64) -> bool {
+    let body = no_break(line)
+    if body.len != width { return false }
+    for i in 0..width { if body.byte(i) != '=' { return false } }
+    true
+}
+
+priv fn has_rule(text: str, width: u64) -> bool {
+    let at: u64 = 0
+    while at < text.len {
+        let next = line_after(text, at)
+        if is_rule(text[at..next], width) { return true }
+        at = next
+    }
+    false
+}
+
+/// True if a line is a marker. The marker between base and right has no label, so it counts
+/// only after the base marker.
+priv fn is_marker(line: str, label: str, width: u64, middle: bool) -> bool {
+    if middle { return is_rule(line, width) }
+    line.len > width && no_break(line[width..line.len]) == " ${label}"
+}

@@ -1,0 +1,76 @@
+namespace hemodiff
+
+priv const BASE: str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n"
+
+test "changes in different places merge without a conflict" {
+    let m = merge_texts(BASE, "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n", "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n")?
+    assert m.text == "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n"
+    assert m.conflicts.is_empty()
+}
+
+test "a conflict has the base text in the result and keeps the three versions" {
+    let m = merge_texts(BASE, "one\ntwo\nthree\nL\nfive\nsix\nseven\n", "one\ntwo\nthree\nR\nR\nfive\nsix\nSEVEN\n")?
+    assert m.text == "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n"
+    assert m.conflicts.len() == 1
+    assert m.conflicts[0].base == "four\n"
+    assert m.conflicts[0].left == "L\n"
+    assert m.conflicts[0].right == "R\nR\n"
+    assert m.text[m.spans[0].start..m.spans[0].end] == "four\n"
+}
+
+test "a missing last newline stays missing" {
+    let m = merge_texts("a\nb", "a\nL", "a\nR\n")?
+    assert m.text == "a\nb"
+    assert m.conflicts[0].left == "L"
+    assert m.conflicts[0].right == "R\n"
+}
+
+test "a merge does not take a line of the input for a marker" {
+    let rule = std.text.repeat("=", 64)
+    let base = "hemodiff\n${rule}\nend\n"
+    let m = merge_texts(base, "hemodiff\nL\nend\n", "hemodiff\nR\nend\n")?
+    assert m.text == base
+    assert m.conflicts[0].base == "${rule}\n"
+    assert m.conflicts[0].left == "L\n"
+    assert m.conflicts[0].right == "R\n"
+}
+
+priv fn versions(left: str, right: str) -> Vec<(str, str)> {
+    [("l", left.clone()), ("b", BASE.clone()), ("r", right.clone())]
+}
+
+test "a clean merge prints the result and exits 0" {
+    let (code, out, err) = ran(versions("ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n", BASE), ["l", "b", "r"])?
+    assert code == 0
+    assert out.starts_with("ONE\ntwo\n")
+    assert err == ""
+}
+
+test "a conflict prints markers and exits 1" {
+    let files = versions("one\ntwo\nthree\nL\nfive\nsix\nseven\n", "one\ntwo\nthree\nR\nfive\nsix\nseven\n")
+    let (code, out, err) = ran(files, ["l", "b", "r"])?
+    assert code == 1
+    assert out == "one\ntwo\nthree\n<<<<<<< l\nL\n=======\nR\n>>>>>>> r\nfive\nsix\nseven\n"
+    assert err == "hemodiff: 1 conflict\n"
+    let (_, full, _) = ran(files, ["--diff3", "--label", "mine", "--label", "old", "--label", "yours", "l", "b", "r"])?
+    assert full.contains("<<<<<<< mine\nL\n||||||| old\nfour\n=======\nR\n>>>>>>> yours\n")
+}
+
+test "--output writes the result to a file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
+        for (path, text) in versions(BASE, "one\n") { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+        assert run(["-o", "out", "l", "b", "r"]) is .Exit(0)
+        assert std.sys.Fs.read_text("out")? == "one\n"
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+    }
+}
+
+test "an option that does not apply is an error" {
+    let files = versions(BASE, BASE)
+    // White space options, a window with no output file, and an output file for a comparison.
+    let bad: Vec<Vec<str>> = [["-w", "l", "b", "r"], ["--open", "l", "b", "r"], ["-o", "x", "l", "r"], ["l"]]
+    for args in bad {
+        let (code, _, _) = ran(files, args)?
+        assert code == 2
+    }
+}

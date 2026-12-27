@@ -19,8 +19,8 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
     // As with diff, a file and a directory compare the file with its namesake.
     let left = if a.kind is .Dir { namesake(o.left, o.right) } else { o.left.clone() }
     let right = if b.kind is .Dir { namesake(o.right, o.left) } else { o.right.clone() }
-    let left_name = if o.labels.len() > 0 { o.labels[0].clone() } else { left.clone() }
-    let right_name = if o.labels.len() > 1 { o.labels[1].clone() } else { right.clone() }
+    let left_name = o.label(0, left)
+    let right_name = o.label(1, right)
     let old = std.sys.Fs.read(left)?
     let new = std.sys.Fs.read(right)?
     report_bytes(o, old, new, left_name, right_name)?
