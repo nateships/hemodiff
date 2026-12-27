@@ -7,6 +7,8 @@
   /* Dark blood, and the pale liquid that stays when the red cells are gone. */
   --venous: #4a0a18;
   --plasma: #e6bf86;
+  /* The space at the left and the right of the page */
+  --edge: clamp(1.25rem, 3.4vw, 3rem);
   --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: Menlo, ui-monospace, monospace;
   /* The outline of a drop in the logo: round, with one point. */
@@ -72,7 +74,7 @@ kbd {
 }
 
 .wrap {
-  width: min(100% - 2.5rem, 77rem);
+  width: min(100% - 2 * var(--edge), 84rem);
   margin-inline: auto;
 }
 
@@ -198,23 +200,72 @@ kbd {
 
 .stage {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: center;
+  padding-block: 0.25rem 0.5rem;
 }
 
-/* The stream comes in at the right edge and goes on behind the window. */
+h1 {
+  font-size: clamp(3.75rem, 7vw, 6.5rem);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 0.92;
+}
+
+.intro > p {
+  margin-top: 1rem;
+}
+
+.intro > .made {
+  margin-top: 1.75rem;
+  font-size: 1.3125rem;
+  line-height: 1.35;
+}
+
+.intro .made a {
+  color: var(--signal);
+  font-weight: 700;
+}
+
+.intro .command {
+  margin-top: 1.5rem;
+}
+
+.intro pre {
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+}
+
+.intro .other {
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+
+.intro .other a {
+  color: var(--ivory);
+}
+
+/* The stream comes in at the top, goes behind the window, and carries the
+   tagline. Its lower edge is just below the tagline. */
+.tagline {
+  position: relative;
+}
+
 .stream {
   position: absolute;
   z-index: -1;
-  top: -31rem;
-  left: 50%;
+  top: calc(100% - 49.9rem);
+  left: calc(-1 * var(--edge));
   width: 90rem;
   max-width: none;
   overflow: visible;
-  translate: -50%;
 }
 
 .stream path {
   fill: none;
-  stroke-width: 53;
+  stroke-width: 47;
   animation: flow 1.8s calc(var(--i) * 70ms) cubic-bezier(0.3, 0, 0.1, 1) backwards;
 }
 
@@ -234,7 +285,7 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-block: 1.75rem;
+  padding-block: 0.9rem;
 }
 
 header img {
@@ -258,40 +309,6 @@ header nav a {
 header nav a:hover {
   background: var(--ivory);
   color: var(--ink);
-}
-
-.intro {
-  padding-block: clamp(3rem, 8vw, 6.5rem) clamp(3rem, 6vw, 5rem);
-}
-
-h1 {
-  max-width: 11em;
-  font-size: clamp(2.75rem, 7.6vw, 6.25rem);
-  font-weight: 700;
-  letter-spacing: -0.05em;
-  line-height: 0.96;
-}
-
-.intro > p {
-  max-width: 33rem;
-  margin-top: 1.75rem;
-  font-size: clamp(1.125rem, 1.6vw, 1.3125rem);
-  line-height: 1.5;
-}
-
-.install {
-  max-width: 35rem;
-  margin-top: 2.25rem;
-}
-
-.install p {
-  margin-top: 0.9rem;
-  color: var(--quiet);
-  font-size: 0.9375rem;
-}
-
-.install a {
-  color: var(--ivory);
 }
 
 .window {
@@ -346,16 +363,14 @@ h1 {
   margin-bottom: 1rem;
 }
 
+/* The text is above the shadow of the window. */
 .about {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5rem 3rem;
-  padding-top: 1.5rem;
-}
-
-.about p {
-  max-width: 36rem;
+  gap: 0 2rem;
+  padding-top: 0.9rem;
 }
 
 .about code {
@@ -379,7 +394,7 @@ h1 {
 .vessel {
   width: 100%;
   max-width: none;
-  height: clamp(9rem, 20vw, 18rem);
+  height: clamp(3.5rem, 6.5vw, 7rem);
   margin-bottom: -2px;
 }
 
@@ -387,59 +402,8 @@ h1 {
   transform: scaleX(-1);
 }
 
-/* One drop for each merge */
-.crossmatch {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: clamp(2.5rem, 6vw, 5.5rem);
-  align-items: center;
-}
-
-.crossmatch p {
-  max-width: 30rem;
-  font-size: 1.1875rem;
-}
-
-.crossmatch svg {
-  width: 100%;
-}
-
-.crossmatch path {
-  fill: none;
-  stroke: var(--signal);
-  stroke-linecap: round;
-  stroke-width: 0.72;
-}
-
-.crossmatch path.conflict {
-  stroke: var(--plasma);
-}
-
-.crossmatch figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 2rem;
-  margin-top: 1.25rem;
-  font-size: 0.9375rem;
-}
-
-.crossmatch figcaption span::before {
-  content: "";
-  display: inline-block;
-  width: 0.7rem;
-  height: 0.7rem;
-  margin-right: 0.6rem;
-  border-radius: 50%;
-  background: var(--signal);
-}
-
-.crossmatch figcaption .conflict::before {
-  background: var(--plasma);
-}
-
 /* Print and exit */
-.exits,
-.onto-signal {
+.exits {
   background: var(--ivory);
   color: var(--ink);
 }
@@ -447,14 +411,48 @@ h1 {
 .exits > .wrap {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: clamp(2.5rem, 6vw, 5.5rem);
-  align-items: center;
-  padding-block: clamp(1.5rem, 4vw, 3rem) 2rem;
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: start;
+  padding-block: 0.5rem 1rem;
 }
 
 .lead p {
-  max-width: 30rem;
-  margin-top: 1.25rem;
+  margin-top: 1rem;
+}
+
+.exits h3 {
+  margin-block: 1.5rem 0.75rem;
+  font-size: 1.25rem;
+}
+
+.exits .tabs {
+  background: rgb(20 19 24 / 0.1);
+}
+
+.exits .tabs button {
+  color: inherit;
+}
+
+.exits .command {
+  margin-top: 0.75rem;
+  background: var(--ink);
+  color: var(--ivory);
+}
+
+.exits .command button:hover {
+  background: var(--ivory);
+  color: var(--ink);
+}
+
+.exits .command pre {
+  white-space: pre-wrap;
+  font-size: 0.8125rem;
+}
+
+/* The edge above is high at the right. */
+.terminal {
+  position: relative;
+  margin-top: -1.5rem;
 }
 
 .terminal pre {
@@ -464,7 +462,7 @@ h1 {
   background: var(--ink);
   color: var(--ivory);
   font-size: 0.9375rem;
-  line-height: 1.7;
+  line-height: 1.85;
 }
 
 .terminal b {
@@ -509,13 +507,13 @@ table {
 }
 
 caption {
-  padding-bottom: 0.75rem;
+  padding-bottom: 0.4rem;
   text-align: left;
 }
 
 th,
 td {
-  padding: 0.45rem 0;
+  padding: 0.35rem 0;
   vertical-align: middle;
 }
 
@@ -526,30 +524,38 @@ td {
 }
 
 .speed .wrap {
-  padding-block: 1rem clamp(1rem, 3vw, 2rem);
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: start;
+  padding-top: 0.5rem;
+}
+
+/* The edge above is high at the left, so the heading starts in it. */
+.speed .lead {
+  margin-top: -2.5rem;
 }
 
 .speed h2 {
-  font-size: clamp(2.5rem, 7.6vw, 6.25rem);
-  letter-spacing: -0.05em;
+  font-size: clamp(2.5rem, 4.8vw, 4.25rem);
+  letter-spacing: -0.045em;
+  line-height: 0.98;
 }
 
-.speed .lead p {
-  font-size: clamp(1.125rem, 1.6vw, 1.3125rem);
-  line-height: 1.5;
+.speed .lead > p {
+  font-size: 1.1875rem;
 }
 
 .speed .tabs {
-  margin-top: clamp(2rem, 4vw, 3rem);
   background: #2a0a12;
 }
 
 .rack {
-  margin-block: 1.75rem clamp(2rem, 4vw, 3rem);
+  margin-top: 1.25rem;
 }
 
 .rack table + table {
-  margin-top: 1.25rem;
+  margin-top: 0.75rem;
 }
 
 .rack tbody th {
@@ -568,6 +574,19 @@ td {
   display: block;
   font-size: 0.8125rem;
   line-height: 1.2;
+}
+
+/* Three tables: each result is on one line, so this panel is not taller than
+   the others. */
+@media (min-width: 64.01rem) {
+  #test-window td {
+    grid-template-columns: minmax(0, 1fr) 11.5rem;
+  }
+
+  #test-window small {
+    display: inline;
+    margin-left: 0.6rem;
+  }
 }
 
 .rack .us > * {
@@ -638,11 +657,13 @@ td {
 }
 
 .method {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem clamp(2rem, 6vw, 5.5rem);
   color: #ecd3cb;
   font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.method details {
+  margin-top: 0.75rem;
 }
 
 .method summary {
@@ -675,99 +696,43 @@ td {
   display: none;
 }
 
-/* Set up */
-.setup {
-  background: var(--signal);
-  color: var(--ink);
+/* Footer: the picture goes to the right edge */
+footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
-.setup .wrap {
-  padding-block: 1rem clamp(4rem, 7vw, 6rem);
-}
-
-/* The heading and the selected tab make one sentence. */
-.setup .choice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1.25rem 1.75rem;
-  margin-bottom: 2.25rem;
-}
-
-.setup .tabs {
-  background: rgb(20 19 24 / 0.14);
-}
-
-.setup .tabs button {
-  color: var(--ink);
-}
-
-.setup .tabs [aria-selected="true"] {
-  background: var(--ink) !important;
-  color: var(--ivory);
-}
-
-.setup p {
-  margin-bottom: 0.75rem;
-}
-
-.setup .command + p {
-  margin-top: 1.25rem;
-}
-
-.setup .command {
-  background: var(--ink);
-  color: var(--ivory);
-}
-
-.setup .command button:hover {
-  background: var(--ivory);
-  color: var(--ink);
-}
-
-.setup pre {
-  white-space: pre-wrap;
-}
-
-/* Footer */
-footer > img {
+footer img {
   width: 100%;
-  height: min(60vh, 32vw);
-  min-height: 14rem;
+  height: 16rem;
   object-fit: cover;
+  object-position: 50% 45%;
 }
 
 footer .wrap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2rem;
-  padding-block: 3rem;
-}
-
-footer .command {
-  flex: 0 1 35rem;
-  min-width: 0;
+  display: grid;
+  gap: 1.25rem;
+  align-content: center;
+  width: auto;
+  margin: 0 3rem 0 max(var(--edge), 50vw - 42rem);
 }
 
 footer nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1.75rem;
+  gap: 0.5rem 1.5rem;
 }
 
-@media (max-width: 52rem) {
-  .crossmatch,
-  .exits > .wrap,
-  .method {
+@media (max-width: 64rem) {
+  .stage,
+  .speed .wrap,
+  .exits > .wrap {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* The text covers the full width here, so the stream stays near the window. */
-  .stream {
-    top: -9rem;
-    width: 40rem;
+  .speed .lead,
+  .terminal {
+    margin-top: 0;
   }
 
   .command pre {
@@ -793,7 +758,7 @@ footer nav {
     font-size: 0.9375rem;
   }
 
-  .setup .tabs {
+  .exits .tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
     width: 100%;
@@ -810,8 +775,21 @@ footer nav {
     font-size: 0.9375rem;
   }
 
-  footer .command {
-    flex-basis: 100%;
+  .rack td small {
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  footer .wrap {
+    margin: 2rem var(--edge);
+  }
+
+  footer img {
+    height: 11rem;
   }
 }
 

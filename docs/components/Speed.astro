@@ -5,7 +5,6 @@
 // broken.
 import bench from "./bench.json";
 import app from "./window.json";
-import Crossmatch from "./Crossmatch.astro";
 import Tabs from "./Tabs.astro";
 
 interface Props {
@@ -13,6 +12,8 @@ interface Props {
 }
 const { script } = Astro.props;
 const LIMIT = 12;
+const { count, different } = bench.merges;
+if (different > 0) throw new Error("hemodiff and Git do not agree, so the text about merges is false");
 
 const tests = [
   { key: "rewrite", name: "20,000 lines", change: "40% of the lines changed" },
@@ -67,42 +68,42 @@ const versions = bench.tools
     <div class="lead">
       <h2>{tests[0].name} in {panels[0].tables[0].rows[0].text}</h2>
       <p>On large files and folders, hemodiff finishes first.</p>
+      <div class="method">
+        <p>A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax. The CLI is one file of {mb(app.command)}, and it needs nothing else.</p>
+        <p>In {count.toLocaleString("en-US")} random merges, hemodiff and <code>git merge-file</code> agreed on every one.</p>
+        <details>
+          <summary>How we measured</summary>
+          <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. The GUI is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}. <a href={script}>Read the scripts</a></p>
+        </details>
+      </div>
     </div>
-
-    <Tabs label="Tests" tabs={{ ...Object.fromEntries(panels.map(({ key, name }) => [`test-${key}`, name])), "test-merges": `${bench.merges.count.toLocaleString("en-US")} merges` }} />
-    <div class="panels rack">
-      {panels.map(({ key, name, tables }, i) => (
-        <div role="tabpanel" id={`test-${key}`} aria-labelledby={`tab-test-${key}`} hidden={i > 0}>
-          {tables.map(({ caption, more, rows }) => (
-            <table>
-              <caption><span class="status">{name}: </span>{caption}</caption>
-              <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Result</th></tr></thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr class:list={{ us: row.name === "hemodiff" }}>
-                    <th scope="row">{row.name}</th>
-                    <td>
-                      <span class:list={["tube", { broken: row.times > LIMIT }]} aria-hidden="true">
-                        <i style={`--part: ${Math.min(row.times / LIMIT, 1).toFixed(4)}`} />
-                      </span>
-                      <span>{row.text}{row.times > LIMIT && <small>{Math.round(row.times)} times {more}</small>}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ))}
-        </div>
-      ))}
-      <div role="tabpanel" id="test-merges" aria-labelledby="tab-test-merges" hidden><Crossmatch /></div>
-    </div>
-
-    <div class="method">
-      <p>Large inputs only. A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax. The CLI is one file of {mb(app.command)}, and it needs nothing else.</p>
-      <details>
-        <summary>How we measured</summary>
-        <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. The GUI is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}. <a href={script}>Read the scripts</a></p>
-      </details>
+    <div>
+      <Tabs label="Tests" tabs={Object.fromEntries(panels.map(({ key, name }) => [`test-${key}`, name]))} />
+      <div class="panels rack">
+        {panels.map(({ key, name, tables }, i) => (
+          <div role="tabpanel" id={`test-${key}`} aria-labelledby={`tab-test-${key}`} hidden={i > 0}>
+            {tables.map(({ caption, more, rows }) => (
+              <table>
+                <caption><span class="status">{name}: </span>{caption}</caption>
+                <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Result</th></tr></thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr class:list={{ us: row.name === "hemodiff" }}>
+                      <th scope="row">{row.name}</th>
+                      <td>
+                        <span class:list={["tube", { broken: row.times > LIMIT }]} aria-hidden="true">
+                          <i style={`--part: ${Math.min(row.times / LIMIT, 1).toFixed(4)}`} />
+                        </span>
+                        <span>{row.text}{row.times > LIMIT && <small>{Math.round(row.times)} times {more}</small>}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   </div>
 </section>
