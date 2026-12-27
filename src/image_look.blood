@@ -1,0 +1,104 @@
+/// Tools to look closely at two images: the color under the pointer, the tolerance, and the view that
+/// changes between the two images at the same place.
+namespace hemodiff
+
+/// The levels that a click goes through. The last one hides the noise of a strong compression.
+priv const LEVELS: [u8; 5] = [0, 4, 8, 16, 32]
+
+/// Compare the images again with a different tolerance.
+fn Pics.tolerate(mut p: Pics, level: u8) {
+    p.tolerance = level
+    if p.sides.is_empty() { return }
+    p.found = compare_images(p.sides[0].img, p.sides[1].img, level)
+    p.current = .None
+    p.load += 1
+}
+
+/// Go to the next level, and from the last level to an exact comparison.
+fn Pics.next_level(mut p: Pics) {
+    let to: u8 = 0
+    for level in LEVELS { if level > p.tolerance { to = level; break } }
+    p.tolerate(to)
+}
+
+/// True while the window must change the image after some time.
+fn Desk.blinking(d: Desk) -> bool { d.viewing() && d.pics.view is .Blink && d.pics.blinks }
+
+/// The pixel of the images under the pointer.
+fn Pics.under(p: Pics) -> Option<(u64, u64)> {
+    let s = p.shown
+    if !p.over || s.w == 0 { return .None }
+    let x = p.mouse_x * s.dpr
+    let frame: u64 = if s.frames() == 2 && x >= s.frame(1).0.to_f32() { 1 } else { 0 }
+    let (x0, x1) = s.frame(frame)
+    let (ox, oy) = s.corner(frame)
+    let px = (x - ox) / s.zoom
+    let py = (p.mouse_y * s.dpr - oy) / s.zoom
+    if x < x0.to_f32() || x >= x1.to_f32() || px < 0.0 || py < 0.0 || px >= p.found.w.to_f32() || py >= p.found.h.to_f32() { return .None }
+    .Some((px.to_u64(), py.to_u64()))
+}
+
+/// The red, green, blue and alpha of a pixel, if the image has that pixel.
+fn Picture.color_at(p: Picture, x: u64, y: u64) -> Option<[u8; 4]> {
+    if x >= p.img.w.to_u64() || y >= p.img.h.to_u64() { return .None }
+    let i = (y * p.img.w.to_u64() + x) * 4
+    .Some([p.img.pixels[i], p.img.pixels[i + 1], p.img.pixels[i + 2], p.img.pixels[i + 3]])
+}
+
+/// The two usual ways to write a color. A color that is not opaque has its alpha too.
+fn color_words(c: [u8; 4]) -> str {
+    let hex = "#"
+    let digits = "0123456789ABCDEF"
+    for i in 0u64..(if c[3] == 255 { 3 } else { 4 }) { let n = c[i].to_u64(); hex = "${hex}${digits[n / 16..n / 16 + 1]}${digits[n % 16..n % 16 + 1]}" }
+    "${hex}   ${c[0]} ${c[1]} ${c[2]}${if c[3] == 255 { "" } else { " ${c[3]}" }}"
+}
+
+/// The strip below the images. Each side has the color under the pointer below its own image.
+fn pic_details(p: Pics, t: Theme, g: Geo, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(t.ground()) })
+    let small = ui.Font.sized(11.0, ui.FACE_REGULAR)
+    let bright = v.style(ui.Style { color: .Some(t.text()), font: small })
+    let quiet = v.style(ui.Style { color: .Some(t.ash()), font: small })
+    let place = p.under()
+    let half = (g.w - GUTTER) / 2.0
+    v.row("details", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: DETAILS_H } }) { mut v =>
+        for i in 0u64..2 {
+            if i == 1 { v.stack("gap", ui.Box { w: .Fixed { pt: GUTTER }, h: .Fill }) { _ => } }
+            v.row_at("side", i, ui.Box { w: .Fixed { pt: half }, h: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                v.stack("inset", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill }) { _ => }
+                if place is .Some((x, y)) {
+                    if p.sides[i].color_at(x, y) is .Some(c) {
+                        v.stack("swatch", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 } }) { mut v =>
+                            let ink = ui.Color.srgb(c[0], c[1], c[2], c[3].to_f32() / 255.0)
+                            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, 14.0, 14.0), radius: 4.0, fill: ink, border_w: 1.0, border_color: t.text().with_alpha(0.3) })
+                        }
+                        v.text_box("color", color_words(c), .Fixed { pt: 170.0 }, .Hug, bright)
+                    } else { v.text_box("color", "No pixel here", .Fixed { pt: 192.0 }, .Hug, quiet) }
+                    if i == 0 && half > 380.0 { v.text_box("place", "x ${x}, y ${y}", .Fixed { pt: 130.0 }, .Hug, quiet) }
+                    if i == 1 && half > 480.0 { v.text_box("far", p.apart(x, y), .Fixed { pt: 110.0 }, .Hug, quiet) }
+                } else if i == 0 { v.text_box("color", "Point at a pixel to see its color", .Fill, .Hug, quiet) }
+                if i == 1 {
+                    v.stack("space", ui.Box { w: .Fill, h: .Fill }) { _ => }
+                    detail_button(t, "tolerance", "Tolerance: ${if p.tolerance == 0 { "off" } else { "${p.tolerance}" }}", .Pic { what: .Tolerance }, mut v)
+                }
+            }
+        }
+    }
+}
+
+/// The difference between the two pixels at a place, as the tolerance counts it.
+priv fn Pics.apart(p: Pics, x: u64, y: u64) -> str {
+    let .Some(a) = p.sides[0].color_at(x, y) else { return "" }
+    let .Some(b) = p.sides[1].color_at(x, y) else { return "" }
+    let n = distance(a, 0, b, 0)
+    if n == 0 { "Same color" } else { "Difference ${n}" }
+}
+
+/// The name of the image that the blink view shows, at the top of the image.
+fn blink_label(p: Pics, t: Theme, g: Geo, mut v: ui.View<Msg>) {
+    let i = p.shown.side
+    let words = if i == 0 { "Left" } else { "Right" }
+    let at = ui.Rect.new(g.w / 2.0 - 36.0, 12.0, 72.0, 24.0)
+    v.paint_rect(ui.PaintRect { at, radius: 12.0, fill: if i == 0 { t.venous() } else { t.arterial() } })
+    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(at.x, at.y + 2.0, at.w, CELL_H), font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), color: t.on_blood() })
+}

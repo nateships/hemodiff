@@ -20,7 +20,7 @@ priv fn at(img: image.Image, x: u64, y: u64) -> [u8; 4] {
 }
 
 test "equal images have no changes" {
-    let f = compare_images(plain(20, 10, HOT), plain(20, 10, HOT))
+    let f = compare_images(plain(20, 10, HOT), plain(20, 10, HOT), 0)
     assert f.changed == 0
     assert f.spots.is_empty()
     assert f.share() == "no pixels"
@@ -29,7 +29,7 @@ test "equal images have no changes" {
 test "pixels that are near make one spot, and pixels that are far make two" {
     let b = plain(100, 100, HOT)
     for (x, y) in [(10u64, 10u64), (12, 11), (80, 90)] { dot(mut b, x, y, COLD) }
-    let f = compare_images(plain(100, 100, HOT), b)
+    let f = compare_images(plain(100, 100, HOT), b, 0)
     assert f.changed == 3
     assert f.spots.len() == 2
     assert f.spots[0] == Spot { x0: 10, y0: 10, x1: 13, y1: 12 }
@@ -38,7 +38,7 @@ test "pixels that are near make one spot, and pixels that are far make two" {
 }
 
 test "the pixels that only one image has are changes" {
-    let f = compare_images(plain(10, 10, HOT), plain(20, 5, HOT))
+    let f = compare_images(plain(10, 10, HOT), plain(20, 5, HOT), 0)
     assert f.w == 20
     assert f.h == 10
     // 50 pixels only on the left and 50 only on the right. The corner that no image has is equal.
@@ -47,8 +47,8 @@ test "the pixels that only one image has are changes" {
 }
 
 test "the color of an invisible pixel has no importance" {
-    assert compare_images(plain(4, 4, [255, 0, 0, 0]), plain(4, 4, [0, 0, 255, 0])).changed == 0
-    let f = compare_images(plain(4, 4, [255, 0, 0, 0]), plain(4, 4, [255, 0, 0, 40]))
+    assert compare_images(plain(4, 4, [255, 0, 0, 0]), plain(4, 4, [0, 0, 255, 0]), 0).changed == 0
+    let f = compare_images(plain(4, 4, [255, 0, 0, 0]), plain(4, 4, [255, 0, 0, 40]), 0)
     assert f.share() == "all pixels"
     assert f.marks[0] == 40
 }
@@ -56,7 +56,7 @@ test "the color of an invisible pixel has no importance" {
 test "many small changes still make a useful number of spots" {
     let b = plain(640, 640, HOT)
     for y in 0u64..32 { for x in 0u64..32 { dot(mut b, x * 20, y * 20, COLD) } }
-    let f = compare_images(plain(640, 640, HOT), b)
+    let f = compare_images(plain(640, 640, HOT), b, 0)
     assert f.changed == 1024
     assert f.spots.len() >= 1
     assert f.spots.len() <= 200
@@ -99,10 +99,30 @@ test "the text output describes two images and never prints them" {
     let changed = plain(20, 10, HOT)
     dot(mut changed, 3, 3, COLD)
     let b = image.png_encode(changed)?
-    assert image_line(a.view_of(), b.view_of(), "a", "b") == .Some("Images a and b differ: 20x10, 0.5% of the pixels changed")
+    assert image_line(a.view_of(), b.view_of(), "a", "b", 0) == .Some("Images a and b differ: 20x10, 0.5% of the pixels changed")
     let c = image.png_encode(plain(10, 10, HOT))?
-    assert image_line(a.view_of(), c.view_of(), "a", "c") == .Some("Images a and c differ: 20x10 and 10x10, 50.0% of the pixels changed")
+    assert image_line(a.view_of(), c.view_of(), "a", "c", 0) == .Some("Images a and c differ: 20x10 and 10x10, 50.0% of the pixels changed")
     // A damaged image and a text are not images.
-    assert image_line(a.view_of(), a.view_of()[0..40], "a", "b") is .None
-    assert image_line(a.view_of(), std.bytes.of_str("text").view_of(), "a", "b") is .None
+    assert image_line(a.view_of(), a.view_of()[0..40], "a", "b", 0) is .None
+    assert image_line(a.view_of(), std.bytes.of_str("text").view_of(), "a", "b", 0) is .None
+}
+
+test "a tolerance hides small changes of a color, but not a pixel that only one image has" {
+    let b = plain(20, 10, HOT)
+    dot(mut b, 1, 1, [251, 4, 0, 255])
+    dot(mut b, 9, 9, [240, 0, 0, 255])
+    assert compare_images(plain(20, 10, HOT), b, 3).changed == 2
+    let f = compare_images(plain(20, 10, HOT), b, 4)
+    assert f.changed == 1 && f.spots[0] == Spot { x0: 9, y0: 9, x1: 10, y1: 10 }
+    assert compare_images(plain(20, 10, HOT), plain(21, 10, HOT), 255).changed == 10
+    assert compare_images(plain(4, 4, HOT), plain(4, 4, COLD), 255).changed == 0
+}
+
+test "the tolerance decides if two images are the same in the text output" {
+    let b = plain(20, 10, HOT)
+    dot(mut b, 1, 1, [251, 4, 0, 255])
+    let old = image.png_encode(plain(20, 10, HOT))?
+    let new = image.png_encode(b)?
+    assert image_line(old.view_of(), new.view_of(), "a", "b", 4) == .Some("")
+    assert image_line(old.view_of(), new.view_of(), "a", "b", 3) == .Some("Images a and b differ: 20x10, 0.5% of the pixels changed")
 }

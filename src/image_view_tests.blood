@@ -144,6 +144,80 @@ test "each view shows the correct pixels" {
     }
 }
 
+test "the blink view shows one image at a time, and space stops it" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
+        d.pics.dpr = 1.0
+        type_in(mut d, "4")
+        assert d.pics.view is .Blink && d.blinking()
+        let left = d.pics.shot(PLACE, false)
+        assert left.frames() == 1
+        let spot = left.rect(0, 10, 10, 11, 11)
+        assert seen(d, left, spot.x.to_u64() + 1, spot.y.to_u64() + 1) == (255, 255, 255, 255)
+        touch(mut d, .Pic { what: .Flip { timer: true } })
+        let right = d.pics.shot(PLACE, false)
+        assert seen(d, right, spot.x.to_u64() + 1, spot.y.to_u64() + 1) == (0, 0, 0, 255)
+        type_in(mut d, " ")
+        assert !d.blinking() && d.pics.shot(PLACE, false).side == 0
+        // A timer that comes late does not change the image.
+        touch(mut d, .Pic { what: .Flip { timer: true } })
+        assert d.pics.shot(PLACE, false).side == 0
+        type_in(mut d, "1")
+        type_in(mut d, "4")
+        assert d.blinking()
+    }
+}
+
+test "the pointer gives the color of the same pixel in both images" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
+        d.pics.dpr = 1.0
+        let s = d.pics.shot(PLACE, false)
+        for side in 0u64..2 {
+            let r = s.rect(side, 10, 10, 11, 11)
+            d.pics.shown = s
+            touch(mut d, .Hover { g: PLACE, x: r.x + 1.0, y: r.y + 1.0 })
+            assert d.pics.under() == .Some((10, 10))
+        }
+        assert d.pics.sides[0].color_at(10, 10) == .Some([255, 255, 255, 255])
+        assert d.pics.sides[1].color_at(10, 10) == .Some([0, 0, 0, 255])
+        assert color_words([0, 0, 0, 255]) == "#000000   0 0 0"
+        assert color_words([1, 171, 16, 128]) == "#01AB1080   1 171 16 128"
+        assert d.pics.sides[0].color_at(100, 10) is .None
+        // The space around the images has no pixel, and so has a pointer that is not in the window.
+        touch(mut d, .Hover { g: PLACE, x: 2.0, y: 2.0 })
+        assert d.pics.under() is .None
+        touch(mut d, .Leave)
+        assert d.pics.under() is .None
+    }
+}
+
+test "the tolerance hides small changes in the window and in the list" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let near = image.Image { w: 100, h: 50, pixels: Vec.filled(100 * 50 * 4, 250) }
+        for i in 0u64..5000 { near.pixels[i * 4 + 3] = 255 }
+        std.sys.Fs.write("/r/a.png", image.png_encode(near)?)?
+        let d = load_desk(Options { left: "/l", right: "/r" })?
+        d.pics.dpr = 1.0
+        d.files.geo = PLACE
+        assert d.files.entries[0].state is .Changed
+        tap(mut d, .Enter, ui.Mods {})
+        assert pics_counter(d.pics) == "1 change"
+        touch(mut d, .Pic { what: .Tolerance })
+        assert d.pics.tolerance == 4 && pics_counter(d.pics) == "1 change"
+        touch(mut d, .Pic { what: .Tolerance })
+        assert d.pics.tolerance == 8 && pics_counter(d.pics) != "1 change"
+        tap(mut d, .Escape, ui.Mods {})
+        assert d.listing && d.files.entries[0].state is .Same
+        // The last level goes back to an exact comparison.
+        for _ in 0u64..3 { d.pics.next_level() }
+        assert d.pics.tolerance == 0
+    }
+}
+
 test "an image that another program saves again shows in the window" {
     provide { std.sys.MemFs, FakeTrash } {
         let _ = two_images()?

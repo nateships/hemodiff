@@ -10,10 +10,18 @@ pub enum PicView {
     Wipe
     /// The pixels that changed, on a gray image.
     Changes
+    /// One of the two images at a time, at the same place.
+    Blink
 }
 
 @derive(Copy)
-pub enum PicDo { View { view: PicView }, Fit }
+pub enum PicDo {
+    View { view: PicView }, Fit
+    /// Show the other image of the blink view. `timer` is false if the user asks for it.
+    Flip { timer: bool }
+    /// Go to the next level of the tolerance.
+    Tolerance
+}
 
 @derive(Copy)
 priv enum PicDrag { None, Wipe, Pan { x: f32, y: f32 } }
@@ -43,6 +51,8 @@ pub struct Shot {
     /// The place of the divider, from 0 to 1.
     pub split: f32 = 0.5
     pub light: bool = false
+    /// The image that the blink view shows.
+    pub side: u64 = 0
     /// A new number for each new pair of images.
     pub load: u64 = 0
 }
@@ -58,14 +68,21 @@ pub struct Pics {
     pub cx: f32 = 0.0
     pub cy: f32 = 0.0
     pub split: f32 = 0.5
+    /// The image that the blink view shows, and true if it changes by itself.
+    pub side: u64 = 0
+    pub blinks: bool = true
+    /// The largest difference of a color that does not count.
+    pub tolerance: u8 = 0
     pub current: Option<u64> = .None
     pub dpr: f32 = 2.0
     pub load: u64 = 0
     /// The picture on the screen, and its number in the toolkit.
     pub shown: Shot = Shot {}
     pub image: u64 = 0
-    mouse_x: f32 = 0.0
-    mouse_y: f32 = 0.0
+    pub mouse_x: f32 = 0.0
+    pub mouse_y: f32 = 0.0
+    /// True while the pointer is over the images.
+    pub over: bool = false
     drag: PicDrag = .None
     /// The step that found no more changes, as in `App`.
     edge: i64 = 0
@@ -78,9 +95,9 @@ pub struct Pics {
 fn Pics.dragging(p: Pics) -> bool { !(p.drag is .None) }
 
 /// Compare two images. The files must be images, or a side with no file.
-fn Pics.new(move a: Picture, move b: Picture) -> Pics {
-    let p = Pics { on: true, load: 1 }
-    p.found = compare_images(a.img, b.img)
+fn Pics.new(move a: Picture, move b: Picture, tolerance: u8) -> Pics {
+    let p = Pics { on: true, load: 1, tolerance }
+    p.found = compare_images(a.img, b.img, tolerance)
     p.cx = p.found.w.to_f32() / 2.0
     p.cy = p.found.h.to_f32() / 2.0
     p.sides = [move a, move b]
@@ -118,7 +135,7 @@ fn Shot.rect(s: Shot, i: u64, x0: u64, y0: u64, x1: u64, y1: u64) -> ui.Rect {
 fn Pics.shot(p: Pics, g: Geo, light: bool) -> Shot {
     let s = Shot {
         w: (g.w * p.dpr).to_u64(), h: (g.h * p.dpr).to_u64(), gutter: (GUTTER * p.dpr).to_u64(), dpr: p.dpr
-        view: p.view, split: p.split, light, load: p.load
+        view: p.view, split: p.split, light, side: if p.view is .Blink { p.side } else { 0 }, load: p.load
     }
     s.zoom = if p.zoom > 0.0 { p.zoom } else { p.fit_zoom(s) }
     let (x0, x1) = s.frame(0)
@@ -179,6 +196,8 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
                 "1" => d.pics.view = .Side
                 "2" => d.pics.view = .Wipe
                 "3" => d.pics.view = .Changes
+                "4" => d.pics.look(.Blink)
+                " " if d.pics.view is .Blink => { d.pics.side = 1 - d.pics.side; d.pics.blinks = false }
                 "0" => d.pics.zoom = 0.0
                 "+" | "=" => d.pics.zoom_step(g, 1)
                 "-" => d.pics.zoom_step(g, -1)
@@ -186,7 +205,9 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
             }
         }
         .Pic { what } => match what {
-            .View { view } => d.pics.view = view
+            .View { view } => d.pics.look(view)
+            .Flip { timer } => if d.blinking() || !timer { d.pics.side = 1 - d.pics.side }
+            .Tolerance => { d.pics.next_level(); d.files.pixels = d.pics.tolerance }
             .Fit => if d.pics.zoom > 0.0 { d.pics.zoom = 0.0 } else { let g = d.app.geo; d.pics.zoom_to(g, 1.0, g.w / 4.0, g.h / 2.0) }
         }
         .Step { n } => d.view_step(n)
@@ -194,7 +215,8 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
         .Close => d.app.asks.push(.Quit)
         .Back => d.app.asks.push(.Back)
         .Meaning => if d.paged() { d.app.asks.push(.Meaning { leave: false }) }
-        .Start | .Leave | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } | .Rule { .. } => {}
+        .Leave => d.pics.over = false
+        .Start | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } | .Rule { .. } => {}
     }
 }
 
@@ -238,7 +260,13 @@ priv fn Desk.view_key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) {
     }
 }
 
-priv fn Pics.point(mut p: Pics, x: f32, y: f32) { p.mouse_x = x; p.mouse_y = y }
+priv fn Pics.point(mut p: Pics, x: f32, y: f32) { p.mouse_x = x; p.mouse_y = y; p.over = true }
+
+/// Use a view. The same view again stops or starts the change of the images.
+priv fn Pics.look(mut p: Pics, view: PicView) {
+    p.blinks = !(view is .Blink) || !(p.view is .Blink) || !p.blinks
+    p.view = view
+}
 
 priv fn Pics.wipe_to(mut p: Pics, split: f32) { p.split = std.num.min<f32>(std.num.max<f32>(split, 0.0), 1.0) }
 
@@ -411,7 +439,8 @@ fn Pics.render(mut p: Pics, s: Shot) -> Vec<u8> {
     let split = (s.split * s.w.to_f32()).to_u64()
     for i in 0u64..2 {
         if s.view is .Changes { continue }
-        let (x0, x1) = match s.view { .Side => s.frame(i), _ => if i == 0 { (0u64, split) } else { (split, s.w) } }
+        if s.view is .Blink && i != s.side { continue }
+        let (x0, x1) = match s.view { .Side => s.frame(i), .Blink => (0u64, s.w), _ => if i == 0 { (0u64, split) } else { (split, s.w) } }
         let corner = s.corner(if s.view is .Side { i } else { 0 })
         if s.zoom < 1.0 { place(p.small[i], s, x0, x1, corner, 1.0, mut out) } else { place(p.sides[i].img, s, x0, x1, corner, s.zoom, mut out) }
     }

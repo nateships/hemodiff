@@ -116,7 +116,7 @@ test("--open returns while the window is open", options, async (t) => {
 });
 
 test("shows two images in each view, and closes", options, async (t) => {
-  const { cwd, env } = setup(t, "1 2 right 3 alt+cmd+down cmd+plus cmd+plus alt+cmd+down up cmd+w");
+  const { cwd, env } = setup(t, "1 2 right 4 space 3 alt+cmd+down cmd+plus cmd+plus alt+cmd+down up cmd+w");
   const images = ["before.png", "after.png"].map((name) => join(root, "docs/demo/images", name));
   const r = await run(hemodiff, ["--open", "--wait", ...images], { cwd, env, timeout });
   assert.deepEqual(r, { code: 0, out: "", err: "" });

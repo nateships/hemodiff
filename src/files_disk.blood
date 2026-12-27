@@ -3,7 +3,7 @@ namespace hemodiff
 
 /// Compare two folders, archives or databases and make the list.
 fn load_files(o: Options, move trees: Vec<Tree>) -> Files needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare, rules: o.rules.clone() }
+    let f = Files { left: o.left.clone(), right: o.right.clone(), trees: move trees, compare: o.compare, rules: o.rules.clone(), pixels: o.pixels }
     f.scan()?
     f.step_first()
     f
@@ -88,6 +88,7 @@ priv fn scan_entry(f: Files, path: str, old: Option<std.sys.FileKind>, new: Opti
 /// Compare a file that the two folders have. The rules for tables decide if two tables are the same.
 priv fn Files.pair_of(f: Files, path: str, old: Vec<u8>, new: Vec<u8>) -> Entry {
     let e = entry_of(path, .Changed, old, new, f.compare)
+    if f.pixels > 0 && e.note == IMAGE && image_line(old.view_of(), new.view_of(), "", "", f.pixels) == .Some("") { e.state = .Same; e.note = "" }
     if !(e.state is .Changed) || !f.rules.any() || e.note != "" { return e }
     try {
         let from = utf8_of(old, path)?

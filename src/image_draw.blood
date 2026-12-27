@@ -24,8 +24,9 @@ fn draw_pics(d: Desk, g: Geo, mut v: ui.View<Msg>) {
             }
         }
         area_input(g, d.pics.dragging(), mut v)
+        pic_details(d.pics, t, g, mut v)
         let chips = [
-            view_chip(d.pics, "Side by side", 88.0, .Side), view_chip(d.pics, "Wipe", 50.0, .Wipe), view_chip(d.pics, "Changes", 70.0, .Changes)
+            view_chip(d.pics, "Side by side", 88.0, .Side), view_chip(d.pics, "Wipe", 50.0, .Wipe), view_chip(d.pics, "Changes", 70.0, .Changes), view_chip(d.pics, "Blink", 50.0, .Blink)
             Chip { label: percent(s.zoom), width: 58.0, on: d.pics.zoom > 0.0, msg: .Pic { what: .Fit } }
         ].to_vec()
         if d.paged() { chips.push(Chip { label: "Pages", width: 58.0, on: true, msg: .Meaning }) }
@@ -48,7 +49,7 @@ priv fn percent(zoom: f32) -> str {
 
 fn pics_counter(p: Pics) -> str {
     let n = p.found.spots.len()
-    if n == 0 { return "Same pixels" }
+    if n == 0 { return if p.tolerance > 0 { "No changes" } else { "Same pixels" } }
     match p.current {
         .Some(i) => "${i + 1} of ${n}"
         .None => if n == 1 { "1 change" } else { "${n} changes" }
@@ -57,6 +58,7 @@ fn pics_counter(p: Pics) -> str {
 
 priv fn pics_keys(d: Desk, g: Geo) -> str {
     let part = if d.pics.found.changed == 0 { "" } else { "${d.pics.found.share()} changed   " }
+    if d.pics.view is .Blink { return "${part}space ${if d.pics.blinks { "stop" } else { "other image" }}   ⌥⌘↑↓ change" }
     if g.w < 1240.0 { return "${part}⌥⌘↑↓ change" }
     if d.paged() { return "${part}⌥⌘↑↓ change   ⇞ ⇟ page   ⌥⌘E text   ⌘W ${if d.app.child { "files" } else { "close" }}" }
     "${part}⌥⌘↑↓ change   ⌘+ ⌘− zoom   ⌘W ${if d.app.child { "files" } else { "close" }}"
@@ -98,6 +100,10 @@ priv fn pic_lines(p: Pics, t: Theme, g: Geo, mut v: ui.View<Msg>) {
                 }
             }
         }
+    }
+    if s.view is .Blink {
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("shown", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v => blink_label(p, t, g, mut v) }
     }
     if s.view is .Wipe {
         // A box that clips is a layer of its own. Without it, the picture hides the line.

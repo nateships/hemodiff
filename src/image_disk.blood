@@ -2,10 +2,10 @@
 namespace hemodiff
 
 /// Compare the content of two files if they are images. One side can be empty.
-fn pics_of(left: Raw, right: Raw) -> Option<Pics> fails { BadUsage } {
+fn pics_of(left: Raw, right: Raw, tolerance: u8) -> Option<Pics> fails { BadUsage } {
     if !both_images(left.bytes.view_of(), right.bytes.view_of()) { return .None }
     .Some(Pics.new(decoded(left.bytes, Picture { name: left.name.clone(), path: left.path.clone() })?
-        decoded(right.bytes, Picture { name: right.name.clone(), path: right.path.clone() })?))
+        decoded(right.bytes, Picture { name: right.name.clone(), path: right.path.clone() })?, tolerance))
 }
 
 priv fn decoded(bytes: Vec<u8>, p: Picture) -> Picture fails { BadUsage } {
@@ -26,6 +26,11 @@ fn binary_note(path: str) -> str { if image_name(path) { IMAGE } else { "binary"
 fn Desk.take_pics(mut d: Desk, move p: Pics) needs { std.sys.Fs } {
     p.view = d.pics.view
     p.split = d.pics.split
+    p.side = d.pics.side
+    p.blinks = d.pics.blinks
+    p.mouse_x = d.pics.mouse_x
+    p.mouse_y = d.pics.mouse_y
+    p.over = d.pics.over
     p.dpr = d.pics.dpr
     p.image = d.pics.image
     p.load = d.pics.load + 1
@@ -59,7 +64,7 @@ fn Pics.poll(mut p: Pics) -> bool needs { std.sys.Fs } {
         changed = true
     }
     if !changed { return false }
-    p.found = compare_images(p.sides[0].img, p.sides[1].img)
+    p.found = compare_images(p.sides[0].img, p.sides[1].img, p.tolerance)
     p.current = .None
     p.load += 1
     true
