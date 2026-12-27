@@ -15,7 +15,7 @@ priv const RESET: str = "\x1b[0m"
 pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let a = std.sys.Fs.stat(o.left)?
     let b = std.sys.Fs.stat(o.right)?
-    if a.kind is .Dir && b.kind is .Dir { return report_dirs(o, o.left, o.right)? }
+    if a.kind is .Dir && b.kind is .Dir { return report_dirs(o, o.left, true, o.right, true)? }
     // As with diff, a file and a directory compare the file with its namesake.
     let left = if a.kind is .Dir { namesake(o.left, o.right) } else { o.left.clone() }
     let right = if b.kind is .Dir { namesake(o.right, o.left) } else { o.right.clone() }
@@ -45,10 +45,18 @@ fn entries(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { std.s
     out
 }
 
-/// Compare two directory trees. An unreadable entry gives a message, and the walk continues.
-priv fn report_dirs(o: Options, left: str, right: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let a = entries(left)?
-    let b = entries(right)?
+/// Compare two directory trees. A tree that does not exist has no entries. An unreadable entry
+/// gives a message, and the walk continues.
+priv fn report_dirs(o: Options, left: str, in_left: bool, right: str, in_right: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError }
+{
+    let a = if in_left { entries(left)? } else { [] }
+    let b = if in_right { entries(right)? } else { [] }
+    // An empty directory on one side has no files to show, but the trees differ.
+    if in_left != in_right && a.len() + b.len() == 0 {
+        std.sys.Stdio.write_out(if in_left { "Only in left: ${left}\n" } else { "Only in right: ${right}\n" })?
+        return DIFFERENT
+    }
     let status = SAME
     let i: u64 = 0
     let j: u64 = 0
@@ -78,11 +86,13 @@ priv fn report_entry(o: Options, left: str, old: Option<std.sys.FileKind>, right
     needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError }
 {
     match (old, new) {
-        (.Some(.Dir), .Some(.Dir)) => return report_dirs(o, left, right)?
+        (.Some(.Dir), .Some(.Dir)) => return report_dirs(o, left, true, right, true)?
         (.Some(.File), .Some(.File)) => {
             return report_bytes(o, std.sys.Fs.read(left)?, std.sys.Fs.read(right)?, left, right)?
         }
-        // Show the content of a file on one side, because an agent needs it.
+        // Show the content of a file or a directory on one side, because an agent needs it.
+        (.Some(.Dir), .None) if !o.brief => return report_dirs(o, left, true, right, false)?
+        (.None, .Some(.Dir)) if !o.brief => return report_dirs(o, left, false, right, true)?
         (.Some(.File), .None) if !o.brief => return report_bytes(o, std.sys.Fs.read(left)?, [], left, "/dev/null")?
         (.None, .Some(.File)) if !o.brief => return report_bytes(o, [], std.sys.Fs.read(right)?, "/dev/null", right)?
         (.Some(_), .None) => std.sys.Stdio.write_out("Only in left: ${left}\n")?

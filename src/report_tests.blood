@@ -67,6 +67,18 @@ test "directories show changed, added and removed files, and skip .git" {
     assert !out.contains(".git")
 }
 
+test "a folder that only one side has shows each file in it" {
+    let files: Vec<(str, str)> = [
+        ("l/f", "s\n"), ("r/f", "s\n"),
+        ("l/old/a/x", "x\n"), ("r/new/y", "y\n"), ("r/new/.git/HEAD", "z\n"),
+    ]
+    let (code, out, _) = ran(files, ["l", "r"])?
+    assert code == 1
+    assert out == "--- /dev/null\n+++ r/new/y\n@@ -0,0 +1 @@\n+y\n--- l/old/a/x\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
+    let (_, brief, _) = ran(files, ["-q", "l", "r"])?
+    assert brief == "Only in right: r/new\nOnly in left: l/old\n"
+}
+
 test "a file and a directory compare the file with its namesake" {
     let (code, out, _) = ran([("x/f", "1\n"), ("d/f", "2\n")], ["x/f", "d"])?
     assert code == 1
