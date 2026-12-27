@@ -54,7 +54,8 @@ shows all the changes in the files.
 | ⌘Z / ⇧⌘Z | Undo or redo |
 | ⌘W | Close (press again to discard unsaved text) |
 
-The round buttons between the texts also copy (→ ←) or remove (×) a change.
+The buttons between the texts also copy (← →) or remove (×) a change. Each
+button is on the side of the text that it changes.
 
 If another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before

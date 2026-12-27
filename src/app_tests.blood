@@ -63,6 +63,28 @@ test "both texts start together and end together" {
     }
 }
 
+test "the two buttons of a change are on one row, each on the side that it changes" {
+    let a = small_app()
+    for chunk in 0u64..2 {
+        let (to_left, y) = a.badge_at(Badge { chunk, from: .Right })
+        let (to_right, same_y) = a.badge_at(Badge { chunk, from: .Left })
+        assert y == same_y
+        assert to_left < GUTTER / 2.0 && to_right > GUTTER / 2.0
+        assert to_left + to_right == GUTTER
+    }
+}
+
+test "the buttons of a long change stay in the area" {
+    let long = ""
+    for i in 0..200 { long = "${long}line ${i}\n" }
+    let a = App.new(Pane.new("l", ""), Pane.new("r", move long), diff.Options {})
+    for row in [0.0f64, 100.0, 200.0] {
+        a.row = row
+        let (_, y) = a.badge_at(Badge { chunk: 0, from: .Left })
+        assert y > 0.0 && y < a.geo.h
+    }
+}
+
 priv fn on_disk() -> App needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     std.sys.Fs.write("/l", std.bytes.of_str(LEFT))?
     std.sys.Fs.write("/r", std.bytes.of_str(RIGHT))?
