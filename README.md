@@ -14,11 +14,20 @@ script or an agent wait for a person. It is written in
 
 ![The hemodiff window: blue changes on the left join red changes on the right](docs/window.png)
 
+## Install on macOS
+
+The app has the CLI and the GUI, for macOS 15 or later on Apple silicon:
+
+```sh
+brew install --cask nateships/tap/hemodiff
+```
+
+Or download [hemodiff.dmg](https://github.com/nateships/hemodiff/releases/latest/download/hemodiff.dmg).
+
 ## Install on Linux
 
 The CLI is one file that needs no libraries, for x86-64 and arm64. It has all
-the text output, but no GUI. The first release is 0.1.0. Before that release,
-[build hemodiff](#develop).
+the text output, but no GUI.
 
 ```sh
 curl -fsSL "https://github.com/nateships/hemodiff/releases/latest/download/hemodiff-linux-$(uname -m).tar.gz" | tar xz hemodiff
