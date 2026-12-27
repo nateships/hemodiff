@@ -277,6 +277,31 @@ h1 {
   white-space: nowrap;
 }
 
+/* Merge */
+.merge {
+  padding-block: clamp(3rem, 7vw, 6rem) 4rem;
+}
+
+.merge > div {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  gap: 1.25rem clamp(2rem, 6vw, 5.5rem);
+  align-items: end;
+  margin-bottom: clamp(2rem, 4vw, 3.25rem);
+}
+
+/* The merge window is wider, so its buttons are a smaller part of it. */
+.wide .lights {
+  top: 1.27%;
+  left: 0.9%;
+  gap: 0.59cqw;
+}
+
+.wide .lights i {
+  width: 0.9cqw;
+  height: 0.9cqw;
+}
+
 /* The edge between two sections */
 .vessel {
   width: 100%;
@@ -448,6 +473,7 @@ footer nav {
 
 @media (max-width: 52rem) {
   .facts,
+  .merge > div,
   .exits .wrap,
   .setup .wrap {
     grid-template-columns: minmax(0, 1fr);
