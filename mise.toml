@@ -61,7 +61,12 @@ dir = "docs"
 
 [tasks."docs:build"]
 description = "Build the site"
-run = ["aube ci", "aube run build"]
+run = [
+  "aube ci",
+  "aube run build",
+  # A tab opens its panel by id, so a repeated id opens the wrong panel.
+  """! grep -oE ' id="[^"]*"' dist/index.html | sort | uniq -d | grep .""",
+]
 dir = "docs"
 
 [tasks."docs:screenshot"]

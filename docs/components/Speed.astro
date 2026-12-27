@@ -43,10 +43,10 @@ const versions = bench.tools
       <p>On large files and folders, hemodiff finishes first.</p>
     </div>
 
-    <Tabs label="Tests" tabs={{ ...Object.fromEntries(panels.map(({ key, name }) => [key, name])), merges: `${bench.merges.count.toLocaleString("en-US")} merges` }} />
+    <Tabs label="Tests" tabs={{ ...Object.fromEntries(panels.map(({ key, name }) => [`test-${key}`, name])), "test-merges": `${bench.merges.count.toLocaleString("en-US")} merges` }} />
     <div class="panels rack">
       {panels.map(({ key, name, change, rows }, i) => (
-        <div role="tabpanel" id={key} aria-labelledby={`tab-${key}`} hidden={i > 0}>
+        <div role="tabpanel" id={`test-${key}`} aria-labelledby={`tab-test-${key}`} hidden={i > 0}>
           <table>
             <caption><span class="status">{name}: </span>{change}</caption>
             <thead class="status"><tr><th scope="col">Tool</th><th scope="col">Time</th></tr></thead>
@@ -66,7 +66,7 @@ const versions = bench.tools
           </table>
         </div>
       ))}
-      <div role="tabpanel" id="merges" aria-labelledby="tab-merges" hidden><Crossmatch /></div>
+      <div role="tabpanel" id="test-merges" aria-labelledby="tab-test-merges" hidden><Crossmatch /></div>
     </div>
 
     <div class="method">
