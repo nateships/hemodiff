@@ -960,6 +960,25 @@ footer nav {
 }
 
 @media (max-width: 30rem) {
+  /* The longest name of a tool must fit in its column. */
+  .compare thead th {
+    font-size: 0.875rem;
+  }
+
+  .compare tr > .us {
+    width: 29%;
+    padding-inline: 0.5rem;
+  }
+
+  .compare tr > .on {
+    padding-right: 0;
+    padding-left: 0.5rem;
+  }
+
+  .compare tr > :first-child {
+    width: 34%;
+  }
+
   header {
     gap: 0.5rem;
   }
