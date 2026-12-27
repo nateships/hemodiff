@@ -229,6 +229,7 @@ fn Desk.work(mut d: Desk, ask: Ask) needs { std.sys.Fs, std.sys.Process } {
         .Meaning { leave } => { d.turn(); if leave { d.app.leave(.Quit) } }
         .Open { entry } => d.open(entry)
         .CopyFile { entry, from } => d.files.copy_file(entry, from)
+        .CopyMany => d.files.copy_many()
         .View { n } => d.files.turn_to(n)
         .Refresh => { d.files.refresh(); if d.files.note == "" { d.files.note = "The list is up to date." } }
         .Back => if !d.listing && d.app.child { d.listing = true; d.files.refresh() } else { d.starting = true }

@@ -1,7 +1,7 @@
 /// The page "Use hemodiff with Git". It shows each setting, its value now and its new value.
 namespace hemodiff
 
-priv const EDGE: f32 = 44.0
+const EDGE: f32 = 44.0
 priv const SETUP_TOP: f32 = 96.0
 priv const SETUP_LOW: f32 = 60.0
 priv const VALUE_ROW: f32 = 18.0
@@ -26,10 +26,10 @@ fn draw_setup(d: Desk, w: f32, mut v: ui.View<Msg>) {
         area_input(g, false, mut v)
         let low = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: 0.0, right: EDGE, bottom: 0.0 } })
         v.row("actions", ui.Box { style: low, w: .Fill, h: .Fixed { pt: SETUP_LOW }, align: .Center, gap: 12.0 }) { mut v =>
-            if !s.done() { setup_button(t, "use", "Use hemodiff", 130.0, true, .Setup { what: .Use }, mut v) }
-            if s.saved { setup_button(t, "undo", "Undo the setup", 130.0, false, .Setup { what: .Undo }, mut v) }
-            setup_button(t, "copy", "Copy the settings", 150.0, false, .Setup { what: .Copy }, mut v)
-            setup_button(t, "close", if s.done() { "Done" } else { "Not now" }, 90.0, false, .Setup { what: .Close }, mut v)
+            if !s.done() { page_button(t, "use", "Use hemodiff", 130.0, true, .Setup { what: .Use }, mut v) }
+            if s.saved { page_button(t, "undo", "Undo the setup", 130.0, false, .Setup { what: .Undo }, mut v) }
+            page_button(t, "copy", "Copy the settings", 150.0, false, .Setup { what: .Copy }, mut v)
+            page_button(t, "close", if s.done() { "Done" } else { "Not now" }, 90.0, false, .Setup { what: .Close }, mut v)
         }
         let foot = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
         v.row("footer", ui.Box { style: foot, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
@@ -41,7 +41,7 @@ fn draw_setup(d: Desk, w: f32, mut v: ui.View<Msg>) {
     window_keys(mut v)
 }
 
-priv fn setup_button(t: Theme, key: str, label: str, width: f32, strong: bool, move msg: Msg, mut v: ui.View<Msg>) {
+fn page_button(t: Theme, key: str, label: str, width: f32, strong: bool, move msg: Msg, mut v: ui.View<Msg>) {
     let style = v.style(ui.Style {
         bg: .Some(if strong { t.arterial() } else { t.raised() }), hover_bg: .Some(if strong { t.signal() } else { t.signal().with_alpha(0.3) }), radius: 15.0
         color: .Some(if strong { t.on_blood() } else { t.text() }), font: ui.Font.aligned(13.0, if strong { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)

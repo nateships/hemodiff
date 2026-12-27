@@ -506,7 +506,9 @@ text that you did not save stays too. Changes in the folders that `-x` or
 | ← / → | Close or open a folder |
 | ⏎ | Open the file |
 | ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous file with a change |
-| ⌥⌘→ / ⌥⌘← | Copy the file to the right or to the left |
+| ⌥⌘→ / ⌥⌘← | Copy the file, the folder or the selection to the right or to the left |
+| ⇧↑ / ⇧↓ | Select more than one row. ⇧-click and ⌘-click do the same |
+| ⌘A | Select each row |
 | ⌘F | Filter by name. ⏎ goes back to the list, and Esc also clears the filter |
 | = | Show or hide the files that are the same |
 | ⌘R | Read the folders again |
@@ -514,6 +516,12 @@ text that you did not save stays too. Changes in the folders that `-x` or
 In an open file, ⌘W or Esc goes back to the list. After the last change, a
 second ⌥⌘↓ goes to the next file. When a copy replaces or removes a file, the
 old file goes to the Trash.
+
+A copy of a folder or of more than one row shows a list first: the files that it
+replaces, the files that it removes, and the new files. Nothing changes before you
+accept the list. If a file changed on disk since then, hemodiff shows a new list. A
+file that a filter hides is never in the list. In the list of Git changes, the same
+keys restore many files.
 
 ### Git changes
 

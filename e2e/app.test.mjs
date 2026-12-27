@@ -208,6 +208,23 @@ test("the list shows an edit of another program within a second", options, async
   assert.equal(read("b/x.txt"), text("three"));
 });
 
+test("copies a folder after the list of its changes", options, async (t) => {
+  // The first file has the selection, so one step up is its folder.
+  const { cwd, env, read } = setup(t, "up alt+cmd+right enter cmd+w");
+  for (const side of ["a", "b"]) mkdirSync(join(cwd, side, "src"), { recursive: true });
+  writeFileSync(join(cwd, "a/src/edit.txt"), text("three"));
+  writeFileSync(join(cwd, "b/src/edit.txt"), text("agent"));
+  writeFileSync(join(cwd, "a/src/new.txt"), "new\n");
+  writeFileSync(join(cwd, "b/src/old.txt"), "1\n2\n");
+  // The two names are one file on a disk of macOS.
+  writeFileSync(join(cwd, "a/src/Case.txt"), text("case"));
+  writeFileSync(join(cwd, "b/src/case.txt"), text("case"));
+  const r = await run(hemodiff, ["--open", "--wait", "a", "b"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(read("b/src/edit.txt"), text("three"));
+  assert.deepEqual(readdirSync(join(cwd, "b/src")).sort(), ["Case.txt", "edit.txt", "new.txt"]);
+});
+
 test("git mergetool resolves a conflict in the window", options, async (t) => {
   const { cwd, read } = setup(t, "");
   const env = clean(cwd);

@@ -60,6 +60,7 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         a.by_meaning = o.by_meaning
         a.rules = o.rules.clone()
         a.columns = o.columns
+        if o.plan { a.files.pick_all(); a.files.send(a.files.at, .Left) }
         a.prefer()
         if o.page { a.setup.asks.push(.Show); let _ = a.set_up() }
         // The hidden option --view selects the pictures of a PDF file too.

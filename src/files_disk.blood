@@ -167,31 +167,106 @@ priv fn Files.pane(f: Files, e: Entry, s: Side) -> Pane needs { std.sys.Fs } fai
 /// old file goes to the Trash, so the user can get it back.
 fn Files.copy_file(mut f: Files, entry: u64, from: Side) needs { std.sys.Fs, std.sys.Process } {
     let e = f.entries[entry].clone()
-    let (here, there) = match from { .Left => (f.left.clone(), f.right.clone()), .Right => (f.right.clone(), f.left.clone()) }
-    let source = std.path.join(here, e.at(from))
-    let target = std.path.join(there, e.at(from))
     try {
-        if f.in_git() {
-            f.restore(e)?
-            f.scan()?
-            f.note = if e.has(.Left) { "Restored ${e.path} from ${f.left}." } else { "Moved ${e.path} to the Trash." }
-            return
-        }
-        // The disk can be newer than the list, so look again before the old file goes.
-        if e.has(from) { let _ = std.sys.Fs.stat(source)? }
-        if std.sys.Fs.exists(target)? { trash(target)? }
-        // The copy of a moved file gets the name of the source, so the other name goes.
-        if e.from != "" { trash(std.path.join(there, e.at(from.other())))? }
-        if e.has(from) {
-            std.sys.Fs.make_dir_all(parent_of(target))?
-            let _ = std.sys.Fs.copy_file_with(source, target, std.sys.CopyOptions {})?
-        }
+        f.put_all([e.clone()], from)?
         f.scan()?
-        f.note = if e.has(from) { "Copied ${e.at(from)}." } else { "Moved ${e.path} to the Trash." }
+        f.note = if !e.has(from) { "Moved ${e.path} to the Trash." } else if f.in_git() { "Restored ${e.path} from ${f.left}." } else { "Copied ${e.at(from)}." }
     } catch {
         std.sys.IoError { kind, path } => f.note = "${path}: ${kind.message()}"
         BadUsage { message } => f.note = move message
     }
+}
+
+/// Do the changes of the plan. The disk can be newer than the plan, so read it again: the user has
+/// to see each file before it changes.
+fn Files.copy_many(mut f: Files) needs { std.sys.Fs, std.sys.Process } {
+    let from = f.plan.from
+    let note = ""
+    try {
+        f.scan()?
+        let (items, skipped) = f.wanted(f.plan.roots)
+        if items.is_empty() { f.plan.open = false; f.note = "These files are the same now."; return }
+        if !same_items(items, f.plan.items) {
+            f.plan.items = move items
+            f.plan.skipped = skipped
+            f.plan.top = 0.0
+            f.plan.note = "The files changed, so this is a new list."
+            return
+        }
+        f.plan.open = false
+        f.put_all(items, from)?
+        note = done_words(items, from)
+    } catch {
+        std.sys.IoError { kind, path } => note = "${path}: ${kind.message()}"
+        BadUsage { message } => note = move message
+    }
+    f.plan.open = false
+    f.refresh()
+    if f.note == "" { f.note = move note }
+}
+
+fn done_words(items: Vec<Entry>, from: Side) -> str {
+    let copied: u64 = 0
+    let old: u64 = 0
+    for e in items {
+        if e.has(from) { copied += 1 }
+        if !(e.effect(from) is .Add) { old += 1 }
+    }
+    let trashed = if old == 0 { "" } else if old == 1 { "1 old file is in the Trash." } else { "${old} old files are in the Trash." }
+    if copied == 0 { trashed } else if old == 0 { "Copied ${files_word(copied)}." } else { "Copied ${files_word(copied)}. ${trashed}" }
+}
+
+/// A new file that is complete, but does not have its name yet.
+struct Fresh {
+    path: str
+    target: str
+    /// The files that have to go first.
+    olds: Vec<str>
+}
+
+/// Copy these files to the other side. Each new file is complete on the disk before the first old
+/// file goes, so an error in a copy changes nothing.
+priv fn Files.put_all(f: Files, items: Vec<Entry>, from: Side) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    if f.in_git() { for e in items { f.restore(e)? }; return }
+    let (here, there) = match from { .Left => (f.left.clone(), f.right.clone()), .Right => (f.right.clone(), f.left.clone()) }
+    let news: Vec<Fresh> = []
+    let all: Vec<str> = []
+    try {
+        for e in items {
+            let target = std.path.join(there, e.at(from))
+            let olds: Vec<str> = []
+            // The copy of a moved file gets the name of the source, so the other name goes.
+            if e.from != "" { olds.push(std.sys.Fs.resolve(std.path.join(there, e.at(from.other())))?) }
+            if std.sys.Fs.exists(target)? { olds.push(std.sys.Fs.resolve(target)?) }
+            for old in olds { all.push(old.clone()) }
+            if !e.has(from) { continue }
+            std.sys.Fs.make_dir_all(parent_of(target))?
+            let path = fresh_name(parent_of(target), news.len())?
+            news.push(Fresh { path: path.clone(), target, olds })
+            let _ = std.sys.Fs.copy_file_with(std.path.join(here, e.at(from)), path, std.sys.CopyOptions {})?
+        }
+    } catch {
+        std.sys.IoError { kind, path } => { for n in news { forget(n.path) }; fail std.sys.IoError { kind, path } }
+    }
+    let left = trash(all)?
+    for n in news {
+        // Without its Trash, an old file stays, and so its new file goes.
+        if n.olds.any({ old => left.contains(old) }) { forget(n.path) } else { std.sys.Fs.rename(n.path, n.target)? }
+    }
+    if left.len() == 1 { fail BadUsage { message: "macOS could not move ${left[0]} to the Trash, so this file did not change." } }
+    if left.len() > 1 { fail BadUsage { message: "macOS could not move ${left.len()} files to the Trash, so these files did not change." } }
+}
+
+/// A name in a folder that no file has. The search starts at the number `n`.
+priv fn fresh_name(dir: str, n: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let n = n
+    while std.sys.Fs.exists(std.path.join(dir, ".hemodiff-${n}"))? { n += 1 }
+    std.path.join(dir, ".hemodiff-${n}")
+}
+
+/// Remove a new file of a copy that did not finish. The last copy possibly made no file.
+priv fn forget(path: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => return }
 }
 
 /// The last name of a path.
@@ -203,11 +278,24 @@ fn parent_of(path: str) -> str {
     try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "." }
 }
 
-fn trash(path: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
-    let cmd = std.sys.command("/usr/bin/trash")
-    // A full path cannot look like an option.
-    std.sys.arg(mut cmd, std.sys.Fs.resolve(path)?)
-    if !(std.sys.Process.run_status(cmd)?.status is .Code(0)) {
-        fail BadUsage { message: "macOS could not move ${path} to the Trash, so nothing changed." }
+/// The number of files that one call of trash gets, because a command has a largest size.
+priv const TRASH_FILES: u64 = 200
+
+/// Move files to the Trash, and return the files that did not go. Each path is a full path, so it
+/// cannot look like an option.
+fn trash(paths: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let at: u64 = 0
+    while at < paths.len() {
+        let end = std.num.min<u64>(at + TRASH_FILES, paths.len())
+        let cmd = std.sys.command("/usr/bin/trash")
+        for i in at..end { std.sys.arg(mut cmd, paths[i].clone()) }
+        // Without the command, the files stay, and the check after this finds them.
+        try { let _ = std.sys.Process.run_status(cmd)? } catch { std.sys.IoError { .. } => break }
+        at = end
     }
+    // Two paths can be one file if only their capital letters are different, and trash reports an
+    // error for the second. So look for the files, and not at the status.
+    let left: Vec<str> = []
+    for path in paths { if std.sys.Fs.exists(path)? { left.push(path.clone()) } }
+    left
 }

@@ -1,0 +1,93 @@
+/// The page with the changes of a copy. What goes away has the color of the side that changes, and
+/// what comes has the color of the other side.
+namespace hemodiff
+
+priv const PLAN_TOP: f32 = 96.0
+priv const PLAN_LOW: f32 = 60.0
+
+fn draw_plan(f: Files, g: Geo, height: f32, mut v: ui.View<Msg>) {
+    let t = f.theme
+    let p = f.plan
+    let h = std.num.max<f32>(height - HEADER_H - FOOTER_H - PLAN_TOP - PLAN_LOW, CELL_H)
+    let root = v.style(ui.Style { bg: .Some(t.ground()) })
+    let bar = v.style(ui.Style { bg: .Some(t.raised()) })
+    v.col("root", ui.Box { style: root, w: .Fixed { pt: g.w }, h: .Fill }) { mut v =>
+        v.stack("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { _ => }
+        let ash = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+        let pad = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: 24.0, right: EDGE, bottom: 0.0 } })
+        v.col("words", ui.Box { style: pad, w: .Fill, h: .Fixed { pt: PLAN_TOP }, gap: 6.0 }) { mut v =>
+            v.text_box("title", plan_title(f), .Fill, .Fixed { pt: 26.0 }, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) }))
+            v.text_box("about", plan_about(f), .Fill, .Fixed { pt: CELL_H }, ash)
+        }
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("area", ui.Box { style: clip, w: .Fill, h: .Fixed { pt: h } }) { mut v => plan_rows(f, g.w, h, mut v) }
+        area_input(Geo { w: g.w, h }, false, mut v)
+        let low = v.style(ui.Style { pad: ui.Insets { left: EDGE, top: 0.0, right: EDGE, bottom: 0.0 } })
+        v.row("actions", ui.Box { style: low, w: .Fill, h: .Fixed { pt: PLAN_LOW }, align: .Center, gap: 12.0 }) { mut v =>
+            page_button(t, "go", go_label(f), 170.0, true, .Plan { go: true }, mut v)
+            page_button(t, "close", "Cancel", 90.0, false, .Plan { go: false }, mut v)
+        }
+        let foot = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 0.0 } })
+        v.row("footer", ui.Box { style: foot, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
+            let words = if p.note != "" { p.note.clone() } else { "⏎ ${if f.in_git() { "restore" } else { "change" }}   Esc cancel" }
+            v.text_box("note", words, .Fill, .Hug, v.style(ui.Style { color: .Some(if p.note != "" { t.text() } else { t.ash() }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        }
+    }
+    window_keys(mut v)
+}
+
+fn files_word(n: u64) -> str { if n == 1 { "1 file" } else { "${n} files" } }
+
+fn plan_title(f: Files) -> str {
+    let n = files_word(f.plan.items.len())
+    if f.in_git() { "Restore ${n} from ${f.left}" } else { "Change ${n} on the ${match f.plan.from { .Left => "right", .Right => "left" }}" }
+}
+
+/// Where the files come from, and what is not in the list.
+fn plan_about(f: Files) -> str {
+    let place = if f.in_git() { "Nothing changes before you accept this list." } else {
+        let (here, there) = match f.plan.from { .Left => (f.left.clone(), f.right.clone()), .Right => (f.right.clone(), f.left.clone()) }
+        "${here} → ${there}. Nothing changes before you accept this list."
+    }
+    if f.plan.skipped == 0 { place } else { "${place} hemodiff cannot copy ${f.plan.skipped} more." }
+}
+
+priv fn go_label(f: Files) -> str { "${if f.in_git() { "Restore" } else { "Change" }} ${files_word(f.plan.items.len())}" }
+
+fn effect_title(effect: Effect, n: u64) -> str {
+    let one = n == 1
+    match effect {
+        .Replace => "${files_word(n)} to replace. The old ${if one { "file goes" } else { "files go" }} to the Trash"
+        .Remove => "${files_word(n)} to remove. ${if one { "It goes" } else { "They go" }} to the Trash"
+        .Add => if one { "1 new file" } else { "${n} new files" }
+    }
+}
+
+priv fn plan_rows(f: Files, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let t = f.theme
+    let p = f.plan
+    let lines = p.lines()
+    let first = (p.top / ROW_H).to_u64()
+    let last = std.num.min(first + (h / ROW_H).to_u64() + 2, lines.len())
+    let room = w - EDGE * 2.0
+    for i in first..last {
+        let y = i.to_f32() * ROW_H - p.top
+        match lines[i] {
+            .Space => {}
+            .Title { effect, n } => {
+                let _ = v.paint_text(effect_title(effect, n), ui.PaintText { at: ui.Rect.new(EDGE, y + 2.0, room, CELL_H), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: t.text() })
+            }
+            .File { item, effect } => {
+                let e = p.items[item].clone()
+                let ink = side_ink(t, if effect is .Add { p.from } else { p.from.other() })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(EDGE, y, room, ROW_H - 1.0), fill: ink.with_alpha(t.tint(false)) })
+                let name = if e.from == "" { e.path.clone() } else { "${e.at(p.from.other())} → ${e.at(p.from)}" }
+                v.paint_text(name, ui.PaintText { at: ui.Rect.new(EDGE + 14.0, y + 2.0, room - 150.0, CELL_H), font: t.mono(13.0), color: t.text() })
+                // The lines that come and the lines that go on the side that changes.
+                let (come, go) = match p.from { .Left => (e.deleted, e.added), .Right => (e.added, e.deleted) }
+                let count = if e.note != "" { e.note.clone() } else if come > 0 && go > 0 { "+${come} −${go}" } else if come > 0 { "+${come}" } else if go > 0 { "−${go}" } else { "" }
+                right_text(count, t.text(), 14.0, y, w - EDGE, mut v)
+            }
+        }
+    }
+}

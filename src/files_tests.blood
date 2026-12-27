@@ -3,11 +3,11 @@ namespace hemodiff
 /// `/usr/bin/trash` for a disk in memory. The old file moves to the folder /trash.
 layer FakeTrash: std.sys.Process needs { std.sys.Fs } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
-        let path = cmd.args[0].clone()
-        let name = try { std.path.file_name_in(.Posix, path)? } catch { std.NotFound => path.clone() }
         std.sys.Fs.make_dir_all("/trash")?
-        let _ = std.sys.Fs.copy_file_with(path, "/trash/${name}", std.sys.CopyOptions {})?
-        std.sys.Fs.remove(path)?
+        for path in cmd.args {
+            let _ = std.sys.Fs.copy_file_with(path, "/trash/${leaf_of(path)}", std.sys.CopyOptions {})?
+            std.sys.Fs.remove(path)?
+        }
         std.sys.Output { status: .Code(0), stdout: "", stderr: "" }
     }
     fn self_path() -> str fails { std.sys.IoError } { "" }

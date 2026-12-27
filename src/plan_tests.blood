@@ -1,0 +1,148 @@
+namespace hemodiff
+
+/// Two folders with each kind of difference.
+priv fn copy_folders() -> Desk needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage } {
+    put("/a/same", "s\n")?
+    put("/b/same", "s\n")?
+    put("/a/src/edit.py", "1\n2\n")?
+    put("/b/src/edit.py", "1\n3\n")?
+    put("/a/src/new/add.py", "n\n")?
+    put("/b/src/zap.py", "z\n")?
+    put("/a/top.txt", "a\n")?
+    put("/b/top.txt", "b\n")?
+    load_desk(Options { left: "/a", right: "/b" })?
+}
+
+priv const AREA: Geo = Geo { w: 1000.0, h: 480.0, cell_w: 8.0, panes: 2 }
+
+priv fn give(mut d: Desk, move msg: Msg) needs { std.sys.Fs, std.sys.Process } {
+    let cmds = ui.Cmds<Msg>.new()
+    desk_on(mut d, move msg, mut cmds)
+    for ask in d.take_asks() { d.work(ask) }
+}
+
+priv fn stroke(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) needs { std.sys.Fs, std.sys.Process } { give(mut d, .Key { g: AREA, key, mods }) }
+
+priv fn row_of_path(d: Desk, path: str) -> u64 {
+    for i in 0..d.files.rows.len() { if d.files.rows[i].path == path { return i } }
+    d.files.rows.len()
+}
+
+priv fn click(mut d: Desk, path: str, mods: ui.Mods) needs { std.sys.Fs, std.sys.Process } {
+    give(mut d, .Down { g: AREA, x: 40.0, y: d.files.row_y(row_of_path(d, path)) + 4.0, clicks: 1, mods })
+}
+
+priv fn plan_text(d: Desk) -> str {
+    let out = ""
+    for line in d.files.plan.lines() {
+        out = "${out}${match line { .Space => "", .Title { effect, n } => effect_title(effect, n), .File { item, .. } => d.files.plan.items[item].path.clone() }}|"
+    }
+    out
+}
+
+const SEND: ui.Mods = ui.Mods { cmd: true, opt: true }
+
+test "a copy of a folder shows its changes first, and then does them" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = copy_folders()?
+        d.files.select(row_of_path(d, "src").to_i64())
+        stroke(mut d, .Right, SEND)
+        assert d.files.plan.open
+        assert plan_text(d) == "1 file to replace. The old file goes to the Trash|src/edit.py||1 file to remove. It goes to the Trash|src/zap.py||1 new file|src/new/add.py|"
+        // Nothing changes before the user accepts the list.
+        assert read("/b/src/edit.py")? == "1\n3\n"
+        stroke(mut d, .Enter, ui.Mods {})
+        assert !d.files.plan.open
+        assert d.files.note == "Copied 2 files. 2 old files are in the Trash."
+        assert read("/b/src/edit.py")? == "1\n2\n"
+        assert read("/b/src/new/add.py")? == "n\n"
+        assert !std.sys.Fs.exists("/b/src/zap.py")?
+        assert read("/trash/edit.py")? == "1\n3\n" && read("/trash/zap.py")? == "z\n"
+        // The file that is not in the folder stays.
+        assert read("/b/top.txt")? == "b\n"
+        assert std.sys.Fs.list("/b/src")?.len() == 2
+    }
+}
+
+test "Escape closes the list, and nothing changes" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = copy_folders()?
+        d.files.select(row_of_path(d, "src").to_i64())
+        stroke(mut d, .Left, SEND)
+        assert d.files.plan.open && d.files.plan.from is .Right
+        stroke(mut d, .Escape, ui.Mods {})
+        assert !d.files.plan.open && d.listing
+        assert read("/a/src/edit.py")? == "1\n2\n" && !std.sys.Fs.exists("/trash")?
+    }
+}
+
+test "Shift and Command select more than one row" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = copy_folders()?
+        click(mut d, "src/edit.py", ui.Mods {})
+        click(mut d, "top.txt", ui.Mods { cmd: true })
+        assert d.files.picked.len() == 2
+        stroke(mut d, .Right, SEND)
+        assert d.files.plan.items.len() == 2
+        give(mut d, .Plan { go: false })
+        // A second click on the same row removes it.
+        click(mut d, "top.txt", ui.Mods { cmd: true })
+        assert d.files.picked.len() == 1 && d.files.rows[d.files.at].path == "src/edit.py"
+        click(mut d, "src/zap.py", ui.Mods { shift: true })
+        assert d.files.picked.len() == d.files.at + 1 - row_of_path(d, "src/edit.py")
+        stroke(mut d, .Up, ui.Mods {})
+        assert d.files.picked.is_empty()
+        let a: u8 = 'a'
+        stroke(mut d, .Char { ch: a.to_u32() }, ui.Mods { cmd: true })
+        stroke(mut d, .Right, SEND)
+        assert d.files.plan.items.len() == 4
+    }
+}
+
+test "a file that the filter hides is not in the list" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = copy_folders()?
+        d.files.name.field_text("edit")
+        d.files.arrange()
+        d.files.select(row_of_path(d, "src").to_i64())
+        stroke(mut d, .Right, SEND)
+        assert plan_text(d) == "1 file to replace. The old file goes to the Trash|src/edit.py|"
+    }
+}
+
+test "a change on disk makes a new list before the copy" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = copy_folders()?
+        d.files.select(row_of_path(d, "src").to_i64())
+        stroke(mut d, .Right, SEND)
+        put("/b/src/late.py", "l\n")?
+        stroke(mut d, .Enter, ui.Mods {})
+        assert d.files.plan.open && d.files.plan.note != "" && d.files.plan.items.len() == 4
+        assert read("/b/src/late.py")? == "l\n" && read("/b/src/edit.py")? == "1\n3\n"
+        stroke(mut d, .Enter, ui.Mods {})
+        assert !d.files.plan.open && read("/trash/late.py")? == "l\n"
+    }
+}
+
+/// A Trash that always has an error.
+layer FullTrash: std.sys.Process {
+    fn run_status(_cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { std.sys.Output { status: .Code(1), stdout: "", stderr: "" } }
+    fn self_path() -> str fails { std.sys.IoError } { "" }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } {}
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+test "a file that cannot go to the Trash does not change" {
+    provide { std.sys.MemFs, FullTrash } {
+        let d = copy_folders()?
+        d.files.select(row_of_path(d, "src").to_i64())
+        stroke(mut d, .Right, SEND)
+        stroke(mut d, .Enter, ui.Mods {})
+        assert d.files.note == "macOS could not move 2 files to the Trash, so these files did not change."
+        assert read("/b/src/edit.py")? == "1\n3\n" && read("/b/src/zap.py")? == "z\n"
+        // The new file replaces nothing, and the copies that did not finish are gone.
+        assert read("/b/src/new/add.py")? == "n\n" && std.sys.Fs.list("/b/src")?.len() == 3
+    }
+}
