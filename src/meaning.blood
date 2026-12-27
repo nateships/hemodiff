@@ -101,6 +101,7 @@ fn Desk.turn(mut d: Desk) {
         d.app.rediff()
         return
     }
+    if d.app.has_pages() { d.app.note = "This is the text of the PDF files. Click PDF below a text to see the bytes."; return }
     if d.app.hex { d.app.note = "These files are not text, so the bytes are the only view."; return }
     if !d.app.has_meaning() { d.app.note = "Only JSON, YAML, TOML, CSV and TSV files have a comparison by meaning."; return }
     try {
@@ -128,10 +129,12 @@ fn Desk.prefer(mut d: Desk) {
 
 /// Use a type from the menu for a text, and show the view of that type.
 fn Desk.speak(mut d: Desk, choice: u64) {
-    if d.app.hex && !d.app.meaning {
-        if LANGUAGES[choice].1 != "hex" { d.app.note = "These files are not text, so the bytes are the only view." }
+    if (d.app.hex && !d.app.meaning) || d.app.has_pages() {
+        d.app.note = ""
+        if !d.show_type(LANGUAGES[choice].1) { d.app.note = "These files are not text, so they have no such view." }
         return
     }
+    if LANGUAGES[choice].1 == "pdf" { d.app.note = "These are not two PDF files."; return }
     if d.app.merges() && LANGUAGES[choice].1 == "hex" { d.app.note = "A merge needs texts."; return }
     let menu = d.app.menu
     let prefers = d.app.meaning
@@ -145,7 +148,7 @@ fn Desk.speak(mut d: Desk, choice: u64) {
 /// Load the texts again when another program changes them.
 fn Desk.poll(mut d: Desk) -> bool needs { std.sys.Fs } {
     let texts: Option<App> = std.mem.replace(mut d.texts, .None)
-    let .Some(a) = move texts else { return if d.app.hex { d.poll_raws() } else { d.app.poll() } }
+    let .Some(a) = move texts else { return if d.app.hex || d.app.has_pages() { d.poll_raws() } else { d.app.poll() } }
     let changed = a.poll()
     let note = a.note.clone()
     if changed {

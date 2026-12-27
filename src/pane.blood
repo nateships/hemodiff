@@ -23,6 +23,8 @@ pub struct Pane {
     pub kind: Option<str> = .None
     /// The place in the file of the first byte of each row. It is empty if the pane shows a text.
     pub places: Vec<u64> = []
+    /// The first line of each page of a PDF file. It is empty for each other pane.
+    pub pages: Vec<u64> = []
     /// The number of lines that end with a carriage return and a line feed.
     crlf: u64 = 0
     pub sel: ui.doc.Selection = ui.doc.Selection {}

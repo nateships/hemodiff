@@ -1,0 +1,103 @@
+namespace hemodiff
+
+/// A PDF file with one page for each content. The font F1 has one byte for each code, and the font
+/// F2 has two bytes and a table that gives their text.
+priv fn paper(contents: Vec<str>) -> Vec<u8> {
+    let codes = "beginbfchar <0001> <65E5> <0002> <D83DDE00> endbfchar beginbfrange <0010> <0012> <0061> <0020> <0021> [<00660069> <FB02>] endbfrange"
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>"
+        ""
+        "<< /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /X 8 0 R >> >>"
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /Widths [500 500 500] /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [1 /fi /uni00E9 /Omega] >> >>"
+        "<< /Type /Font /Subtype /Type0 /BaseFont /Wide /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>"
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Wide /DW 1000 /W [16 [500 500] 18 18 700] >>"
+        "<< /Length ${codes.len} >>\nstream\n${codes}\nendstream"
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Matrix [1 0 0 1 0 -50] /Length 36 >>\nstream\nBT /F1 10 Tf 10 100 Td (form) Tj ET  \nendstream"
+    ].to_vec()
+    let kids = ""
+    for c in contents {
+        kids.push("${objects.len() + 1} 0 R ")
+        objects.push("<< /Type /Page /Parent 2 0 R /Resources 3 0 R /MediaBox [0 0 600 800] /Contents ${objects.len() + 2} 0 R >>")
+        objects.push("<< /Length ${c.len} >>\nstream\n${c}\nendstream")
+    }
+    objects[1] = "<< /Type /Pages /Kids [${kids}] /Count ${contents.len()} >>"
+    let out = "%PDF-1.4\n"
+    let table = "xref\n0 ${objects.len() + 1}\n0000000000 65535 f \n"
+    for i in 0..objects.len() {
+        let place = "0000000000${out.len}"
+        table.push("${place[place.len - 10..place.len]} 00000 n \n")
+        out.push("${i + 1} 0 obj\n${objects[i]}\nendobj\n")
+    }
+    let start = out.len
+    out.push("${table}trailer\n<< /Size ${objects.len() + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n")
+    std.bytes.of_str(out)
+}
+
+priv fn read_page(content: str) -> str fails { BadUsage } { pdf_text("a.pdf", paper([content.clone()]).view_of())?.text }
+
+test "the text of a page has the lines and the spaces that a person sees" {
+    for (content, want) in [
+        ("BT /F1 10 Tf 10 700 Td (Hello) Tj ET", "Hello\n")
+        ("BT /F1 10 Tf 10 700 Td (one) Tj 0 -12 Td (two) Tj T* ET", "one\ntwo\n")
+        ("BT /F1 10 Tf 12 TL 10 700 Td (one) Tj (two) ' 1 0 (three) \" ET", "one\ntwo\nthree\n")
+        // The letters A, B and C have a width of 5 points. A small space moves letters only.
+        ("BT /F1 10 Tf 10 700 Td [(AB) -30 (C) -400 (A)] TJ ET", "ABC A\n")
+        ("BT /F1 10 Tf 1 0 0 1 10 700 Tm (AB) Tj 1 0 0 1 20 700 Tm (C) Tj 1 0 0 1 90 700 Tm (A) Tj ET", "ABC A\n")
+        ("BT /F1 10 Tf 10 700 Td (x) Tj 6 Ts (2) Tj ET", "x2\n")
+        ("BT /F1 10 Tf 0 1 -1 0 10 700 Tm (AB) Tj (C) Tj ET BT /F1 10 Tf 10 700 Td (A) Tj ET", "ABC\nA\n")
+        ("BT /F1 10 Tf 10 700 Td (a\\(b\\)\\\\ \\101 \\\nz) Tj <4142> Tj ET", "a(b)\\ A zAB\n")
+        ("BT /F1 10 Tf 10 700 Td (\\001x\\002\\003\\200) Tj ET", "fixéΩ€\n")
+        ("BT /F2 10 Tf 10 700 Td <0001000200100011001200200021> Tj ET", "日😀abcfifl\n")
+        ("BT /F1 10 Tf 10 700 Td (A) Tj ET /X Do", "A\nform\n")
+        ("BI /W 1 /H 1 ID (\u{1}) Tj EI BT /F1 10 Tf 10 700 Td (A) Tj ET", "A\n")
+        ("q 2 0 0 2 0 0 cm BT /F1 5 Tf 5 350 Td (AB) Tj ET Q BT /F1 10 Tf 20 700 Td (C) Tj ET", "ABC\n")
+    ] { assert read_page(content)? == want }
+}
+
+test "a glyph with no known text has a mark and a count" {
+    let t = pdf_text("a.pdf", paper(["BT /F2 10 Tf 10 700 Td <00010099> Tj ET"]).view_of())?
+    assert t.text == "日\u{FFFD}\n"
+    assert t.unread == 1
+}
+
+test "each page knows its first line, and a new page changes no other line" {
+    let one = "BT /F1 10 Tf 10 700 Td (one) Tj 0 -12 Td (two) Tj ET"
+    let two = "BT /F1 10 Tf 10 700 Td (three) Tj ET"
+    let t = pdf_text("a.pdf", paper([one, "", two]).view_of())?
+    assert t.text == "one\ntwo\n${PAGE_LINE}\n${PAGE_LINE}\nthree\n"
+    assert t.pages == [0, 3, 4]
+    assert page_of(t.pages, 0) == 0
+    assert page_of(t.pages, 3) == 1
+    assert page_of(t.pages, 9) == 2
+}
+
+test "a damaged file gives a reason" {
+    let bad = false
+    try { let _ = pdf_text("a.pdf", b"%PDF-1.4\nnothing")? } catch { BadUsage { message } => bad = message.starts_with("hemodiff cannot read the text of a.pdf: ") }
+    assert bad
+}
+
+test "the window shows the text of two PDF files, and their bytes from the menu" {
+    provide { std.sys.MemFs, FakeTrash } {
+        std.sys.Fs.write("/a.pdf", paper(["BT /F1 10 Tf 10 700 Td (old) Tj ET"]))?
+        std.sys.Fs.write("/b.pdf", paper(["BT /F1 10 Tf 10 700 Td (newer) Tj ET"]))?
+        let d = load_desk(Options { left: "/a.pdf", right: "/b.pdf" })?
+        assert d.app.has_pages()
+        assert d.app.panes[1].doc.text() == "newer\n"
+        assert d.app.panes[1].language_label() == "PDF"
+        assert d.app.bands.len() == 1
+        let hex: u64 = 0
+        let paper_type: u64 = 0
+        for i in 0..LANGUAGES.len() { if LANGUAGES[i].1 == "hex" { hex = i }; if LANGUAGES[i].1 == "pdf" { paper_type = i } }
+        d.speak(hex)
+        assert d.app.hex && !d.app.has_pages()
+        d.speak(paper_type)
+        assert d.app.has_pages() && !d.app.hex
+        std.sys.Fs.write("/b.pdf", paper(["BT /F1 10 Tf 10 700 Td (the newest) Tj ET"]))?
+        assert d.poll()
+        assert d.app.panes[1].doc.text() == "the newest\n"
+        std.sys.Fs.write("/b.pdf", std.bytes.of_str("%PDF-1.4\ndamaged"))?
+        assert d.poll()
+        assert d.app.hex
+    }
+}

@@ -139,6 +139,12 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
     }
     if a.eq(b) { return SAME }
     if o.kind == "hex" { return report_hex(o, a, b, left, right)? }
+    if (o.kind == "" || o.kind == "pdf") && both_pdf(a, b) {
+        try { return report_pdf(o, a, b, left, right)? } catch {
+            BadUsage { message } => std.sys.Stdio.eprintln("hemodiff: ${message}")
+            _ => ?
+        }
+    } else if o.kind == "pdf" { std.sys.Stdio.eprintln("hemodiff: ${left} and ${right} are not two PDF files") }
     if binary(a) || binary(b) {
         let line: Option<str> = if o.brief { .None } else { image_line(a, b, left, right) }
         std.sys.Stdio.write_out(match line { .Some(text) => "${text}\n", .None => "Binary files ${left} and ${right} differ\n" })?
@@ -150,16 +156,31 @@ priv fn report_bytes(o: Options, old: Vec<u8>, new: Vec<u8>, left: str, right: s
             let to = utf8_of(new, right)?
             let kinds = if o.kind != "" { (o.kind.clone(), o.kind.clone()) } else { both_kinds(kind_of(old_path, from), kind_of(new_path, to)) }
             // Text that is not data has only one comparison.
-            if kinds.0 == "" { return report_lines(o, o.compare, a, b, left, right, "")? }
+            if kinds.0 == "" { return report_lines(o, o.compare, a, b, left, right, "", [])? }
             let v = data_values(from, to, kinds, left, right)?
             let head = if v.table { "The tables, with their columns in line. This is not a patch.\n" } else { "The values, in the order of their keys. This is not a patch.\n" }
-            return report_lines(o, meant(o.compare), std.bytes.of_str(v.left).view_of(), std.bytes.of_str(v.right).view_of(), left, right, head)?
+            return report_lines(o, meant(o.compare), std.bytes.of_str(v.left).view_of(), std.bytes.of_str(v.right).view_of(), left, right, head, [])?
         } catch {
             BadUsage { message } => std.sys.Stdio.eprintln("hemodiff: ${message}. This is a comparison of the text")
             _ => ?
         }
     }
-    report_lines(o, o.compare, a, b, left, right, "")?
+    report_lines(o, o.compare, a, b, left, right, "", [])?
+}
+
+/// Compare the text of two PDF files that are not the same.
+priv fn report_pdf(o: Options, a: [u8], b: [u8], left: str, right: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, BadUsage } {
+    let old = pdf_text(left, a)?
+    let new = pdf_text(right, b)?
+    if o.brief { std.sys.Stdio.write_out("Files ${left} and ${right} differ\n")?; return DIFFERENT }
+    for (name, n) in [(left.clone(), old.unread), (right.clone(), new.unread)] {
+        if n > 0 { std.sys.Stdio.eprintln("hemodiff: ${n} characters of ${name} have no known text") }
+    }
+    if old.text == new.text {
+        std.sys.Stdio.write_out("PDF files ${left} and ${right} have the same text, but they differ\n")?
+        return DIFFERENT
+    }
+    report_lines(o, o.compare, std.bytes.of_str(old.text).view_of(), std.bytes.of_str(new.text).view_of(), left, right, "The text of the PDF files. This is not a patch.\n", new.pages)?
 }
 
 /// Compare the bytes of two files that are not the same.
@@ -178,8 +199,9 @@ priv fn report_hex(o: Options, a: [u8], b: [u8], left: str, right: str) -> u8 ne
     DIFFERENT
 }
 
-/// Compare two texts. `head` goes before a unified diff.
-priv fn report_lines(o: Options, compare: diff.Options, a: [u8], b: [u8], left: str, right: str, head: str) -> u8
+/// Compare two texts. `head` goes before a unified diff. `pages` has the first line of each page
+/// of the right text, if it has pages.
+priv fn report_lines(o: Options, compare: diff.Options, a: [u8], b: [u8], left: str, right: str, head: str, pages: Vec<u64>) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError }
 {
     let c = diff.compare(a, b, compare, o.context)
@@ -191,18 +213,23 @@ priv fn report_lines(o: Options, compare: diff.Options, a: [u8], b: [u8], left: 
         std.sys.Stdio.write_out("+${s.added} -${s.deleted} ${if right == "/dev/null" { left } else { right }}\n")?
     } else {
         std.sys.Stdio.write_out(head)?
-        std.sys.Stdio.write_out(unified(a, b, c, left, right, o.context, o.color).view_of())?
+        std.sys.Stdio.write_out(unified(a, b, c, left, right, o.context, o.color, pages).view_of())?
     }
     DIFFERENT
 }
 
 /// Unified format. The lines come from the inputs, so an ignore option never changes them.
-fn unified(a: [u8], b: [u8], c: diff.Comparison, left: str, right: str, context: u64, color: bool) -> std.bytes.Bytes {
+fn unified(a: [u8], b: [u8], c: diff.Comparison, left: str, right: str, context: u64, color: bool, pages: Vec<u64>) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     paint(mut out, color, BOLD, "--- ${left}\n+++ ${right}\n")
     let at: u64 = 0
     while c.next(a, b, context, mut at) is .Some(h) {
-        paint(mut out, color, CYAN, "@@ -${range(h.a0, h.a1)} +${range(h.b0, h.b1)} @@\n")
+        let page = ""
+        for k in 0..h.parts() {
+            let e = h.part(c.edits.view_of(), k)
+            if page == "" && !pages.is_empty() && !(e.op is .Equal) { page = " page ${page_of(pages, e.b_start) + 1}" }
+        }
+        paint(mut out, color, CYAN, "@@ -${range(h.a0, h.a1)} +${range(h.b0, h.b1)} @@${page}\n")
         for k in 0..h.parts() {
             let e = h.part(c.edits.view_of(), k)
             match e.op {

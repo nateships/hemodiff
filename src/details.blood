@@ -10,8 +10,8 @@ pub struct Jump { pub pane: u64, pub text: str = "" }
 
 /// The languages of the menu: the label, and the name for `syntax.start`. The first item uses the
 /// name of the file.
-const LANGUAGES: [(str, str); 19] = [
-    ("Automatic", ""), ("Plain text", "plain"), ("Hex", "hex"), ("Blood", "blood"), ("C/C++", "cpp"), ("Diff", "diff"), ("JS/TS", "tsx"), ("JSON", "json")
+const LANGUAGES: [(str, str); 20] = [
+    ("Automatic", ""), ("Plain text", "plain"), ("Hex", "hex"), ("PDF", "pdf"), ("Blood", "blood"), ("C/C++", "cpp"), ("Diff", "diff"), ("JS/TS", "tsx"), ("JSON", "json")
     ("Kotlin", "kotlin"), ("Python", "python"), ("Rust", "rust"), ("Shell", "sh"), ("SQL", "sql"), ("Swift", "swift"), ("YAML", "yaml"), ("TOML", "toml"), ("CSV", "csv"), ("TSV", "tsv"), ("Code", "generic")
 ]
 
@@ -22,6 +22,7 @@ fn Pane.lexer_name(p: Pane) -> str { if p.data() == "hex" { "plain" } else if p.
 fn Pane.language_label(p: Pane) -> str {
     let kind = if p.data() != "" { p.data() } else { p.language.clone() }
     if kind == "hex" { return "Hex" }
+    if kind == "pdf" { return "PDF" }
     if data_kind(".${kind}") != "" { return std.text.ascii_upper_str(kind) }
     match syntax.lang_from_name(p.lexer_name()) {
         .Plain => "Plain text", .Generic => "Code", .Blood => "Blood", .Rust => "Rust", .Swift => "Swift", .Kotlin => "Kotlin"
@@ -134,13 +135,14 @@ priv fn details_of(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
         let field = v.style(ui.Style { bg: .Some(t.raised()), radius: 9.0, border_w: 1.0, border: .Some(t.signal()), color: .Some(t.text()), font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Center) })
         v.text_box("jump", "Go to ${if a.hex { "byte" } else { "line" }} ${j.text}▏", .Fixed { pt: 150.0 }, .Fixed { pt: 18.0 }, field)
     } else {
-        let label = if a.hex { "Byte ${place_text(std.num.min(pane.places[line] + byte_at_column(pane.caret_column()), pane.places[pane.places.len() - 1]), 1)}" } else { "Line ${line + 1}, column ${pane.caret_column() + 1}" }
+        let label = if a.hex { "Byte ${place_text(std.num.min(pane.places[line] + byte_at_column(pane.caret_column()), pane.places[pane.places.len() - 1]), 1)}" } else if !pane.pages.is_empty() { "Page ${page_of(pane.pages, line) + 1}, line ${line + 1}" } else { "Line ${line + 1}, column ${pane.caret_column() + 1}" }
         detail_button(t, "place", label, .Detail { what: .Jump { pane: p } }, mut v)
     }
     // A narrow text has no space for the other details.
     if g.pane_w() < 250.0 { return }
     detail_button(t, "language", pane.language_label(), .Detail { what: .Languages { pane: p } }, mut v)
     if g.pane_w() < 380.0 { return }
+    if a.has_pages() { fact(a, p, "pages", { p => if p.pages.len() == 1 { "1 page" } else { "${p.pages.len()} pages" } }, mut v); return }
     if a.hex { fact(a, p, "size", { p => "${grouped(p.places[p.places.len() - 1])} bytes" }, mut v); return }
     fact(a, p, "encoding", { p => p.encoding() }, mut v)
     fact(a, p, "endings", { p => p.endings() }, mut v)

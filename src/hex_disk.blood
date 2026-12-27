@@ -57,18 +57,46 @@ fn Desk.show_raws(mut d: Desk, move raws: Vec<Raw>, kind: str) -> bool needs { s
             BadUsage { message } => note = "${message}. The window shows the bytes."
         }
     }
-    if text_problem(raws[0]) == "" && text_problem(raws[1]) == "" { return false }
+    let paper = (kind == "" || kind == "pdf") && both_pdf(raws[0].bytes.view_of(), raws[1].bytes.view_of())
+    if kind == "pdf" && !paper { note = "These are not two PDF files." }
+    if !paper && text_problem(raws[0]) == "" && text_problem(raws[1]) == "" { return false }
     for r in raws {
         // A file with no zero byte looks like a text, so say why it does not open as one.
-        if note == "" && !binary(r.bytes.view_of()) && text_problem(r) != "" { note = "${text_problem(r)}. The window shows the bytes." }
+        if note == "" && !paper && !binary(r.bytes.view_of()) && text_problem(r) != "" { note = "${text_problem(r)}. The window shows the bytes." }
     }
     d.pics.on = false
     d.texts = .None
     let g = d.app.geo
-    d.app = hex_app(Pane.new(raws[0].name, ""), raws[0].bytes.view_of(), Pane.new(raws[1].name, ""), raws[1].bytes.view_of())
+    d.app = raws_app(raws, paper, d.app.compare)
     d.app.geo = g
-    d.app.note = move note
+    if note != "" { d.app.note = move note }
     d.raws = move raws
+    true
+}
+
+/// The text of two PDF files, or the bytes of two files. A PDF file with no readable text shows
+/// its bytes.
+priv fn raws_app(raws: Vec<Raw>, paper: bool, compare: diff.Options) -> App {
+    let note = ""
+    if paper {
+        try { return pdf_app(raws[0], raws[1], compare)? } catch { BadUsage { message } => note = "${message}. The window shows the bytes." }
+    }
+    let a = hex_app(Pane.new(raws[0].name, ""), raws[0].bytes.view_of(), Pane.new(raws[1].name, ""), raws[1].bytes.view_of())
+    a.note = move note
+    a
+}
+
+/// Change the view of two files that are not texts. The result is false if the files have no such
+/// view.
+fn Desk.show_type(mut d: Desk, kind: str) -> bool {
+    let paper = kind != "hex" && both_pdf(d.raws[0].bytes.view_of(), d.raws[1].bytes.view_of())
+    if !paper && kind != "hex" || paper && kind != "" && kind != "pdf" { return false }
+    let next = raws_app(d.raws, paper, d.set.compare())
+    next.child = d.app.child
+    next.geo = d.app.geo
+    d.app = move next
+    d.dress()
+    d.app.go(0)
     true
 }
 
@@ -93,13 +121,14 @@ fn Desk.poll_raws(mut d: Desk) -> bool needs { std.sys.Fs } {
         d.raws[i] = move next
     }
     if changed == "" { return false }
-    let next = hex_app(Pane.new(d.raws[0].name, ""), d.raws[0].bytes.view_of(), Pane.new(d.raws[1].name, ""), d.raws[1].bytes.view_of())
+    let paper = d.app.has_pages() && both_pdf(d.raws[0].bytes.view_of(), d.raws[1].bytes.view_of())
+    let next = raws_app(d.raws, paper, d.app.compare)
     next.child = d.app.child
     next.geo = d.app.geo
     next.row = d.app.row
     d.app = move next
     d.dress()
     d.app.scroll_by(0.0)
-    d.app.note = "${changed} changed on disk, and the window shows the new bytes."
+    if d.app.note == "" { d.app.note = "${changed} changed on disk, and the window shows the new content." }
     true
 }
