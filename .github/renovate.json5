@@ -34,10 +34,16 @@
       groupName: "mise tools (major)",
     },
     {
-      // An override moves a vulnerable package to a safe version of the same
-      // major version, because other packages need that major version. Change
-      // an override by hand.
-      matchDepTypes: ["pnpm.overrides"],
+      // An override moves a vulnerable package to a safe version, because
+      // Blume brings in an old one. Get the newest version of the same major
+      // version.
+      matchDepTypes: ["pnpm-workspace.overrides"],
+      rangeStrategy: "bump",
+    },
+    {
+      // Another major version can break the packages that use it.
+      matchDepTypes: ["pnpm-workspace.overrides"],
+      matchUpdateTypes: ["major"],
       enabled: false,
     },
     {
