@@ -67,12 +67,17 @@ shows all the changes in the files.
 | --- | --- |
 | ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous change |
 | ⌥⌘→ / ⌥⌘← | Copy the change to the right or to the left |
+| ⌘F | Find and replace in the active text |
+| ⌘G / ⇧⌘G | Go to the next or the previous match |
 | ⌘S | Save the texts that have changes |
 | ⌘Z / ⇧⌘Z | Undo or redo |
 | ⌘W | Close (press again to discard unsaved text) |
 
 The buttons between the texts also copy (← →) or remove (×) a change. Each
 button is on the side of the text that it changes.
+
+A search ignores the case of letters. A capital letter in the search makes it
+exact. In the replacement field, ⏎ replaces one match and ⌘⏎ replaces all.
 
 In a comparison, if another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before
@@ -102,7 +107,7 @@ the usual conflict markers there.
 
 - macOS only.
 - The window compares two files. Directories have text output only.
-- There is no version control view, syntax color or search yet.
+- There is no version control view or syntax color yet.
 
 ## Develop
 

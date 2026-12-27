@@ -1,0 +1,96 @@
+namespace hemodiff
+
+priv fn found(text: str, other: str) -> App { App.new(Pane.new("l", text.clone()), Pane.new("r", other.clone()), diff.Options {}) }
+
+priv fn typed(mut a: App, text: str) {
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, .Text { g: a.geo, text: text.clone() }, mut cmds)
+}
+
+priv fn press_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
+    let cmds = ui.Cmds<Msg>.new()
+    on(mut a, .Key { g: a.geo, key, mods }, mut cmds)
+}
+
+test "a search ignores the case of letters, and a capital letter makes it exact" {
+    assert places_of("Vein vein VEIN", "vein").len() == 3
+    assert places_of("Vein vein VEIN", "Vein").len() == 1
+    assert places_of("aaaa", "aa").len() == 2
+    assert places_of("text", "").is_empty()
+    assert places_of("text", "longer than the text").is_empty()
+}
+
+test "the search selects a match while the user types, and steps around the text" {
+    let a = found("vein\nartery\nvein vein\n", "x\n")
+    a.panes[0].place(0, false)
+    a.active = 0
+    press_key(mut a, .Char { ch: 'f' }, ui.Mods { cmd: true })
+    typed(mut a, "ve")
+    typed(mut a, "in")
+    assert a.panes[0].doc.text() == "vein\nartery\nvein vein\n"
+    assert a.match_count() == "1 of 3"
+    assert a.panes[0].selected() == "vein"
+    press_key(mut a, .Enter, ui.Mods {})
+    press_key(mut a, .Enter, ui.Mods {})
+    assert a.match_count() == "3 of 3"
+    press_key(mut a, .Char { ch: 'g' }, ui.Mods { cmd: true })
+    assert a.match_count() == "1 of 3"
+    assert a.note == "The search continues from the start."
+    press_key(mut a, .Enter, ui.Mods { shift: true })
+    assert a.match_count() == "3 of 3"
+    typed(mut a, "!")
+    assert a.match_count() == "Not found"
+    press_key(mut a, .Escape, ui.Mods {})
+    assert !a.find.open && a.find.spans.is_empty()
+}
+
+test "the search goes to the other text if the active text has no match" {
+    let a = found("one\n", "one\ntwo\n")
+    a.active = 0
+    a.open_find()
+    typed(mut a, "two")
+    assert a.active == 1
+    assert a.panes[1].selected() == "two"
+}
+
+test "a replacement changes one match and goes to the next match" {
+    let a = found("a b a b a\n", "")
+    a.active = 0
+    a.panes[0].place(0, false)
+    a.open_find()
+    typed(mut a, "a")
+    press_key(mut a, .Tab, ui.Mods {})
+    typed(mut a, "aa")
+    press_key(mut a, .Enter, ui.Mods {})
+    assert a.panes[0].doc.text() == "aa b a b a\n"
+    assert a.panes[0].range() == ui.doc.ByteSpan { start: 5, end: 6 }
+}
+
+test "replace all is one undo step, and moves the conflicts of a merge" {
+    let base = "aa\nx\naa\n"
+    let m = merge_texts(base, "aa\nl\naa\n", "aa\nr\naa\n")?
+    let result = Pane.new("out", m.text.clone())
+    result.marks = m.spans.clone()
+    let a = App.merge(Pane.new("l", "aa\nl\naa\n"), move result, Pane.new("r", "aa\nr\naa\n"), m.conflicts.clone())
+    a.open_find()
+    typed(mut a, "a")
+    press_key(mut a, .Tab, ui.Mods {})
+    typed(mut a, "bcd")
+    press_key(mut a, .Enter, ui.Mods { cmd: true })
+    assert a.panes[1].doc.text() == "bcdbcd\nx\nbcdbcd\n"
+    assert a.note == "Replaced 4 matches."
+    assert a.conflicts_left() == 1
+    assert a.panes[1].undo()
+    assert a.panes[1].doc.text() == base
+}
+
+test "a replacement does not change a read-only text" {
+    let a = found("a\n", "b\n")
+    a.panes[0].read_only = true
+    a.active = 0
+    a.open_find()
+    typed(mut a, "a")
+    a.replace_matches()
+    assert a.panes[0].doc.text() == "a\n"
+    assert a.note == "l is read-only."
+}

@@ -55,6 +55,9 @@ pub enum Msg {
     Key { g: Geo, key: ui.KeyIn, mods: ui.Mods }
     Text { g: Geo, text: str }
     Step { n: i64 }
+    Find { what: FindDo }
+    /// A click in a field of the search bar, at a column of its text.
+    Field { field: u64, column: f32, clicks: u32 }
     Tick
     Close
 }
@@ -76,6 +79,7 @@ pub struct App {
     pub hover: Option<Badge> = .None
     pub note: str = ""
     pub asks: Vec<Ask> = []
+    pub find: Finder = Finder {}
     drag: Drag = .None
     /// True after the first close request with unsaved text. The next request closes the window.
     leaving: bool = false
@@ -153,6 +157,7 @@ fn App.rediff(mut a: App) {
     }
     a.links = move links
     a.follow_caret()
+    a.search()
 }
 
 /// The byte range of the lines `from..to`.
@@ -213,7 +218,7 @@ pub fn App.number_w(a: App) -> f32 {
 
 // Changes.
 
-priv fn App.follow_caret(mut a: App) {
+fn App.follow_caret(mut a: App) {
     let p = a.active
     let line = a.panes[p].line_of(a.panes[p].sel.caret)
     a.current = .None
@@ -312,7 +317,7 @@ fn App.keep(mut a: App) {
     a.note = "Go to a conflict first: ⌥⌘↓ or ⌥⌘↑."
 }
 
-priv fn App.edited(mut a: App) {
+fn App.edited(mut a: App) {
     a.leaving = false
     a.note = ""
     a.rediff()
@@ -402,10 +407,13 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Key { g, key, mods } => { a.geo = g; a.pressed_key(key, mods) }
         .Text { g, text } => {
             a.geo = g
+            if a.find.typing { a.find_text(text); return }
             if a.panes[a.active].insert(text) { a.edited() } else { a.refuse() }
             a.show_caret()
         }
         .Step { n } => { a.step(n); cmds.focus(area_id()) }
+        .Find { what } => { a.find_do(what); cmds.focus(area_id()) }
+        .Field { field, column, clicks } => { a.press_field(field, column, clicks); cmds.focus(area_id()) }
         .Tick => a.asks.push(.Poll)
         .Close => {
             let left = a.conflicts_left()
@@ -424,7 +432,7 @@ priv fn App.unsaved(a: App) -> bool {
     false
 }
 
-priv fn App.refuse(mut a: App) {
+fn App.refuse(mut a: App) {
     if a.panes[a.active].read_only { a.note = "${a.panes[a.active].name} is read-only." }
 }
 
@@ -435,7 +443,8 @@ priv fn App.press(mut a: App, x: f32, y: f32, clicks: u32, mods: ui.Mods) {
     if x >= a.geo.pane_x(p) + a.geo.pane_w() { return }
     let at = a.byte_under(p, x, y)
     let extend = mods.shift && a.active == p
-    a.active = p
+    a.find.typing = false
+    if a.active != p { a.active = p; a.search() }
     a.panes[p].place(at, extend)
     if clicks == 2 { a.panes[p].select_word() }
     if clicks >= 3 { a.panes[p].select_line() }
@@ -455,8 +464,32 @@ priv fn App.dragged(mut a: App, x: f32, y: f32) {
     }
 }
 
-priv fn letter(key: ui.KeyIn, c: u8) -> bool {
+fn letter(key: ui.KeyIn, c: u8) -> bool {
     match key { .Char { ch } => ch == c.to_u32() || ch == c.to_u32() - 32, _ => false }
+}
+
+/// The movement of a key. `page` is the number of lines of a page.
+fn move_of(key: ui.KeyIn, mods: ui.Mods, page: i64) -> Option<Move> {
+    match key {
+        .Left => .Some(if mods.cmd { .LineStart } else if mods.opt { .WordLeft } else { .Left })
+        .Right => .Some(if mods.cmd { .LineEnd } else if mods.opt { .WordRight } else { .Right })
+        .Up => .Some(if mods.cmd { .Start } else { .Up })
+        .Down => .Some(if mods.cmd { .End } else { .Down })
+        .Home => .Some(.LineStart)
+        .End => .Some(.LineEnd)
+        .PageUp => .Some(.Lines { n: -page })
+        .PageDown => .Some(.Lines { n: page })
+        _ => .None
+    }
+}
+
+/// The movement that a key deletes.
+fn erase_of(key: ui.KeyIn, mods: ui.Mods) -> Option<Move> {
+    match key {
+        .Backspace => .Some(if mods.cmd { .LineStart } else if mods.opt { .WordLeft } else { .Left })
+        .Delete => .Some(if mods.opt { .WordRight } else { .Right })
+        _ => .None
+    }
 }
 
 priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
@@ -475,6 +508,12 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
     }
     if mods.cmd {
         if letter(key, 's') { a.asks.push(.Save); return }
+        if letter(key, 'f') { a.open_find(); return }
+        if letter(key, 'g') { a.step_match(if mods.shift { -1 } else { 1 }); return }
+    }
+    if key is .Escape { a.close_find(); return }
+    if a.find.typing { a.find_key(key, mods); return }
+    if mods.cmd {
         if letter(key, 'a') { a.panes[p].select_all(); return }
         if letter(key, 'v') { a.asks.push(.Paste); return }
         if letter(key, 'c') || letter(key, 'x') {
@@ -491,20 +530,14 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
         }
     }
     let page = (a.geo.h / CELL_H).to_i64() - 1
-    let how: Option<Move> = match key {
-        .Left => .Some(if mods.cmd { .LineStart } else if mods.opt { .WordLeft } else { .Left })
-        .Right => .Some(if mods.cmd { .LineEnd } else if mods.opt { .WordRight } else { .Right })
-        .Up => .Some(if mods.cmd { .Start } else { .Up })
-        .Down => .Some(if mods.cmd { .End } else { .Down })
-        .Home => .Some(.LineStart)
-        .End => .Some(.LineEnd)
-        .PageUp => .Some(.Lines { n: -page })
-        .PageDown => .Some(.Lines { n: page })
-        _ => .None
-    }
-    if how is .Some(m) {
+    if move_of(key, mods, page) is .Some(m) {
         a.panes[p].move_caret(m, mods.shift)
         a.follow_caret()
+        a.show_caret()
+        return
+    }
+    if erase_of(key, mods) is .Some(m) {
+        if a.panes[p].erase(m) { a.edited() } else { a.refuse() }
         a.show_caret()
         return
     }
@@ -512,8 +545,6 @@ priv fn App.pressed_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
         .Enter => a.panes[p].newline()
         .Tab => a.panes[p].tab()
         .Space => a.panes[p].insert(" ")
-        .Backspace => a.panes[p].erase(if mods.cmd { .LineStart } else if mods.opt { .WordLeft } else { .Left })
-        .Delete => a.panes[p].erase(if mods.opt { .WordRight } else { .Right })
         _ => return
     }
     if changed { a.edited() } else { a.refuse() }

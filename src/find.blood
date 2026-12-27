@@ -1,0 +1,195 @@
+/// Search and replace in the active text.
+namespace hemodiff
+
+pub const FIND_H: f32 = 40.0
+
+/// The bar above the texts. Its two fields are small texts with the same edit keys.
+pub struct Finder {
+    pub open: bool = false
+    /// True while the keys go to a field and not to a text.
+    pub typing: bool = false
+    /// The text to find, and the text that replaces it.
+    pub fields: Vec<Pane> = [Pane.new("Find", ""), Pane.new("Replace with", "")]
+    /// The field with the keys.
+    pub field: u64 = 0
+    /// Each match in the active text, in order.
+    pub spans: Vec<ui.doc.ByteSpan> = []
+}
+
+@derive(Copy)
+pub enum FindDo { Next, Previous, Replace, ReplaceAll, Close }
+
+/// All the places of `what` in a text. A capital letter in `what` makes the search exact. If not,
+/// the search ignores the case of ASCII letters.
+fn places_of(text: str, what: str) -> Vec<ui.doc.ByteSpan> {
+    let out: Vec<ui.doc.ByteSpan> = []
+    if what.len == 0 { return out }
+    let exact = false
+    for i in 0..what.len { if std.text.is_ascii_upper(what.byte(i)) { exact = true } }
+    let at: u64 = 0
+    loop {
+        let start = try {
+            if exact { std.text.find_from(text, what, at)? } else { std.text.find_fold_from(text, what, at)? }
+        } catch { std.NotFound => return out }
+        at = start + what.len
+        out.push(ui.doc.ByteSpan { start, end: at })
+    }
+}
+
+/// Find the matches again, after a change of the text, of the search or of the active text.
+fn App.search(mut a: App) {
+    if !a.find.open { return }
+    a.find.spans = places_of(a.panes[a.active].doc.text(), a.find.fields[0].doc.text())
+}
+
+/// The match that is the selection.
+pub fn App.match_here(a: App) -> Option<u64> {
+    let r = a.panes[a.active].range()
+    for i in 0..a.find.spans.len() { if a.find.spans[i] == r { return .Some(i) } }
+    .None
+}
+
+pub fn App.match_count(a: App) -> str {
+    let n = a.find.spans.len()
+    if a.find.fields[0].doc.len() == 0 { return "" }
+    if n == 0 { return "Not found" }
+    match a.match_here() { .Some(i) => "${i + 1} of ${n}", .None => "${n} found" }
+}
+
+/// Open the bar. A selection in one line becomes the text to find.
+fn App.open_find(mut a: App) {
+    let text = a.panes[a.active].selected()
+    if !a.find.typing && text.len > 0 && !text.contains("\n") { a.find.fields[0] = Pane.new("Find", move text) }
+    a.find.open = true
+    a.find.typing = true
+    a.find.field = 0
+    a.find.fields[0].select_all()
+    a.search()
+}
+
+fn App.close_find(mut a: App) {
+    a.find.open = false
+    a.find.typing = false
+    a.find.spans.clear()
+}
+
+fn App.find_do(mut a: App, what: FindDo) {
+    match what {
+        .Next => a.step_match(1)
+        .Previous => a.step_match(-1)
+        .Replace => a.replace_match()
+        .ReplaceAll => a.replace_matches()
+        .Close => a.close_find()
+    }
+}
+
+/// Select the next (1) or the previous (-1) match from the selection. After the last match the
+/// search continues at the first match.
+fn App.step_match(mut a: App, n: i64) {
+    if a.find.fields[0].doc.len() == 0 { a.open_find(); return }
+    if !a.find.open { a.find.open = true; a.search() }
+    // Go to another text only if this text has no match.
+    let first = a.active
+    for p in 0..a.panes.len() { if a.find.spans.is_empty() { a.active = p; a.search() } }
+    if a.find.spans.is_empty() { a.active = first; return }
+    let r = a.panes[a.active].range()
+    let from = if a.match_here() is .Some(_) { r.end } else { r.start }
+    let to: Option<u64> = .None
+    for i in 0..a.find.spans.len() {
+        if n > 0 && a.find.spans[i].start >= from { to = .Some(i); break }
+        if n < 0 && a.find.spans[i].end <= r.start { to = .Some(i) }
+    }
+    a.note = if to is .Some(_) { "" } else if n > 0 { "The search continues from the start." } else { "The search continues from the end." }
+    a.select_match(to ?? (if n > 0 { 0 } else { a.find.spans.len() - 1 }))
+}
+
+priv fn App.select_match(mut a: App, i: u64) {
+    let m = a.find.spans[i]
+    a.panes[a.active].place(m.start, false)
+    a.panes[a.active].place(m.end, true)
+    a.follow_caret()
+    a.show_caret()
+}
+
+/// After an edit of the search text, select the first match at or after the selection.
+priv fn App.search_again(mut a: App) {
+    a.search()
+    a.note = ""
+    let from = a.panes[a.active].range().start
+    a.panes[a.active].place(from, false)
+    a.step_match(1)
+}
+
+/// Replace the selected match and go to the next match. If no match is selected, only go to it.
+fn App.replace_match(mut a: App) {
+    if a.match_here() is .Some(_) {
+        let r = a.panes[a.active].range()
+        if !a.panes[a.active].replace(r.start, r.end, a.find.fields[1].doc.to_str(), false) { a.refuse(); return }
+        a.edited()
+    }
+    a.step_match(1)
+}
+
+fn App.replace_matches(mut a: App) {
+    let spans = a.find.spans.clone()
+    if spans.is_empty() { return }
+    if !a.panes[a.active].replace_all(spans, a.find.fields[1].doc.to_str()) { a.refuse(); return }
+    a.edited()
+    a.show_caret()
+    a.note = if spans.len() == 1 { "Replaced 1 match." } else { "Replaced ${spans.len()} matches." }
+}
+
+/// A key while a field has the keys.
+fn App.find_key(mut a: App, key: ui.KeyIn, mods: ui.Mods) {
+    let f = a.find.field
+    match key {
+        .Tab => { a.find.field = 1 - f; a.find.fields[1 - f].select_all(); return }
+        .Enter => {
+            if f == 0 { a.step_match(if mods.shift { -1 } else { 1 }) }
+            else if mods.cmd { a.replace_matches() }
+            else { a.replace_match() }
+            return
+        }
+        _ => {}
+    }
+    if mods.cmd {
+        if letter(key, 'a') { a.find.fields[f].select_all(); return }
+        if letter(key, 'v') { a.asks.push(.Paste); return }
+        if letter(key, 'c') || letter(key, 'x') {
+            let text = a.find.fields[f].selected()
+            if text.len == 0 { return }
+            a.asks.push(.Copy { text })
+            if letter(key, 'x') { a.find_text("") }
+            return
+        }
+        if letter(key, 'z') {
+            let _ = if mods.shift { a.find.fields[f].redo() } else { a.find.fields[f].undo() }
+            if f == 0 { a.search_again() }
+            return
+        }
+    }
+    if key is .Space { a.find_text(" "); return }
+    if erase_of(key, mods) is .Some(m) {
+        let _ = a.find.fields[f].erase(m)
+        if f == 0 { a.search_again() }
+        return
+    }
+    if move_of(key, mods, 1) is .Some(m) { a.find.fields[f].move_caret(m, mods.shift) }
+}
+
+/// Type or paste in the field. A field has one line, so it takes only the first line.
+fn App.find_text(mut a: App, text: str) {
+    let end = std.text.find_byte_from(text, 0, { b => b == '\n' || b == '\r' }) ?? text.len
+    let _ = a.find.fields[a.find.field].insert(text[0..end])
+    if a.find.field == 0 { a.search_again() }
+}
+
+/// Put the caret in a field. `column` is the place of the click in the visible part.
+fn App.press_field(mut a: App, field: u64, column: f32, clicks: u32) {
+    a.find.typing = true
+    a.find.field = field
+    let at = byte_of(a.find.fields[field].line_text(0), std.num.max<f32>(column, 0.0).to_f64())
+    a.find.fields[field].place(at, false)
+    if clicks == 2 { a.find.fields[field].select_word() }
+    if clicks >= 3 { a.find.fields[field].select_all() }
+}
