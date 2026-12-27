@@ -347,6 +347,7 @@ to go to that change.
 | ⌥⌘S | Swap the two sides |
 | ⌥⌘P | Show or hide spaces, tabs and line endings |
 | ⌥⌘C / ⇧⌥⌘C | Copy the change, or all changes, as a patch |
+| ⌥⌘O | Open the file in your editor, at the same line |
 | ⌘S | Save the texts that have changes |
 | ⌘, | Show or hide the [settings](#settings) |
 | ⌘Z / ⇧⌘Z | Undo or redo |
@@ -371,6 +372,11 @@ files.
 
 A swap keeps unsaved text, the undo history and your place. A patch has the texts
 as you see them, also before you save, and `git apply` or `patch` can read it.
+
+**File > Open in Editor**, or ⌥⌘O, opens the file of the active side at the line
+of the caret. If that side is not a file on your disk, such as an old version in
+Git, the other side opens. When you save in your editor, hemodiff shows the new
+text.
 
 In a comparison, if another program changes a file, the window shows the new text. If you also
 have unsaved text in that file, hemodiff keeps your text and warns you before
@@ -422,6 +428,12 @@ windows follow.
 | Ignore white space | Off, only the amount, or all. The button in the bottom bar and ⌥⌘I ignore all |
 | Ignore blank lines, ignore case | On or off |
 | Ignore text | Times, UUIDs, addresses, comments, your own patterns, and texts that are the same. "Ignore text" in the bottom bar is on or off |
+| Editor | Automatic, or an editor on your Mac: Visual Studio Code, Cursor, Zed, Sublime Text, Xcode, a JetBrains editor and more |
+
+Automatic uses the app that Finder opens the file with, if hemodiff can give it a
+line, and then the first editor that it finds. For a different editor, put the
+path of your own command in `~/Library/Application Support/hemodiff/settings`, as
+`editor = /path/to/command`. The command gets the file and the line.
 
 The settings are only for the GUI. The CLI always uses the options of the
 command, so a script gets the same result on every computer. An option such

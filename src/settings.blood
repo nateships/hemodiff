@@ -31,6 +31,9 @@ pub struct Settings {
     pub same: Vec<str> = []
     /// Offer the setup of Git on the start screen.
     pub card: bool = true
+    /// The name of an editor, or the path of a command that gets a file and a line. If this is
+    /// empty, the system selects the editor.
+    pub editor: str = ""
 }
 
 /// One change of the settings.
@@ -55,6 +58,9 @@ pub enum SetDo {
     Font { name: str }
     /// Show the menu of the fonts.
     Fonts
+    Editor { name: str }
+    /// Show the menu of the editors.
+    Editors
     /// Close the panel of the settings. `open` opens it if it is closed.
     Panel { open: bool }
     /// Use the settings file again, if a different window changed it.
@@ -81,7 +87,8 @@ fn Settings.apply(mut s: Settings, what: SetDo) {
             if on { s.hide = true }
         }
         .Font { name } => s.font = name.clone()
-        .Fonts | .Panel { .. } | .Read => {}
+        .Editor { name } => s.editor = name.clone()
+        .Fonts | .Editors | .Panel { .. } | .Read => {}
     }
 }
 
@@ -140,7 +147,7 @@ fn Settings.text(s: Settings) -> str {
     for name in s.presets { hides.push("ignore-preset = ${name}\n") }
     for text in s.patterns { hides.push("ignore-pattern = ${text}\n") }
     for text in s.same { hides.push("same-text = ${text}\n") }
-    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncollapse = ${s.collapse}\ninvisibles = ${invisibles}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\n${hides}"
+    "look = ${look}\nfont = ${s.font}\nsize = ${s.size}\ntab = ${s.tab}\nwrap = ${s.wrap}\ncollapse = ${s.collapse}\ninvisibles = ${invisibles}\ncolors = ${s.colors}\nignore-space = ${space}\nignore-blank-lines = ${s.blank}\nignore-case = ${s.ignore_case}\ngit-card = ${s.card}\neditor = ${s.editor}\n${hides}"
 }
 
 /// Read the text of a settings file. A line that is not correct keeps the normal value.
@@ -170,6 +177,7 @@ fn settings_of(text: str) -> Settings {
             "ignore-pattern" => put_name(mut s.patterns, value, true)
             "same-text" => put_name(mut s.same, value, true)
             "git-card" => s.card = value != "false"
+            "editor" => s.editor = value.clone()
             _ => {}
         }
     }

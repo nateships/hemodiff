@@ -131,6 +131,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
         }
         for what in std.mem.take(mut d.set_asks) {
             if what is .Fonts { let name = std.bytes.of_str(d.set.font); ShellSys.fonts(name); continue }
+            if what is .Editors { let name = std.bytes.of_str(d.set.editor); ShellSys.editors(name); continue }
             if d.change(what) { r.invalidate(ui.app.MAIN) }
         }
         ShellSys.state(d.set.wrap, !(d.set.space is .Exact), d.set.collapse, !(d.set.invisibles is .Off))
@@ -154,6 +155,9 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
                     }
                     let list = std.text.join(names, "\n")
                     ShellSys.languages(std.bytes.of_str(list), used)
+                }
+                .Edit { path, line } => {
+                    if !ShellSys.edit(std.bytes.of_str(d.set.editor), std.bytes.of_str(path), line) { d.tell("Nothing can open ${path}. Select an editor in the settings."); r.invalidate(ui.app.MAIN) }
                 }
                 .Paste if d.starting => {
                     let text = match ui.engine.host_clipboard_read(r.window_handle(ui.app.MAIN)) { .Some(text) => text, .None => "" }
@@ -377,6 +381,8 @@ fn Desk.native(mut d: Desk, event: Native) needs { std.sys.Fs, std.sys.Process }
         .Panel => { d.panel = !d.panel; return }
         .Swap => { d.swap(); return }
         .Patch { all } => { d.copy_patch(all); return }
+        .Edit => { d.edit(); return }
+        .Editor { name } => { d.set_asks.push(.Editor { name: name.clone() }); return }
         // The window loop sends this as a key.
         .Press { .. } => return
         .New => {}

@@ -23,7 +23,7 @@ Package {
     ffi: Ffi {
         symbols: ["hemodiff_pdf_*", "hemodiff_shell_*"]
         macos: Link {
-            c_sources: ["native/pdf_mac.m", "native/shell_mac.m"]
+            c_sources: ["native/editor_mac.m", "native/pdf_mac.m", "native/shell_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall"]
             frameworks: ["AppKit", "CoreGraphics"]
         }

@@ -67,6 +67,8 @@ pub enum Ask {
     Page { n: i64, any: bool }
     /// Show the menu of the languages.
     Languages
+    /// Open a file in the editor of the user. The first line is 1.
+    Edit { path: str, line: u64 }
     /// Change between the texts and their meaning. `leave` closes the texts after that.
     Meaning { leave: bool }
 }

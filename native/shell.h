@@ -38,6 +38,8 @@ enum {
     HEMO_INVISIBLES = 30,  // View > Show Invisibles. `x` is 1 to turn it on
     HEMO_PATCH = 31,     // Compare > Copy Change as Patch
     HEMO_PATCH_ALL = 32, // Compare > Copy All Changes as Patch
+    HEMO_EDIT = 33,      // File > Open in Editor
+    HEMO_EDITOR = 34,    // the user selected an editor. Its name is in the paths
 };
 
 // Get ready for the files that Finder gives to the app. Call this one time,
@@ -69,3 +71,17 @@ void hemodiff_shell_fonts(const uint8_t *name, uint64_t len);
 // Show a menu of languages at the pointer. A line feed is between two names.
 // `used` is the place of the language that is in use.
 void hemodiff_shell_languages(const uint8_t *names, uint64_t len, uint32_t used);
+
+// Open a file at a line in an editor. `name` is an editor of the menu, or the
+// path of a command that gets the file and the line. With no name, the system
+// selects the editor. Returns false if nothing can open the file.
+bool hemodiff_shell_edit(const uint8_t *name, uint64_t name_len, const uint8_t *path, uint64_t path_len, uint64_t line);
+
+// Show a menu of the installed editors at the pointer. `name` is the editor
+// that is in use, or nothing for the automatic selection.
+void hemodiff_shell_editors(const uint8_t *name, uint64_t len);
+
+#ifdef __OBJC__
+// Add an event with a text in its paths.
+void hemodiff_shell_post(uint32_t kind, NSData *data);
+#endif
