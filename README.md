@@ -12,8 +12,8 @@ makes a script or an agent wait for a person. It is written in [Blood](https://g
 
 ## Install on Linux
 
-The command is one file that needs no libraries, for x86-64 and arm64. It has
-all the text output, but no window.
+The CLI is one file that needs no libraries, for x86-64 and arm64. It has all
+the text output, but no GUI.
 
 ```sh
 curl -fsSL "https://github.com/nateships/hemodiff/releases/latest/download/hemodiff-linux-$(uname -m).tar.gz" | tar xz hemodiff
@@ -27,15 +27,15 @@ hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
 hemodiff old.png new.png          # print how much two images differ
 hemodiff --stat old/ new/         # print only the number of changed lines
-hemodiff --open old.txt new.txt   # open a window and return immediately
-hemodiff --open old/ new/         # browse two directories in a window
-hemodiff --open                    # select what to compare in a window
+hemodiff --open old.txt new.txt   # open the GUI and return immediately
+hemodiff --open old/ new/         # browse two directories in the GUI
+hemodiff --open                    # select what to compare in the GUI
 hemodiff --open --git              # browse your changes in a Git repository
 hemodiff --open --git main topic  # browse the changes between two revisions
 
 hemodiff mine.txt base.txt theirs.txt                       # print a three-way merge
 hemodiff -o out.txt mine.txt base.txt theirs.txt            # write the merge to a file
-hemodiff --open -o out.txt mine.txt base.txt theirs.txt     # merge in a window
+hemodiff --open -o out.txt mine.txt base.txt theirs.txt     # merge in the GUI
 ```
 
 For two images, the output is one line:
@@ -50,10 +50,10 @@ with conflicts. `hemodiff --help` lists every option.
 
 ### Agents and scripts
 
-A command without `--open` cannot open a window. The compiler checks this:
-the code for the text output does not have the permission to open one. With
-`--open`, the window is a separate process, so the command still returns
-immediately. Only `--open --wait` waits for the window to close.
+The CLI cannot open the GUI without `--open`. The compiler checks this: the code
+for the text output does not have the permission to open it. With `--open`, the
+GUI is a separate process, so the command still returns immediately. Only
+`--open --wait` waits for the window to close.
 
 ### Git
 
@@ -80,7 +80,7 @@ Keep `trustExitCode`. With it, git adds a file only when you saved it with no
 open conflicts. If a conflict is still open, git puts back the file that it had
 before the tool started.
 
-## The window
+## The GUI
 
 Blue is the left text and red is the right text. A vessel joins the two sides
 of each change, and stronger color marks the words that changed. Code has pale
@@ -153,8 +153,8 @@ windows follow.
 | Ignore white space | Off, only the amount, or all. The button in the bottom bar and ⌥⌘I ignore all |
 | Ignore blank lines, ignore case | On or off |
 
-The settings are only for the window. The text output always uses the options of
-the command, so a script gets the same result on every computer. An option such
+The settings are only for the GUI. The CLI always uses the options of the
+command, so a script gets the same result on every computer. An option such
 as `-w` together with `--open` applies to that window and does not change your
 settings. A merge always compares the exact text.
 
@@ -197,7 +197,7 @@ list, and ignored files are not.
 
 ![Two images side by side: a frame marks each place that changed, and red and blue bands join them](docs/images.png)
 
-Two images open in the same window, from the command, the start screen, a list
+Two images open in the same window, from the CLI, the start screen, a list
 of files or Git. hemodiff reads PNG, JPEG, GIF, WebP, BMP and QOI. There are
 three views:
 
@@ -242,7 +242,7 @@ the usual conflict markers there.
 
 ## Limits
 
-- The window needs macOS. On Linux, hemodiff prints diffs and merges.
+- The GUI needs macOS. On Linux, the CLI prints diffs and merges.
 - Images do not use their color profiles, so two files with the same pixels and
   different profiles look the same. For an animation, hemodiff compares the first
   frame. A photo from a camera is upright if it is a JPEG file. SVG files
@@ -256,27 +256,27 @@ the usual conflict markers there.
 
 [mise](https://mise.jdx.dev) installs the tools and runs the tasks.
 
-`mise run install` puts the app in `~/Applications` and the command in
+`mise run install` puts the app in `~/Applications` and the CLI in
 `~/.local/bin`.
 
 ```sh
 mise install
 mise run setup     # packages and git hooks
 mise run check     # lint and tests, the same as CI
-mise run install   # build, then install the app and the hemodiff command
+mise run install   # build, then install the app and the CLI
 mise run e2e       # use the built command, the app and Git, and check pictures
 ```
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org).
 release-please makes the changelog and the releases from them. Each release
-has a signed and notarized `hemodiff.dmg` and the command for Linux. A manual
+has a signed and notarized `hemodiff.dmg` and the CLI for Linux. A manual
 run of the Release workflow builds the same files and publishes nothing.
 
 The end-to-end tests compare the window with the pictures in `e2e/pictures`.
 After a change that you want, look at `build/pictures` and run
 `mise run e2e:approve`.
 
-`mise run linux` builds the Linux command. It needs Linux, `clang` and
+`mise run linux` builds the CLI for Linux. It needs Linux, `clang` and
 `musl-dev`.
 
 ## Artwork

@@ -48,7 +48,7 @@ const panels = [
   })),
   {
     key: "window",
-    name: "Window",
+    name: "GUI",
     tables: [
       table("Open 20,000 lines", app.apps.map(({ name, ms }) => [name, ms.rewrite]), seconds, "as long"),
       table("Open 100,000 lines", app.apps.map(({ name, ms }) => [name, ms.large]), seconds, "as long"),
@@ -98,10 +98,10 @@ const versions = bench.tools
     </div>
 
     <div class="method">
-      <p>Large inputs only. A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax. The command is one file of {mb(app.command)}, and it needs nothing else.</p>
+      <p>Large inputs only. A broken tube is not to scale. delta and difftastic do a different job: delta adds color to git diff, and difftastic compares syntax. The CLI is one file of {mb(app.command)}, and it needs nothing else.</p>
       <details>
         <summary>How we measured</summary>
-        <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. A window is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}. <a href={script}>Read the scripts</a></p>
+        <p>Median times on an {bench.machine} with macOS {bench.macos}, {bench.date}. {versions}. All the files are generated, except the source of Python. Each tube ends at {LIMIT} times the value of hemodiff. Both files are above the limits of difftastic, so it changes to a line diff. The GUI is timed from launch until the finished diff is on the screen, median of 5 runs, against Meld {app.apps[1].version}. <a href={script}>Read the scripts</a></p>
       </details>
     </div>
   </div>
