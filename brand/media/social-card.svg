@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="hemodiff">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="hemodiff">
   <title>hemodiff</title>
-  <rect x="0" y="0" width="1280" height="640" rx="0" fill="#141318"/>
+  <rect x="0" y="0" width="1200" height="630" rx="0" fill="#141318"/>
   <g transform="translate(0 0) scale(0.77)">
     <path d="M-1 80C160 80 160 -90 420 -90" fill="none" stroke-width="6" stroke="#FF3448"/>
     <path d="M-1 102C172 102 172 -83 440 -83" fill="none" stroke-width="6" stroke="#FF3448"/>
@@ -13,7 +13,7 @@
     <path d="M-1 256C256 256 256 -34 580 -34" fill="none" stroke-width="6" stroke="#FF3448"/>
     <path d="M-1 278C268 278 268 -27 600 -27" fill="none" stroke-width="6" stroke="#FF3448"/>
   </g>
-  <g transform="translate(1280 640) rotate(180) scale(0.77)">
+  <g transform="translate(1200 630) rotate(180) scale(0.77)">
     <path d="M-1 80C160 80 160 -90 420 -90" fill="none" stroke-width="6" stroke="#FFF4E9"/>
     <path d="M-1 102C172 102 172 -83 440 -83" fill="none" stroke-width="6" stroke="#FFF4E9"/>
     <path d="M-1 124C184 124 184 -76 460 -76" fill="none" stroke-width="6" stroke="#FFF4E9"/>
@@ -25,7 +25,7 @@
     <path d="M-1 256C256 256 256 -34 580 -34" fill="none" stroke-width="6" stroke="#FFF4E9"/>
     <path d="M-1 278C268 278 268 -27 600 -27" fill="none" stroke-width="6" stroke="#FFF4E9"/>
   </g>
-  <g transform="translate(241 194) scale(1.5)">
+  <g transform="translate(201 189) scale(1.5)">
     <g fill-rule="evenodd">
       <path fill="#FF3448" d="M0 27A27 27 0 1 1 54 27C54 55 10 51 0 87ZM13 22.5H41V31.5H13Z"/>
       <path fill="#FFF4E9" transform="rotate(180 48 48)" d="M0 27A27 27 0 1 1 54 27C54 55 10 51 0 87ZM22.5 13H31.5V22.5H41V31.5H31.5V41H22.5V31.5H13V22.5H22.5Z"/>
@@ -42,6 +42,6 @@
       </g>
     </g>
   </g>
-  <text x="640" y="452" fill="#FFF4E9" font-family="Helvetica Neue, Arial, sans-serif" font-size="68" font-weight="700" text-anchor="middle" letter-spacing="-3">Diff anything.</text>
-  <text x="640" y="508" fill="#FFF4E9" font-family="Helvetica Neue, Arial, sans-serif" font-size="32" font-weight="400" text-anchor="middle" letter-spacing="-0.5">Written in Blood</text>
+  <text x="600" y="447" fill="#FFF4E9" font-family="Helvetica Neue, Arial, sans-serif" font-size="68" font-weight="700" text-anchor="middle" letter-spacing="-3">Diff anything.</text>
+  <text x="600" y="503" fill="#FFF4E9" font-family="Helvetica Neue, Arial, sans-serif" font-size="32" font-weight="400" text-anchor="middle" letter-spacing="-0.5">Written in Blood</text>
 </svg>

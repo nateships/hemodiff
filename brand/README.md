@@ -48,11 +48,12 @@ The window uses blue for the left file and red for the right.
   with an accessible action name, such as “Copy change to the right”.
 - **Web** · Use the [SVG favicon](web/favicon.svg) with an [ICO fallback](web/favicon.ico)
   and [180 px touch icon](web/apple-touch-icon.png). The [512 px avatar](web/avatar.png)
-  has room for a circular crop.
+  has room for a circular crop. The site uses it as
+  the icon in search results and in its [app manifest](../docs/public/site.webmanifest).
 
 ## Release artwork
 
-- [Social card](media/social-card.png) · 1280 × 640, with an
+- [Social card](media/social-card.png) · 1200 × 630, with an
   [editable SVG](media/social-card.svg). The site uses it.
 - [First social card](media/social-preview.png) · 1280 × 640, with an
   [editable SVG](media/social-preview.svg).

@@ -69,18 +69,23 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
     <meta name="description" content={description} />
     <meta name="theme-color" content="#141318" />
     <link rel="canonical" href={site} />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {/* Google shows an ICO or a PNG icon, but not an SVG icon. */}
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="describedby" href="/llms.txt" type="text/plain" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="hemodiff" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:url" content={site} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content={`${site}/og.png`} />
     <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="1280" />
-    <meta property="og:image:height" content="640" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The hemodiff logo above the words Diff anything. Written in Blood." />
     <meta name="twitter:card" content="summary_large_image" />
     <script is:inline type="application/ld+json" set:html={JSON.stringify(structured)} />
