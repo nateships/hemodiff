@@ -1,4 +1,4 @@
-/// One side of a comparison of folders: a folder on the disk, or an archive.
+/// One side of a comparison of folders: a folder on the disk, an archive, or a database.
 namespace hemodiff
 
 pub struct Tree {
@@ -6,11 +6,11 @@ pub struct Tree {
     /// The folder in the archive that is the start of the comparison.
     pub inner: str = ""
     pub pack: Option<Pack> = .None
-    /// The time and the size of the archive when hemodiff read it.
-    pub stamp: Option<(i64, u64)> = .None
+    /// The time and the size of the archive when hemodiff read it. A database has more than one file.
+    pub stamps: Vec<(i64, u64)> = []
 }
 
-/// Open two folders. An archive is a folder too. The result is `.None` if one of the paths is
+/// Open two folders. An archive or a database is a folder too. The result is `.None` if one of the paths is
 /// a file of a different type, or if the user gives the type of the files.
 fn open_trees(o: Options) -> Option<Vec<Tree>> needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
     if o.kind != "" && !(std.sys.Fs.stat(o.left)?.kind is .Dir && std.sys.Fs.stat(o.right)?.kind is .Dir) { return .None }
@@ -29,12 +29,33 @@ priv fn open_tree(path: str) -> Option<Tree> needs { std.sys.Fs } fails { std.sy
     match std.sys.Fs.stat(path)?.kind {
         .Dir => .Some(Tree { root: path.clone() })
         .File => {
-            let stamp = stamp_of(path)?
-            let .Some(p) = unpack(path, std.sys.Fs.read(path)?)? else { return .None }
-            .Some(Tree { root: path.clone(), pack: .Some(p), stamp: .Some(stamp) })
+            let stamps = stamps_of(path)?
+            let bytes = std.sys.Fs.read(path)?
+            if is_database(bytes.view_of()) {
+                let files: Vec<Vec<u8>> = [move bytes, read_beside(path, "-wal")?, read_beside(path, "-journal")?]
+                // Three files from different times are not one database.
+                if stamps_of(path)? != stamps { fail BadUsage { message: "a program changed the database ${path} while hemodiff read it. Try again" } }
+                return .Some(Tree { root: path.clone(), pack: .Some(open_database(path, files)?), stamps })
+            }
+            let .Some(p) = unpack(path, move bytes)? else { return .None }
+            .Some(Tree { root: path.clone(), pack: .Some(p), stamps })
         }
         _ => .None
     }
+}
+
+/// The times and the sizes of a file, and of the two files that a database can have next to it.
+priv fn stamps_of(path: str) -> Vec<(i64, u64)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<(i64, u64)> = [stamp_of(path)?]
+    for end in ["-wal", "-journal"] {
+        out.push(try { stamp_of("${path}${end}")? } catch { std.sys.IoError { kind, .. } if kind is .NotFound => (0, 0), e => fail e })
+    }
+    out
+}
+
+/// A file next to a database. Most databases do not have it.
+priv fn read_beside(path: str, end: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { std.sys.Fs.read("${path}${end}")? } catch { std.sys.IoError { kind, .. } if kind is .NotFound => [], e => fail e }
 }
 
 /// Many archives have all their files in one folder with the version in its name. Two such folders
@@ -48,9 +69,11 @@ priv fn Tree.only_folder(t: Tree, other: Tree) -> str needs { std.sys.Fs } fails
 }
 
 /// True if another program did not change the archive.
-fn Tree.fresh(t: Tree) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { t.pack is .None || t.stamp == .Some(stamp_of(t.root)?) }
+fn Tree.fresh(t: Tree) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { t.pack is .None || t.stamps == stamps_of(t.root)? }
 
 fn Tree.packed(t: Tree) -> bool { t.pack is .Some(_) }
+
+fn Tree.database(t: Tree) -> bool { t.pack is .Some(p) && p.database }
 
 priv fn Tree.inside(t: Tree, path: str) -> str {
     if t.inner == "" { path.clone() } else if path == "" { t.inner.clone() } else { "${t.inner}/${path}" }

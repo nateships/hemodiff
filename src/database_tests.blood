@@ -1,0 +1,77 @@
+namespace hemodiff
+
+/// Make a database in the memory of the test.
+priv fn make_db(path: str, sql: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_writer(path, "")?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec(sql)?
+}
+
+priv fn table_in(t: Tree, path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, BadUsage } {
+    std.text.from_utf8_lossy(t.read(path)?.view_of())
+}
+
+test "a database is a folder with a file for each table" {
+    provide { std.sys.MemFs } {
+        make_db("/a.db", "CREATE TABLE city(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO city VALUES (2, 'Lisbon'), (1, 'Porto'); CREATE INDEX by_name ON city(name); CREATE TABLE \"a/b%\"(x); PRAGMA user_version = 3")?
+        let before = std.sys.Fs.read("/a.db")?
+        let .Some(t) = open_tree("/a.db")? else { assert false; return }
+        assert t.packed() && t.database()
+        let names = ""
+        for e in t.list("")? { names = "${names}${e.name} " }
+        assert names == "a%2Fb%25.tsv city.tsv schema.sql "
+        assert table_in(t, "city.tsv")? == "id\tname\n1\tPorto\n2\tLisbon\n"
+        assert table_in(t, "schema.sql")? == "PRAGMA user_version = 3;\nCREATE TABLE \"a/b%\"(x);\nCREATE TABLE city(id INTEGER PRIMARY KEY, name TEXT);\nCREATE INDEX by_name ON city(name);\n"
+        // To read a database does not change it.
+        assert std.sys.Fs.read("/a.db")? == before && std.sys.Fs.list("/")?.len() == 1
+    }
+}
+
+test "different values in a database never look the same" {
+    provide { std.sys.MemFs } {
+        make_db("/a.db", "CREATE TABLE t(any, word TEXT); INSERT INTO t VALUES (1, '1'), ('1', 'NULL'), (1.0, NULL), (NULL, ''), ('it''s', '''1'''), (x'01ff', 'x''01'''), ('a' || char(9) || 'b', 'say \"hi\"'), (CAST(x'ff' AS TEXT), zeroblob(1000))")?
+        let .Some(t) = open_tree("/a.db")? else { assert false; return }
+        let rows = std.text.split(table_in(t, "t.tsv")?, "\n")
+        assert rows[1] == "1\t1"
+        assert rows[2] == "'1'\t'NULL'"
+        assert rows[3] == "1.0\tNULL"
+        assert rows[4] == "NULL\t"
+        assert rows[5] == "it's\t'''1'''"
+        assert rows[6] == "x'01ff'\t'x''01'''"
+        assert rows[7] == "\"a\tb\"\t\"say \"\"hi\"\"\""
+        assert rows[8].starts_with("CAST(x'ff' AS TEXT)\tx'00000000000000000000000000000000'... (1,000 bytes, SHA-256 ")
+    }
+}
+
+priv fn refusal(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    try { let _ = open_tree(path)?; "" } catch { BadUsage { message } => message, e => fail e }
+}
+
+test "a file that is not a complete database gives a reason" {
+    provide { std.sys.MemFs } {
+        make_db("/a.db", "CREATE TABLE t(x); INSERT INTO t VALUES (1)")?
+        let bytes = std.sys.Fs.read("/a.db")?
+        std.sys.Fs.write("/cut.db", bytes[0..200].to_vec())?
+        assert refusal("/cut.db")?.starts_with("hemodiff cannot read the database /cut.db: ")
+        bytes[59] = 2
+        std.sys.Fs.write("/wide.db", bytes)?
+        assert refusal("/wide.db")?.contains("UTF-16")
+    }
+}
+
+test "a table in the list opens as a table, and a change in the database makes a new list" {
+    provide { std.sys.MemFs, FakeTrash } {
+        make_db("/old.db", "CREATE TABLE city(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO city VALUES (1, 'Porto')")?
+        make_db("/new.db", "CREATE TABLE city(id INTEGER PRIMARY KEY, name TEXT); INSERT INTO city VALUES (1, 'Lisbon')")?
+        let d = load_desk(Options { left: "/old.db", right: "/new.db" })?
+        assert d.listing && d.files.differences() == 1
+        d.files.send(0, .Left)
+        assert d.files.note == "A comparison with a database is read-only."
+        d.work(.Open { entry: 0 })
+        assert !d.listing && d.app.panes[0].read_only && d.app.panes[0].name == "/old.db/city.tsv"
+        assert d.app.panes[0].doc.text().contains("│ Porto")
+        std.sys.Fs.write("/new.db", std.sys.Fs.read("/old.db")?)?
+        d.work(.Back)
+        assert d.listing && d.files.differences() == 0
+    }
+}

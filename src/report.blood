@@ -28,7 +28,7 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
     report_bytes(o, old, new, left_name, right_name, left, right)?
 }
 
-/// Compare two folders or archives. The result is `.None` if one of the paths is a different file.
+/// Compare two folders, archives or databases. The result is `.None` if one of the paths is a different file.
 priv fn report_trees(o: Options) -> Option<u8> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let trees = try { open_trees(o)? } catch {
         BadUsage { message } => { std.sys.Stdio.eprintln("hemodiff: ${message}"); return .None }
@@ -36,9 +36,10 @@ priv fn report_trees(o: Options) -> Option<u8> needs { std.sys.Fs, std.sys.Stdio
     }
     let .Some(trees) = trees else { return .None }
     let status = report_dirs(o, trees, "", true, true)?
-    // Two archives with the same files can have other times or a different compression.
+    // Two archives with the same files can have other times or a different compression. Two databases can have
+    // their rows in different places.
     if status == SAME && trees[0].packed() && trees[1].packed() && std.sys.Fs.read(o.left)? != std.sys.Fs.read(o.right)? {
-        std.sys.Stdio.eprintln("hemodiff: the files in the two archives are the same, but the archives are not")
+        std.sys.Stdio.eprintln(if trees[0].database() && trees[1].database() { "hemodiff: the tables in the two databases are the same, but the files are not" } else { "hemodiff: the files in the two archives are the same, but the archives are not" })
     }
     .Some(status)
 }

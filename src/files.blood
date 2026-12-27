@@ -45,7 +45,7 @@ pub struct Row {
 pub struct Files {
     pub left: str = ""
     pub right: str = ""
-    /// The two folders or archives. It is empty for a Git repository.
+    /// The two folders, archives or databases. It is empty for a Git repository.
     pub trees: Vec<Tree> = []
     pub compare: diff.Options = diff.Options {}
     pub git: Git = Git {}
@@ -144,7 +144,7 @@ fn Files.step(mut f: Files, n: i64) {
 
 pub fn Files.in_git(f: Files) -> bool { f.git.root != "" }
 
-/// True if one side is an archive. hemodiff never changes an archive.
+/// True if one side is an archive or a database. hemodiff never changes them.
 pub fn Files.packed(f: Files) -> bool { f.trees.len() == 2 && (f.trees[0].packed() || f.trees[1].packed()) }
 
 /// True if the row has a button that copies from this side.
@@ -243,7 +243,7 @@ priv fn Files.press(mut f: Files, x: f32, y: f32, clicks: u32) {
 
 fn Files.send(mut f: Files, row: u64, from: Side) {
     if row >= f.rows.len() || !f.offers(row, from) {
-        f.note = if f.in_git() && (from is .Right || f.git.new != "") { "A revision in Git is read-only." } else if f.packed() { "A comparison with an archive is read-only." } else { "Select a file with a change first." }
+        f.note = if f.in_git() && (from is .Right || f.git.new != "") { "A revision in Git is read-only." } else if f.packed() { "A comparison with ${if f.trees[0].database() || f.trees[1].database() { "a database" } else { "an archive" }} is read-only." } else { "Select a file with a change first." }
         return
     }
     if f.rows[row].entry is .Some(entry) { f.asks.push(.CopyFile { entry, from }) }
