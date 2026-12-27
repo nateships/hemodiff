@@ -29,6 +29,7 @@ enum {
     HEMO_COPY_LEFT = 21,
     HEMO_LOOK = 22,      // macOS has a new look. `x` is 1 if it is dark
     HEMO_FONT = 23,      // the user selected a font. Its name is in the paths
+    HEMO_PINCH = 24,     // two fingers on the trackpad. `x` is the change of the size
 };
 
 // Get ready for the files that Finder gives to the app. Call this one time,

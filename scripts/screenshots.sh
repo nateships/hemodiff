@@ -28,6 +28,7 @@ windows() {
 	draw "$1/window$2.png" old/transfusion.py new/transfusion.py
 	draw "$1/folders$2.png" old new
 	draw "$1/merge$2.png" -o bank.toml merge/ours/bank.toml merge/base/bank.toml merge/theirs/bank.toml
+	draw "$1/images$2.png" images/before.png images/after.png
 	draw "$1/start$2.png" --start
 }
 
@@ -36,7 +37,7 @@ printf 'look = light\n' >"$own/settings"
 windows "$home" -light
 draw "$PWD/../settings.png" --settings old/transfusion.py new/transfusion.py
 
-for name in window folders merge start; do
+for name in window folders merge images start; do
 	cwebp -quiet -q 90 "../$name.png" -o "../public/$name.webp"
 	cwebp -quiet -q 90 "$home/$name-light.png" -o "../public/$name-light.webp"
 done

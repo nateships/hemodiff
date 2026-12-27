@@ -215,7 +215,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Step { n } => { f.note = ""; f.step(n) }
         .Close => f.asks.push(.Quit)
         .Back => f.asks.push(.Back)
-        .Start | .Find { .. } | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } => {}
+        .Start | .Find { .. } | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } => {}
     }
 }
 
@@ -289,6 +289,9 @@ priv fn Files.select_parent(mut f: Files) {
 pub struct Desk {
     pub app: App
     pub files: Files = Files {}
+    /// The images, if the window compares images and not texts. `app` is empty then, but it has the
+    /// requests, the message and the size of the area.
+    pub pics: Pics = Pics {}
     /// True while the window shows the list.
     pub listing: bool = false
     pub start: Start = Start {}
@@ -333,6 +336,7 @@ pub fn desk_on(mut d: Desk, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         return
     }
+    if d.viewing() { if msg is .Start | .Step { .. } | .Pic { .. } { cmds.focus(area_id()) }; d.view_on(move msg); return }
     if !d.listing { on(mut d.app, move msg, mut cmds); return }
     if msg is .Start | .Step { .. } { cmds.focus(area_id()) }
     d.files.on(move msg)

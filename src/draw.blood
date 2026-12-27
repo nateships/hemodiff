@@ -25,7 +25,7 @@ fn area_id() -> ui.Id { ui.key("window").child("root").child("area") }
 pub fn draw_desk(d: Desk, mut v: ui.View<Msg>) {
     let g = d.geo_in(v.width(), v.height(), v.measure_text(TEN, d.theme().mono(d.theme().size)) / 10.0)
     v.row("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        if d.starting { draw_start(d.start, g.w, mut v) } else if d.listing { draw_files(d.files, g, mut v) } else { draw(d.app, g, mut v) }
+        if d.starting { draw_start(d.start, g.w, mut v) } else if d.listing { draw_files(d.files, g, mut v) } else if d.viewing() { draw_pics(d, g, mut v) } else { draw(d.app, g, mut v) }
         if d.panel { draw_settings(d, mut v) }
     }
 }
@@ -72,7 +72,7 @@ fn area_input(g: Geo, drags: bool, mut v: ui.View<Msg>) {
             .Leave => .Send(.Leave)
             .Wheel { dx, dy, precise } => {
                 let k: f32 = if precise { 1.0 } else { g.cell_h * 3.0 }
-                .Send(.Wheel { g, dx: dx * k, dy: dy * k })
+                .Send(.Wheel { g, dx: dx * k, dy: dy * k, x: e.x, y: e.y, mods: e.mods })
             }
             // The window has its own bindings for these keys.
             .Key { key, .. } if e.mods.cmd && (letter(key, 'w') || letter(key, 'q')) => .Pass

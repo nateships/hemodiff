@@ -24,6 +24,8 @@ pub enum Native {
     /// macOS changed between its light and its dark look.
     Look { dark: bool }
     Font { name: str }
+    /// Two fingers on the trackpad make the image this many times larger.
+    Pinch { k: f32 }
 }
 
 /// Take the next event. The numbers are in native/shell.h.
@@ -62,6 +64,7 @@ fn next_native() -> Option<Native> needs { ShellSys } {
         21 => .Some(.Press { key: .Left, mods: ui.Mods { cmd: true, opt: true } })
         22 => .Some(.Look { dark: x > 0.0 })
         23 => .Some(.Font { name: if paths.is_empty() { "" } else { paths[0].clone() } })
+        24 => .Some(.Pinch { k: 1.0 + x })
         _ => .None
     }
 }

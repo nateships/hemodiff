@@ -1,0 +1,162 @@
+namespace hemodiff
+
+priv const PLACE: Geo = Geo { w: 872.0, h: 400.0, cell_w: 8.0, panes: 2 }
+
+priv fn png(w: u64, h: u64, dots: Vec<(u64, u64)>) -> Vec<u8> fails { image.Error } {
+    let img = image.Image { w: w.to_u32(), h: h.to_u32(), pixels: Vec.filled(w * h * 4, 255) }
+    for (x, y) in dots { for c in 0u64..3 { img.pixels[(y * w + x) * 4 + c] = 0 } }
+    image.png_encode(img)?
+}
+
+/// Two images of 100 by 50 pixels with two places that changed, in a folder comparison.
+priv fn two_images() -> Desk needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, BadUsage, image.Error } {
+    for dir in ["/l", "/r"] { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.Fs.write("/l/a.png", png(100, 50, [])?)?
+    std.sys.Fs.write("/r/a.png", png(100, 50, [(10, 10), (80, 40)])?)?
+    std.sys.Fs.write("/l/b.png", png(4, 4, [])?)?
+    let d = load_desk(Options { left: "/l", right: "/r" })?
+    d.pics.dpr = 1.0
+    d.files.geo = PLACE
+    d
+}
+
+priv fn touch(mut d: Desk, move msg: Msg) needs { std.sys.Fs, std.sys.Process } {
+    let cmds = ui.Cmds<Msg>.new()
+    desk_on(mut d, move msg, mut cmds)
+    for ask in d.take_asks() { d.work(ask) }
+}
+
+priv fn tap(mut d: Desk, k: ui.KeyIn, mods: ui.Mods) needs { std.sys.Fs, std.sys.Process } { touch(mut d, .Key { g: PLACE, key: k, mods }) }
+
+priv fn type_in(mut d: Desk, text: str) needs { std.sys.Fs, std.sys.Process } { touch(mut d, .Text { g: PLACE, text: text.clone() }) }
+
+/// The color of a pixel of the picture.
+priv fn seen(d: Desk, s: Shot, x: u64, y: u64) -> (u8, u8, u8, u8) {
+    let copy = d.pics.clone()
+    let p = copy.render(s)
+    let i = (y * s.w + x) * 4
+    (p[i], p[i + 1], p[i + 2], p[i + 3])
+}
+
+test "an image of the list opens as images, and the steps go to the next file" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let d = two_images()?
+        assert d.files.entries[0].note == "image"
+        tap(mut d, .Enter, ui.Mods {})
+        assert d.viewing()
+        assert d.title() == "/l/a.png ⇄ /r/a.png"
+        assert pics_counter(d.pics) == "2 changes"
+        let next = ui.Mods { cmd: true, opt: true }
+        tap(mut d, .Down, next)
+        tap(mut d, .Down, next)
+        assert pics_counter(d.pics) == "2 of 2"
+        tap(mut d, .Down, next)
+        assert d.app.note.starts_with("No more changes.")
+        type_in(mut d, "2")
+        tap(mut d, .Down, next)
+        // The next file has no image on the right, and the view stays.
+        assert d.title() == "/l/b.png ⇄ /r/b.png"
+        assert d.pics.sides[1].missing()
+        assert d.pics.view is .Wipe
+        tap(mut d, .Escape, ui.Mods {})
+        assert d.listing && !d.viewing()
+    }
+}
+
+test "two images from the command line are images, and an image and a text are an error" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
+        assert d.viewing() && d.at_end()
+        std.sys.Fs.write("/l/text", std.bytes.of_str("text\n"))?
+        let message = try { let _ = load_desk(Options { left: "/l/text", right: "/r/a.png" })?; "" } catch {
+            BadUsage { message } => message
+            _ => ?
+        }
+        assert message == "/r/a.png is not a text file"
+    }
+}
+
+test "a small image gets larger in whole steps, and a large image fits" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
+        d.pics.dpr = 1.0
+        // Each frame is 400 points wide, with 20 points of air on each side.
+        let s = d.pics.shot(PLACE, false)
+        assert s.zoom == 3.0
+        assert s.frame(0) == (0, 400)
+        assert s.frame(1) == (472, 872)
+        let r = s.rect(1, 0, 0, 100, 50)
+        assert r.x == 522.0 && r.w == 300.0 && r.y == 125.0
+        let small = d.pics.shot(Geo { w: 172.0, h: 400.0 }, false)
+        assert small.zoom == 0.1 || small.zoom < 1.0
+    }
+}
+
+test "the zoom keeps the pixel under the pointer, and the image stays in its frame" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
+        d.pics.dpr = 1.0
+        let before = d.pics.shot(PLACE, false).rect(1, 60, 30, 61, 31)
+        d.pics.zoom_to(PLACE, 12.0, before.x, before.y)
+        let after = d.pics.shot(PLACE, false).rect(1, 60, 30, 61, 31)
+        assert std.f32.abs(after.x - before.x) <= 1.0
+        assert std.f32.abs(after.y - before.y) <= 1.0
+        touch(mut d, .Wheel { g: PLACE, dx: -9000.0, dy: -9000.0, x: 0.0, y: 0.0, mods: ui.Mods {} })
+        let r = d.pics.shot(PLACE, false).rect(0, 0, 0, 100, 50)
+        assert r.x == 0.0 && r.y == 0.0
+        type_in(mut d, "0")
+        assert d.pics.shot(PLACE, false).zoom == 3.0
+    }
+}
+
+test "each view shows the correct pixels" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
+        d.pics.dpr = 1.0
+        let s = d.pics.shot(PLACE, false)
+        let mark = s.rect(1, 10, 10, 11, 11)
+        assert seen(d, s, mark.x.to_u64() + 1, mark.y.to_u64() + 1) == (0, 0, 0, 255)
+        assert seen(d, s, mark.x.to_u64() + 4, mark.y.to_u64() + 1) == (255, 255, 255, 255)
+        // The gutter and the space around the images are clear.
+        assert seen(d, s, 436, 200) == (0, 0, 0, 0)
+        assert seen(d, s, 2, 2) == (0, 0, 0, 0)
+
+        d.pics.view = .Wipe
+        let wipe = d.pics.shot(PLACE, false)
+        let spot = wipe.rect(0, 10, 10, 11, 11)
+        // The pixel is black only on the right image.
+        assert seen(d, wipe, spot.x.to_u64() + 1, spot.y.to_u64() + 1) == (255, 255, 255, 255)
+        wipe.split = 0.0
+        assert seen(d, wipe, spot.x.to_u64() + 1, spot.y.to_u64() + 1) == (0, 0, 0, 255)
+
+        d.pics.view = .Changes
+        let changes = d.pics.shot(PLACE, false)
+        let (red, green, _, _) = seen(d, changes, spot.x.to_u64() + 1, spot.y.to_u64() + 1)
+        assert red > 200 && green < 80
+        // A changed pixel stays visible when the image is small.
+        changes.zoom = 0.1
+        let tiny = changes.rect(0, 10, 10, 11, 11)
+        let (small_red, small_green, _, _) = seen(d, changes, tiny.x.to_u64(), tiny.y.to_u64())
+        assert small_red > 200 && small_green < 80
+    }
+}
+
+test "an image that another program saves again shows in the window" {
+    provide { std.sys.MemFs, FakeTrash } {
+        let _ = two_images()?
+        let d = load_desk(Options { left: "/l/a.png", right: "/r/a.png" })?
+        assert !d.pics.poll()
+        let load = d.pics.load
+        // A file that is not complete does not replace the image.
+        std.sys.Fs.write("/r/a.png", std.bytes.of_str("half"))?
+        assert !d.pics.poll()
+        std.sys.Fs.write("/r/a.png", png(100, 60, [])?)?
+        assert d.pics.poll()
+        assert d.pics.load == load + 1
+        assert d.pics.found.h == 60
+    }
+}

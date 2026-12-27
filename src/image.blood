@@ -1,0 +1,258 @@
+/// Read two images and find the pixels that changed.
+namespace hemodiff
+
+/// One side of an image comparison. A side with no file has no pixels.
+pub struct Picture {
+    pub name: str
+    /// The file on disk. It is empty for a version in Git.
+    pub path: str = ""
+    /// The name of the format.
+    pub kind: str = ""
+    pub img: image.Image = image.Image { w: 0, h: 0, pixels: [] }
+    /// The time and the size of the file when hemodiff read it.
+    pub stamp: Option<(i64, u64)> = .None
+}
+
+/// A rectangle around pixels that changed, in pixels. `x1` and `y1` are after the last pixel.
+@derive(Copy, Eq)
+pub struct Spot { pub x0: u64, pub y0: u64, pub x1: u64, pub y1: u64 }
+
+/// The difference between two images. The images share their top left corner.
+pub struct Found {
+    /// The size that contains the two images.
+    pub w: u64 = 0
+    pub h: u64 = 0
+    /// How much each pixel changed, from 0 to 255. A pixel that only one image has is 255.
+    pub marks: Vec<u8> = []
+    pub changed: u64 = 0
+    pub spots: Vec<Spot> = []
+}
+
+/// The number of places that a person can go through.
+priv const SPOTS_MAX: u64 = 200
+
+/// The format of an image that hemodiff can read. It is empty for all other content.
+fn format_of(bytes: [u8]) -> str {
+    let .Some(h) = image.probe(bytes, limits()) else { return "" }
+    match h.format {
+        .Png => "PNG"
+        .Jpeg => "JPEG"
+        .Gif => "GIF"
+        .Webp => "WebP"
+        .Bmp => "BMP"
+        .Qoi => "QOI"
+        // This format can be text, and then the lines are a better comparison.
+        .Ppm => ""
+    }
+}
+
+/// A phone makes photos that are larger than the usual limit of the decoder.
+priv fn limits() -> image.Caps { image.Caps { max_pixels: image.MAX_RASTER_PIXELS } }
+
+/// True if the name is the name of an image. The lists use this, because they do not read images.
+fn image_name(path: str) -> bool {
+    let low = std.text.lower(path)
+    for end in [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".qoi"] { if low.ends_with(end) { return true } }
+    false
+}
+
+/// Decode an image. Empty content is a side with no file.
+fn picture_of(bytes: [u8], name: str, path: str) -> Picture fails { image.Error } {
+    let p = Picture { name: name.clone(), path: path.clone() }
+    if bytes.len == 0 { return p }
+    p.kind = format_of(bytes)
+    p.img = turned(image.decode(bytes, limits())?, turn_of(bytes))
+    p
+}
+
+/// True if the two sides are images, or if one side is an image and the other side has no file.
+fn both_images(a: [u8], b: [u8]) -> bool {
+    a.len + b.len > 0 && (a.len == 0 || format_of(a) != "") && (b.len == 0 || format_of(b) != "")
+}
+
+pub fn Picture.size(p: Picture) -> str { "${p.img.w}x${p.img.h}" }
+
+pub fn Picture.missing(p: Picture) -> bool { p.img.w == 0 }
+
+// A camera saves the photo as the sensor sees it, and writes how to turn it in the EXIF data.
+
+/// The EXIF orientation of a JPEG file, from 1 to 8. The value 1 is an image that is upright.
+fn turn_of(d: [u8]) -> u64 {
+    if d.len < 4 || d[0] != 0xff || d[1] != 0xd8 { return 1 }
+    let at: u64 = 2
+    while at + 4 <= d.len && d[at] == 0xff {
+        let kind = d[at + 1]
+        // The pixels start here, and the EXIF data is always before them.
+        if kind == 0xda || kind == 0xd9 { return 1 }
+        let size = number(d, at + 2, 2, true)
+        let body = at + 4
+        let end = at + 2 + size
+        if size < 2 || end > d.len { return 1 }
+        if kind == 0xe1 && size > 16 && d[body..body + 6].eq(std.bytes.of_str("Exif\0\0").view_of()) { return turn_in(d[body + 6..end]) }
+        at = end
+    }
+    1
+}
+
+/// Find the orientation in the first directory of a TIFF header.
+priv fn turn_in(d: [u8]) -> u64 {
+    if d.len < 8 { return 1 }
+    let big = d[0] == 'M'
+    let at = number(d, 4, 4, big)
+    if at + 2 > d.len { return 1 }
+    for i in 0..number(d, at, 2, big) {
+        let entry = at + 2 + i * 12
+        if entry + 12 > d.len { return 1 }
+        if number(d, entry, 2, big) == 0x0112 {
+            let turn = number(d, entry + 8, 2, big)
+            return if turn >= 1 && turn <= 8 { turn } else { 1 }
+        }
+    }
+    1
+}
+
+priv fn number(d: [u8], at: u64, n: u64, big: bool) -> u64 {
+    let out: u64 = 0
+    for i in 0..n { out = out * 256 + d[if big { at + i } else { at + n - 1 - i }].to_u64() }
+    out
+}
+
+/// Turn an image upright.
+fn turned(move img: image.Image, turn: u64) -> image.Image {
+    if turn == 1 { return img }
+    let w = img.w.to_u64()
+    let h = img.h.to_u64()
+    let (tw, th) = if turn >= 5 { (h, w) } else { (w, h) }
+    let out: Vec<u8> = Vec.filled(tw * th * 4, 0)
+    for y in 0..th {
+        for x in 0..tw {
+            // The place in the file of the pixel that shows at `x`, `y`.
+            let (sx, sy) = match turn {
+                2 => (w - 1 - x, y)
+                3 => (w - 1 - x, h - 1 - y)
+                4 => (x, h - 1 - y)
+                5 => (y, x)
+                6 => (y, h - 1 - x)
+                7 => (w - 1 - y, h - 1 - x)
+                _ => (w - 1 - y, x)
+            }
+            let from = (sy * w + sx) * 4
+            let to = (y * tw + x) * 4
+            for c in 0u64..4 { out[to + c] = img.pixels[from + c] }
+        }
+    }
+    image.Image { w: tw.to_u32(), h: th.to_u32(), pixels: move out }
+}
+
+// The comparison.
+
+fn compare_images(a: image.Image, b: image.Image) -> Found {
+    let aw = a.w.to_u64()
+    let ah = a.h.to_u64()
+    let bw = b.w.to_u64()
+    let bh = b.h.to_u64()
+    let f = Found { w: std.num.max(aw, bw), h: std.num.max(ah, bh) }
+    f.marks = Vec.filled(f.w * f.h, 0)
+    for y in 0..f.h {
+        for x in 0..f.w {
+            let in_a = x < aw && y < ah
+            let in_b = x < bw && y < bh
+            let mark: u8 = if in_a && in_b { distance(a.pixels, (y * aw + x) * 4, b.pixels, (y * bw + x) * 4) } else if in_a || in_b { 255 } else { 0 }
+            if mark == 0 { continue }
+            f.marks[y * f.w + x] = mark
+            f.changed += 1
+        }
+    }
+    f.spots = spots_of(f)
+    f
+}
+
+/// The largest change of a color or of the transparency. The color of a pixel that nobody can see
+/// has no importance.
+priv fn distance(a: Vec<u8>, i: u64, b: Vec<u8>, j: u64) -> u8 {
+    if a[i + 3] == 0 && b[j + 3] == 0 { return 0 }
+    let most: u8 = 0
+    for c in 0u64..4 {
+        let p = a[i + c]
+        let q = b[j + c]
+        most = std.num.max(most, if p > q { p - q } else { q - p })
+    }
+    most
+}
+
+/// Join the pixels that are near into rectangles, from the top to the bottom. Larger tiles join
+/// more pixels, so make the tiles larger until the number of rectangles is useful.
+priv fn spots_of(f: Found) -> Vec<Spot> {
+    if f.changed == 0 { return [] }
+    let tile = std.num.max<u64>(std.num.max(f.w, f.h) / 64, 4)
+    loop {
+        let out = spots_in(f, tile)
+        if out.len() <= SPOTS_MAX { return out }
+        tile *= 2
+    }
+}
+
+priv fn spots_in(f: Found, tile: u64) -> Vec<Spot> {
+    let across = (f.w + tile - 1) / tile
+    let down = (f.h + tile - 1) / tile
+    // The part of each tile that has changes. A tile without changes has `x1` 0.
+    let tiles: Vec<Spot> = Vec.filled(across * down, Spot { x0: f.w, y0: f.h, x1: 0, y1: 0 })
+    for y in 0..f.h {
+        for x in 0..f.w {
+            if f.marks[y * f.w + x] == 0 { continue }
+            let t = y / tile * across + x / tile
+            tiles[t] = tiles[t].with(Spot { x0: x, y0: y, x1: x + 1, y1: y + 1 })
+        }
+    }
+    let out: Vec<Spot> = []
+    for first in 0..tiles.len() {
+        if tiles[first].x1 == 0 { continue }
+        let spot = tiles[first]
+        let next: Vec<u64> = [first]
+        while !next.is_empty() {
+            let t = next[next.len() - 1]
+            next.truncate(next.len() - 1)
+            if tiles[t].x1 == 0 { continue }
+            spot = spot.with(tiles[t])
+            tiles[t].x1 = 0
+            let x = t % across
+            let y = t / across
+            for ny in (if y == 0 { 0 } else { y - 1 })..std.num.min(y + 2, down) {
+                for nx in (if x == 0 { 0 } else { x - 1 })..std.num.min(x + 2, across) {
+                    if tiles[ny * across + nx].x1 > 0 { next.push(ny * across + nx) }
+                }
+            }
+        }
+        out.push(spot)
+    }
+    out.sort_by { a, b => if a.y0 != b.y0 { if a.y0 < b.y0 { .Less } else { .Greater } } else if a.x0 < b.x0 { .Less } else if a.x0 > b.x0 { .Greater } else { .Equal } }
+    out
+}
+
+/// The rectangle that contains the two rectangles.
+priv fn Spot.with(a: Spot, b: Spot) -> Spot {
+    Spot { x0: std.num.min(a.x0, b.x0), y0: std.num.min(a.y0, b.y0), x1: std.num.max(a.x1, b.x1), y1: std.num.max(a.y1, b.y1) }
+}
+
+/// The part of the pixels that changed, in words.
+fn Found.share(f: Found) -> str {
+    if f.changed == 0 { return "no pixels" }
+    // Count in units of 0.1%.
+    let part = (f.changed * 1000 + f.w * f.h / 2) / (f.w * f.h)
+    if part == 0 { return "less than 0.1% of the pixels" }
+    if f.changed == f.w * f.h { return "all pixels" }
+    if part >= 1000 { return "more than 99.9% of the pixels" }
+    "${part / 10}.${part % 10}% of the pixels"
+}
+
+/// The line that the text output prints for two images that differ, or nothing if hemodiff cannot
+/// read them.
+fn image_line(old: [u8], new: [u8], left: str, right: str) -> Option<str> {
+    if format_of(old) == "" || format_of(new) == "" { return .None }
+    let a = try { picture_of(old, left, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return .None }
+    let b = try { picture_of(new, right, "")? } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => return .None }
+    let f = compare_images(a.img, b.img)
+    if f.changed == 0 { return .Some("Images ${left} and ${right} have the same pixels, but the files differ") }
+    let size = if a.size() == b.size() { a.size() } else { "${a.size()} and ${b.size()}" }
+    .Some("Images ${left} and ${right} differ: ${size}, ${f.share()} changed")
+}

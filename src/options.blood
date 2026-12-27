@@ -2,7 +2,7 @@ namespace hemodiff
 
 pub const VERSION: str = "0.0.0" // x-release-please-version
 
-pub const HELP: str = "Compare two files or two directories, or merge three files.
+pub const HELP: str = "Compare two files, two images or two directories, or merge three files.
 
 Usage: hemodiff [options] LEFT RIGHT
        hemodiff [options] LEFT BASE RIGHT
@@ -11,6 +11,7 @@ Usage: hemodiff [options] LEFT RIGHT
 
 hemodiff prints the differences and exits. With three files, it merges the
 changes from BASE to LEFT and from BASE to RIGHT, and prints the result.
+For images, it prints their sizes and how many of their pixels changed.
 It opens a window only when you use --open, so a script or an agent never
 waits for a person.
 
@@ -74,6 +75,8 @@ pub struct Options {
     pub screenshot: str = ""
     /// The hidden --settings option opens the window with the panel of the settings.
     pub settings: bool = false
+    /// The hidden --view option selects how the window shows images.
+    pub view: PicView = .Side
 }
 
 pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
@@ -105,6 +108,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--label" => o.labels.push(value(args, mut i, arg)?)
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
             "--settings" => o.settings = true
+            "--view" => o.view = match value(args, mut i, arg)? { "wipe" => .Wipe, "changes" => .Changes, _ => .Side }
             "--" => {
                 while i < args.len() { paths.push(args[i].clone()); i += 1 }
             }
