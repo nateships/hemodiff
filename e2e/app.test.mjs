@@ -152,7 +152,9 @@ test("opens the line of a change in the editor", options, async (t) => {
   writeFileSync(join(own, "settings"), `editor = ${editor}\n`);
   const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
   assert.equal(r.code, 0, r.err);
-  for (let i = 0; i < 50 && !existsSync(join(cwd, "sent")); i += 1) await wait(100);
+  // macOS can check a new command for some seconds before it starts.
+  for (let i = 0; i < 200 && !existsSync(join(cwd, "sent")); i += 1) await wait(100);
+  assert.ok(existsSync(join(cwd, "sent")), `the editor did not start. The folder has ${readdirSync(cwd).join(", ")}\n${r.err}`);
   const [path, line] = read("sent").trim().split("\n");
   assert.equal(realpathSync(path), realpathSync(join(cwd, "old.txt")));
   assert.equal(line, String(text("three").split("\n").indexOf("three") + 1));
