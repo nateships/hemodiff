@@ -42,6 +42,18 @@ jobs:
       - name: Build
         run: mise run build
 
+      # In this job, not in its own: GitHub rounds up the minutes of each job.
+      - name: End-to-end tests
+        run: mise run e2e
+
+      - name: Keep the pictures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: build/pictures
+          if-no-files-found: ignore
+
   linux:
     strategy:
       fail-fast: false
@@ -50,8 +62,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      # The build needs only blood.
-      MISE_DISABLE_TOOLS: hk,arbitre,node,aube
+      # The build needs only blood, and the end-to-end tests need node.
+      MISE_DISABLE_TOOLS: hk,arbitre,aube
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -72,6 +84,9 @@ jobs:
 
       - name: Build
         run: mise run linux
+
+      - name: End-to-end tests
+        run: HEMODIFF="build/linux-$(uname -m)/hemodiff" mise run e2e
 
   docs:
     runs-on: ubuntu-latest

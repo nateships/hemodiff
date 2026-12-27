@@ -224,12 +224,17 @@ mise install
 mise run setup     # packages and git hooks
 mise run check     # lint and tests, the same as CI
 mise run install   # build, then install the app and the hemodiff command
+mise run e2e       # use the built command, the app and Git, and check pictures
 ```
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org).
 release-please makes the changelog and the releases from them. Each release
 has a signed and notarized `hemodiff.dmg` and the command for Linux. A manual
 run of the Release workflow builds the same files and publishes nothing.
+
+The end-to-end tests compare the window with the pictures in `e2e/pictures`.
+After a change that you want, look at `build/pictures` and run
+`mise run e2e:approve`.
 
 `mise run linux` builds the Linux command. It needs Linux, `clang` and
 `musl-dev`.

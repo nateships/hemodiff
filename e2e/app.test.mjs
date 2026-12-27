@@ -1,0 +1,78 @@
+// Use the real window: copy a change, save, and read the file from the disk.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { before, test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import { clean, folder, git, hemodiff, mac, root, run, text } from "./run.mjs";
+
+const driver = join(root, "build/e2e-driver.dylib");
+const options = { skip: !mac, timeout: 60_000 };
+const timeout = 30_000;
+
+before(() => {
+  if (mac) execFileSync("clang", ["-dynamiclib", "-fobjc-arc", "-framework", "AppKit", "-o", driver, join(root, "e2e/driver.m")]);
+});
+
+function setup(t, keys) {
+  const cwd = folder(t);
+  writeFileSync(join(cwd, "old.txt"), text("three"));
+  writeFileSync(join(cwd, "new.txt"), text("THREE"));
+  const env = clean(cwd, { DYLD_INSERT_LIBRARIES: driver, HEMODIFF_KEYS: keys });
+  return { cwd, env, read: (name) => readFileSync(join(cwd, name), "utf8") };
+}
+
+test("copies a change, saves it and closes", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+right cmd+s cmd+w");
+  const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(read("new.txt"), text("three"));
+  assert.equal(read("old.txt"), text("three"));
+});
+
+test("undo takes the copy back", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+left cmd+s cmd+z cmd+s cmd+w");
+  const r = await run(hemodiff, ["--open", "--wait", "old.txt", "new.txt"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(read("old.txt"), text("three"));
+});
+
+test("--open returns while the window is open", options, async (t) => {
+  const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+right cmd+s cmd+w");
+  const r = await run(hemodiff, ["--open", "old.txt", "new.txt"], { cwd, env });
+  assert.equal(r.code, 0, r.err);
+  // The command is back before the window did its work.
+  assert.equal(read("new.txt"), text("THREE"));
+  for (let i = 0; i < 100 && read("new.txt") !== text("three"); i += 1) await wait(200);
+  assert.equal(read("new.txt"), text("three"));
+  // Give the window time to close before its folder goes away.
+  await wait(1000);
+});
+
+test("git mergetool resolves a conflict in the window", options, async (t) => {
+  const { cwd, read } = setup(t, "");
+  const env = clean(cwd);
+  const commit = async (word) => {
+    writeFileSync(join(cwd, "word.txt"), text(word));
+    await git(cwd, env, "add", "word.txt");
+    await git(cwd, env, "commit", "-qm", word);
+  };
+  await git(cwd, env, "init", "-q");
+  await commit("base");
+  await git(cwd, env, "switch", "-qc", "side");
+  await commit("theirs");
+  await git(cwd, env, "switch", "-q", "-");
+  await commit("mine");
+  assert.equal((await run("git", ["merge", "side"], { cwd, env })).code, 1);
+
+  // macOS removes DYLD variables from Git and the shell, so the tool sets them.
+  const start = `DYLD_INSERT_LIBRARIES='${driver}' HEMODIFF_KEYS='alt+cmd+down alt+cmd+left cmd+s cmd+w'`;
+  const tool = `${start} '${hemodiff}' --open --wait -o "$MERGED" "$LOCAL" "$BASE" "$REMOTE"`;
+  await git(cwd, env, "config", "mergetool.hemodiff.cmd", tool);
+  await git(cwd, env, "config", "mergetool.hemodiff.trustExitCode", "true");
+  const r = await run("git", ["mergetool", "-y", "--tool=hemodiff"], { cwd, env, timeout });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(read("word.txt"), text("theirs"));
+  assert.equal(await git(cwd, env, "ls-files", "-u"), "");
+});

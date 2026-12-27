@@ -31,6 +31,15 @@ run = "scripts/linux.sh"
 description = "Run the tests"
 run = "blood test"
 
+[tasks.e2e]
+description = "Run the built command and the app, and compare pictures of the window with the approved ones. HEMODIFF names another program"
+run = "node --test 'e2e/*.test.mjs'"
+
+[tasks."e2e:approve"]
+description = "Approve how the window looks now: replace e2e/pictures"
+run = "node --test e2e/pictures.test.mjs"
+env = { APPROVE = "1" }
+
 [tasks.lint]
 description = "Run every check of hk.pkl on the whole tree"
 run = "hk check --all"
