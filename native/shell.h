@@ -32,6 +32,7 @@ enum {
     HEMO_PINCH = 24,     // two fingers on the trackpad. `x` is the change of the size
     HEMO_LINE = 25,      // Compare > Go to Line
     HEMO_LANGUAGE = 26,  // the user selected a language. `x` is its place in the list
+    HEMO_MEANING = 27,   // View > Compare by Meaning
 };
 
 // Get ready for the files that Finder gives to the app. Call this one time,

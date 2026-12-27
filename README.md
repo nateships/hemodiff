@@ -29,6 +29,7 @@ sudo install hemodiff /usr/local/bin/
 hemodiff old.txt new.txt          # print a unified diff and exit
 hemodiff old/ new/                # compare two directories
 hemodiff old.png new.png          # print how much two images differ
+hemodiff --by-meaning a.json b.yml # print the values that changed
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open the GUI and return immediately
 hemodiff --open old/ new/         # browse two directories in the GUI
@@ -50,6 +51,33 @@ Images old.png and new.png differ: 960x640, 3.6% of the pixels changed
 The exit status is 0 for no differences, 1 for differences, and 2 for an
 error, the same as `diff`. For a merge, 0 is a complete merge and 1 is a merge
 with conflicts. `hemodiff --help` lists every option.
+
+### JSON, YAML and TOML
+
+`--by-meaning` compares the values in data files. The order of the keys, the
+format and the comments do not count, and the two files can have different
+formats:
+
+```text
+The values, in the order of their keys. This is not a patch.
+--- ward.json
++++ ward.yml
+@@ -1,5 +1,5 @@
+ alarm:
+-  high: 6.0
++  high: 5.5
+   low: 2.0
+ beds: 24
+ contact:
+```
+
+It also works for folders, with `--stat` and with `--brief`. A file with an
+error, or in a different format, gets the usual comparison of its text. The
+order of a list always counts, and so does the difference between `1`, `1.0` and
+`"1"`.
+
+In the GUI, click "By meaning" in the bottom bar or press ⌥⌘E to change between
+the texts and their values. The values are read-only.
 
 ### Agents and scripts
 
@@ -101,6 +129,7 @@ to go to that change.
 | ⌘F | Find and replace in the active text |
 | ⌘G / ⇧⌘G | Go to the next or the previous match |
 | ⌘L | Go to a line, or to a line and a column (`12:8`) |
+| ⌥⌘E | Compare JSON, YAML and TOML [by meaning](#json-yaml-and-toml), or go back to the texts |
 | ⌘S | Save the texts that have changes |
 | ⌘, | Show or hide the [settings](#settings) |
 | ⌘Z / ⇧⌘Z | Undo or redo |

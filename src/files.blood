@@ -215,7 +215,7 @@ fn Files.on(mut f: Files, move msg: Msg) {
         .Step { n } => { f.note = ""; f.step(n) }
         .Close => f.asks.push(.Quit)
         .Back => f.asks.push(.Back)
-        .Start | .Find { .. } | .Detail { .. } | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } => {}
+        .Start | .Find { .. } | .Detail { .. } | .Meaning | .Field { .. } | .Tick | .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } => {}
     }
 }
 
@@ -288,6 +288,10 @@ priv fn Files.select_parent(mut f: Files) {
 
 pub struct Desk {
     pub app: App
+    /// The real texts while `app` shows their meaning.
+    pub texts: Option<App> = .None
+    /// Show the meaning of each comparison that has one.
+    pub by_meaning: bool = false
     pub files: Files = Files {}
     /// The images, if the window compares images and not texts. `app` is empty then, but it has the
     /// requests, the message and the size of the area.

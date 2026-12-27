@@ -116,3 +116,25 @@ test "only --open asks for a window" {
     let (wait, _, _) = ran(files, ["--wait", "a", "b"])?
     assert wait == 2
 }
+
+test "--by-meaning compares values and not text" {
+    let files: Vec<(str, str)> = [("a.json", "{\"b\": 1, \"a\": [1, 2]}"), ("b.yml", "# x\na: [1, 2]\nb: 1\n"), ("c.toml", "b = 2\na = [1, 2]\n"), ("bad.json", "{"), ("x.txt", "1\n"), ("y.txt", "2\n")]
+    let (same, nothing, _) = ran(files, ["--by-meaning", "a.json", "b.yml"])?
+    assert same == 0 && nothing == ""
+    let (code, out, _) = ran(files, ["--by-meaning", "-U0", "a.json", "c.toml"])?
+    assert code == 1
+    assert out == "The values, in the order of their keys. This is not a patch.\n--- a.json\n+++ c.toml\n@@ -4 +4 @@\n-b: 1\n+b: 2\n"
+    // A label does not hide the format.
+    let (labels, _, _) = ran(files, ["--by-meaning", "--label", "old", "--label", "new", "a.json", "b.yml"])?
+    assert labels == 0
+    // A file with an error, or with a different format, has a comparison of its text.
+    let (bad, text, err) = ran(files, ["--by-meaning", "a.json", "bad.json"])?
+    assert bad == 1 && text.starts_with("--- a.json\n") && err.contains("bad.json is not correct JSON")
+    let (plain, lines, _) = ran(files, ["--by-meaning", "x.txt", "y.txt"])?
+    assert plain == 1 && lines.starts_with("--- x.txt\n")
+    // A space at the start of a line has a meaning.
+    let (nested, _, _) = ran([("a.yml", "a:\n  b:\nc: 1\n"), ("b.yml", "a:\n  b:\n  c: 1\n")], ["--by-meaning", "-w", "a.yml", "b.yml"])?
+    assert nested == 1
+    let (merge, _, _) = ran(files, ["--by-meaning", "a.json", "a.json", "b.yml"])?
+    assert merge == 2
+}

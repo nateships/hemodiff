@@ -184,7 +184,7 @@ fn Desk.change(mut d: Desk, what: SetDo) -> bool needs { std.sys.Fs, std.sys.Env
 /// Compare with the new options. A merge always compares the exact text.
 priv fn Desk.compare_again(mut d: Desk) needs { std.sys.Fs, std.sys.Process } {
     if !d.app.merges() {
-        d.app.compare = d.set.compare()
+        d.app.compare = if d.app.meaning { meant(d.set.compare()) } else { d.set.compare() }
         d.app.rediff()
         d.app.scroll_by(0.0)
     }

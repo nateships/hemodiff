@@ -1,0 +1,346 @@
+/// The meaning of JSON, YAML and TOML. Two files with the same data give the same text: the keys
+/// are in order, and the format and the comments are gone. Then the usual comparison of texts
+/// shows what changed in the data.
+namespace hemodiff
+
+/// A value of a data file.
+enum Fact {
+    /// A value with no quotes: a number, a date, true, false or null.
+    Word { text: str }
+    Text { text: str }
+    List { items: Vec<Fact> }
+    Map { entries: Vec<Member> }
+    /// A value with a tag of YAML, such as !Ref.
+    Tagged { tag: str, items: Vec<Fact> }
+}
+
+struct Member { pub key: str, pub value: Fact }
+
+/// An alias of YAML can make a small file very large, so the result has a limit.
+priv const FACTS_MAX: u64 = 2_000_000
+priv const DEEP: u64 = 200
+
+/// The format of a data file: "json", "yaml", "toml" or nothing. The name of the file decides.
+fn data_kind(path: str) -> str {
+    let leaf = std.text.ascii_lower_str(leaf_of(path))
+    let dot = try { std.text.rfind(leaf, ".")? + 1 } catch { std.NotFound => return "" }
+    match leaf[dot..leaf.len] {
+        "json" | "jsonc" | "json5" | "jsonl" | "ndjson" | "geojson" | "webmanifest" => "json"
+        "yaml" | "yml" => "yaml"
+        "toml" => "toml"
+        "lock" => if leaf == "cargo.lock" || leaf == "poetry.lock" || leaf == "uv.lock" { "toml" } else if leaf == "composer.lock" { "json" } else { "" }
+        _ => ""
+    }
+}
+
+/// The formats of two sides. A side without a format of its own, such as /dev/null, has the format
+/// of the other side.
+fn data_kinds(left: str, right: str) -> (str, str) {
+    let a = data_kind(left)
+    let b = data_kind(right)
+    (if a == "" { b.clone() } else { a.clone() }, if b == "" { a.clone() } else { b.clone() })
+}
+
+/// The options that apply to a comparison by meaning. The spaces at the start of a line show what
+/// a value belongs to, so they always count.
+fn meant(o: diff.Options) -> diff.Options { diff.Options { ignore_case: o.ignore_case } }
+
+/// The text that shows the meaning of a data file.
+fn meaning_of(file: str, kind: str, name: str) -> str fails { BadUsage } {
+    // The mark at the start of a file is not data.
+    let text = if file.starts_with("\u{FEFF}") { file[3..file.len].clone() } else { file.clone() }
+    if std.text.trim(text) == "" { return "" }
+    let docs = match kind {
+        "json" => try { json_facts(text)? } catch {
+            std.json.Bad { at, .. } => fail BadUsage { message: "${name} is not correct JSON: see line ${line_at_byte(text, at)}" }
+        }
+        "yaml" => try { yaml_facts(text)? } catch {
+            yaml.Error { line, msg, .. } => fail BadUsage { message: "${name} is not correct YAML: line ${line}: ${msg}" }
+            TooLarge => fail BadUsage { message: "${name} has too much data for a comparison by meaning" }
+        }
+        _ => try { toml_facts(text)? } catch {
+            toml.Error { line, msg, .. } => fail BadUsage { message: "${name} is not correct TOML: line ${line}: ${msg}" }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    for i in 0..docs.len() {
+        if i > 0 { out.push_str("---\n") }
+        put_fact(mut out, docs[i], 0, true)
+    }
+    out.into_str_lossy()
+}
+
+priv fn line_at_byte(text: str, at: u64) -> u64 { std.bytes.count_byte(std.bytes.of_str(text)[0..std.num.min(at, text.len)], '\n') + 1 }
+
+// JSON.
+
+/// Each document of the text. A file of JSON lines has more than one.
+priv fn json_facts(text: str) -> Vec<Fact> fails { std.json.Bad } {
+    let bytes = plain_json(text)
+    let p = std.json.Pull.new(bytes.view_of())
+    let out: Vec<Fact> = []
+    while p.next_doc()? is .Some(kind) { out.push(json_fact(mut p, kind)?) }
+    out
+}
+
+priv fn json_fact(mut p: std.json.Pull, kind: std.json.Kind) -> Fact fails { std.json.Bad } {
+    match kind {
+        .Str => .Text { text: p.read_str()? }
+        .Number => .Word { text: number_text(std.text.from_utf8_lossy(p.read_raw()?)) }
+        .Null | .Bool => .Word { text: std.text.from_utf8_lossy(p.read_raw()?) }
+        .Array => {
+            let items: Vec<Fact> = []
+            p.enter_array()?
+            while p.next_elem_kind()? is .Some(k) { items.push(json_fact(mut p, k)?) }
+            .List { items }
+        }
+        .Object => {
+            let entries: Vec<Member> = []
+            p.enter_object()?
+            loop {
+                let key = match p.next_field_key()? { .Some(raw) => std.json.key_str(raw)?, .None => break }
+                let k = p.peek_kind()?
+                entries.push(Member { key, value: json_fact(mut p, k)? })
+            }
+            in_order(move entries)
+        }
+    }
+}
+
+/// Replace comments and the comma after the last value with spaces. Many tools accept them in
+/// JSON, and the place of each byte stays the same.
+priv fn plain_json(text: str) -> Vec<u8> {
+    let out: Vec<u8> = std.bytes.of_str(text)
+    if text.starts_with("\u{FEFF}") { for i in 0u64..3 { out[i] = ' ' } }
+    let i: u64 = 0
+    // The place of a comma with no value after it.
+    let comma: Option<u64> = .None
+    while i < out.len() {
+        let c = out[i]
+        if c == '"' {
+            i += 1
+            while i < out.len() && out[i] != '"' { i += if out[i] == '\\' { 2 } else { 1 } }
+            comma = .None
+        } else if c == '/' && i + 1 < out.len() && (out[i + 1] == '/' || out[i + 1] == '*') {
+            let block = out[i + 1] == '*'
+            let end = i + 2
+            while end < out.len() && !(if block { out[end - 1] == '*' && out[end] == '/' && end > i + 2 } else { out[end] == '\n' }) { end += 1 }
+            let stop = if block { std.num.min(end + 1, out.len()) } else { end }
+            for k in i..stop { if out[k] != '\n' { out[k] = ' ' } }
+            i = stop
+            continue
+        } else if c == ',' { comma = .Some(i) }
+        else if c == ']' || c == '}' { if comma is .Some(at) { out[at] = ' ' }; comma = .None }
+        else if c != ' ' && c != '\n' && c != '\r' && c != '\t' { comma = .None }
+        i += 1
+    }
+    out
+}
+
+// YAML.
+
+@derive(Copy)
+priv struct TooLarge {}
+
+priv fn yaml_facts(text: str) -> Vec<Fact> fails { yaml.Error, TooLarge } {
+    let doc = yaml.parse_all(text)?
+    let left = FACTS_MAX
+    let out: Vec<Fact> = []
+    for i in 0..doc.doc_count() {
+        out.push(match doc.doc_root(i) { .Some(id) => yaml_fact(doc, id, 0, mut left)?, .None => .Word { text: "null" } })
+    }
+    out
+}
+
+priv fn yaml_fact(doc: yaml.Doc, id: yaml.NodeId, deep: u64, mut left: u64) -> Fact fails { TooLarge } {
+    if left == 0 || deep > DEEP { fail TooLarge {} }
+    left -= 1
+    let tag = match doc.tag(id) { .Some(raw) => std.text.from_utf8_lossy(raw), .None => "" }
+    let fact: Fact = match doc.kind(id) {
+        .Alias => match doc.resolve(id) { .Some(to) => return yaml_fact(doc, to, deep + 1, mut left)?, .None => .Word { text: "null" } }
+        .Seq => {
+            let items: Vec<Fact> = []
+            let at = doc.first_child(id)
+            while at is .Some(child) { items.push(yaml_fact(doc, child, deep + 1, mut left)?); at = doc.next_child(id, child) }
+            .List { items }
+        }
+        .Map => {
+            let entries: Vec<Member> = []
+            // The maps of the merge key <<. A key of the map itself wins.
+            let more: Vec<Fact> = []
+            let at = doc.first_child(id)
+            while at is .Some(k) {
+                let .Some(v) = doc.next_child(id, k) else { break }
+                let key = key_text(yaml_fact(doc, k, deep + 1, mut left)?)
+                let value = yaml_fact(doc, v, deep + 1, mut left)?
+                if key == "<<" { more.push(move value) } else { entries.push(Member { key, value: move value }) }
+                at = doc.next_child(id, v)
+            }
+            for m in move more { merge_in(mut entries, m) }
+            in_order(move entries)
+        }
+        .Doc => .Word { text: "null" }
+        .Scalar => scalar(doc, id, tag)
+    }
+    if tag == "" || tag == "!" || tag.starts_with("!!") || tag.contains("tag:yaml.org") { fact } else { .Tagged { tag, items: [move fact] } }
+}
+
+priv fn scalar(doc: yaml.Doc, id: yaml.NodeId, tag: str) -> Fact {
+    let text = std.text.from_utf8_lossy(doc.as_bytes(id))
+    if !(doc.scalar_style(id) is .Plain) || tag == "!" || tag.ends_with("str") { return .Text { text } }
+    if doc.is_null(id) { return .Word { text: "null" } }
+    if doc.as_bool(id) is .Some(b) { return .Word { text: "${b}" } }
+    if doc.as_i64(id) is .Some(n) { return .Word { text: "${n}" } }
+    if doc.as_u64(id) is .Some(n) { return .Word { text: "${n}" } }
+    if doc.as_f64(id) is .Some(_) { return .Word { text: number_text(std.text.ascii_lower_str(text)) } }
+    .Text { text }
+}
+
+/// A key of YAML can be each kind of value.
+priv fn key_text(k: Fact) -> str {
+    match k {
+        .Word { text } | .Text { text } => text.clone()
+        _ => { let out = std.bytes.Bytes.new(); put_fact(mut out, k, 0, true); std.text.trim(out.into_str_lossy()).clone() }
+    }
+}
+
+priv fn merge_in(mut entries: Vec<Member>, from: Fact) {
+    match from {
+        .Map { entries: more } => for m in more {
+            let has = false
+            for e in entries { if e.key == m.key { has = true } }
+            if !has { entries.push(Member { key: m.key.clone(), value: m.value.clone() }) }
+        }
+        .List { items } => for i in items { merge_in(mut entries, i) }
+        _ => {}
+    }
+}
+
+// TOML.
+
+priv fn toml_facts(text: str) -> Vec<Fact> fails { toml.Error } {
+    let out: Vec<Fact> = []
+    out.push(toml_fact(toml.parse(text)?))
+    out
+}
+
+priv fn toml_fact(value: toml.Value) -> Fact {
+    match value {
+        .Str { v } => .Text { text: v.clone() }
+        .Int { v } => .Word { text: "${v}" }
+        .Float { v } => .Word { text: number_text(float_text(v)) }
+        .Bool { v } => .Word { text: "${v}" }
+        .DateTime { raw, .. } => .Word { text: raw.clone() }
+        .Array { items } => {
+            let out: Vec<Fact> = []
+            for i in items { out.push(toml_fact(i)) }
+            .List { items: out }
+        }
+        .Table { entries } => {
+            let out: Vec<Member> = []
+            for e in entries { out.push(Member { key: e.key.clone(), value: toml_fact(e.value) }) }
+            in_order(move out)
+        }
+    }
+}
+
+/// A float always shows that it is not an integer.
+priv fn float_text(v: f64) -> str {
+    let text = "${v}"
+    if text.contains(".") || text.contains("e") || text.contains("n") { text } else { "${text}.0" }
+}
+
+// The text.
+
+priv fn in_order(move entries: Vec<Member>) -> Fact {
+    entries.sort_by { a, b => std.text.cmp(a.key, b.key) }
+    .Map { entries }
+}
+
+/// One spelling for each number: 1e2, 100.00 and 1_00.0 are 100.0. An integer stays an integer,
+/// because 1 and 1.0 can have different types.
+fn number_text(raw: str) -> str {
+    let digits = ""
+    let sign = ""
+    let point: Option<i64> = .None
+    let power: i64 = 0
+    let i: u64 = 0
+    while i < raw.len {
+        let c = raw.byte(i)
+        if c == '-' && i == 0 { sign = "-" }
+        else if c >= '0' && c <= '9' { digits = "${digits}${raw[i..i + 1]}" }
+        else if c == '.' { point = .Some(digits.len.to_i64()) }
+        else if c == 'e' || c == 'E' {
+            if point is .None { point = .Some(digits.len.to_i64()) }
+            let from = if i + 1 < raw.len && raw.byte(i + 1) == '+' { i + 2 } else { i + 1 }
+            power = try { std.text.parse_i64(raw[from..raw.len])? } catch { std.Malformed { .. } | std.Overflow { .. } => return raw.clone() }
+            break
+        } else if c != '_' && !(c == '+' && i == 0) { return raw.clone() }
+        i += 1
+    }
+    let .Some(at) = point else { return "${sign}${digits}" }
+    // The value is 0.digits * 10^at.
+    if power > 1000 || power < -1000 { return raw.clone() }
+    at += power
+    let first: u64 = 0
+    while first < digits.len && digits.byte(first) == '0' { first += 1 }
+    let last = digits.len
+    while last > first && digits.byte(last - 1) == '0' { last -= 1 }
+    if first == last { return "${sign}0.0" }
+    at -= first.to_i64()
+    digits = digits[first..last].clone()
+    let n = digits.len.to_i64()
+    if at > 21 || at < -6 { return "${sign}${digits[0..1]}.${if n > 1 { digits[1..digits.len].clone() } else { "0" }}e${at - 1}" }
+    if at <= 0 { return "${sign}0.${std.text.repeat("0", (0 - at).to_u64())}${digits}" }
+    if at >= n { return "${sign}${digits}${std.text.repeat("0", (at - n).to_u64())}.0" }
+    "${sign}${digits[0..at.to_u64()]}.${digits[at.to_u64()..digits.len]}"
+}
+
+/// Write a value after its key or its dash. `top` is true for a whole document.
+priv fn put_fact(mut out: std.bytes.Bytes, f: Fact, deep: u64, top: bool) {
+    let space = if top { "" } else { " " }
+    match f {
+        .Word { text } => out.push_str("${space}${text}\n")
+        .Text { text } => put_text(mut out, text, deep, space)
+        .Tagged { tag, items } => { out.push_str("${space}${tag}"); put_fact(mut out, items[0], deep, false) }
+        .List { items } => {
+            if items.is_empty() { out.push_str("${space}[]\n"); return }
+            if !top { out.push_str("\n") }
+            for i in items { indent(mut out, deep); out.push_str("-"); put_fact(mut out, i, deep + 1, false) }
+        }
+        .Map { entries } => {
+            if entries.is_empty() { out.push_str("${space}{}\n"); return }
+            if !top { out.push_str("\n") }
+            for e in entries {
+                indent(mut out, deep)
+                if bare(e.key) { out.push_str(e.key) } else { std.json.push_str(mut out, e.key) }
+                out.push_str(":")
+                put_fact(mut out, e.value, deep + 1, false)
+            }
+        }
+    }
+}
+
+priv fn indent(mut out: std.bytes.Bytes, deep: u64) { for _ in 0..deep { out.push_str("  ") } }
+
+/// A text has quotes, so "1" and 1 are not the same. A text with more lines shows its lines.
+priv fn put_text(mut out: std.bytes.Bytes, text: str, deep: u64, space: str) {
+    let lines = text.contains("\n") && !text.contains("\r") && std.text.trim(text) != ""
+    if !lines { out.push_str(space); std.json.push_str(mut out, text); out.push_str("\n"); return }
+    let ended = text.ends_with("\n")
+    out.push_str("${space}${if ended { "|" } else { "|-" }}\n")
+    let body = text[0..if ended { text.len - 1 } else { text.len }].clone()
+    for line in std.text.split(body, "\n") {
+        if line != "" { indent(mut out, std.num.max(deep, 1)); out.push_str(line) }
+        out.push_str("\n")
+    }
+}
+
+priv fn bare(key: str) -> bool {
+    for i in 0..key.len {
+        let c = key.byte(i)
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/' || c == '$' || (i > 0 && c == '-')
+        if !plain { return false }
+    }
+    key != ""
+}

@@ -47,6 +47,16 @@ test("goes to a line and types there", options, async (t) => {
   assert.equal(read("old.txt"), lines.join("\n"));
 });
 
+test("shows the values of data files, and saves the text", options, async (t) => {
+  const { cwd, env, read } = setup(t, "x alt+cmd+e x alt+cmd+down cmd+s cmd+w");
+  writeFileSync(join(cwd, "new.yml"), "a: 2\nb: 3\n");
+  writeFileSync(join(cwd, "old.yml"), "1: 2\nb: 1\n");
+  const r = await run(hemodiff, ["--open", "--wait", "old.yml", "new.yml"], { cwd, env, timeout });
+  assert.deepEqual(r, { code: 0, out: "", err: "" });
+  // The first x goes in the text. The second x is in the read-only view.
+  assert.equal(read("old.yml"), "x1: 2\nb: 1\n");
+});
+
 test("--open returns while the window is open", options, async (t) => {
   const { cwd, env, read } = setup(t, "alt+cmd+down alt+cmd+right cmd+s cmd+w");
   const r = await run(hemodiff, ["--open", "old.txt", "new.txt"], { cwd, env });

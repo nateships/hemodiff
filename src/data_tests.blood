@@ -1,0 +1,45 @@
+namespace hemodiff
+
+priv fn json(text: str) -> str fails { BadUsage } { meaning_of(text, "json", "a.json")? }
+priv fn yml(text: str) -> str fails { BadUsage } { meaning_of(text, "yaml", "a.yml")? }
+
+test "the order of the keys, the format and the comments do not change the meaning" {
+    let want = "a: 1\nb:\n  -\n    c: \"x\"\n    d: null\n  - 2.5\ne: {}\nf: []\n"
+    assert json("{\"b\":[{\"d\":null,\"c\":\"x\"},2.50],\"a\":1,\"f\":[],\"e\":{}}")? == want
+    assert json("\u{FEFF}{\"a\": 1}")? == "a: 1\n"
+    assert json("// one\n{\"a\": 1, /* , */ \"e\": {}, \"f\": [],\n \"b\": [{\"c\": \"x\", \"d\": null,}, 25e-1,],}")? == want
+    assert yml("b:\n- c: x\n  d: ~\n- 2.5\n# a comment\na: 0x1\ne: {}\nf: []\n")? == want
+    assert meaning_of("a = 1\ne = {}\nf = []\nb = [{c = 'x', d = 1}]\n", "toml", "t")? == "a: 1\nb:\n  -\n    c: \"x\"\n    d: 1\ne: {}\nf: []\n"
+}
+
+test "a text and a number are not the same, and a comment mark in a text stays" {
+    assert json("[\"1\", 1, 1.0, \"// no, ]\", \"\\\"/*\"]")? == "- \"1\"\n- 1\n- 1.0\n- \"// no, ]\"\n- \"\\\"/*\"\n"
+    assert yml("[\"1\", 1, 'true', true, 2020-01-01, !!str 5]")? == "- \"1\"\n- 1\n- \"true\"\n- true\n- \"2020-01-01\"\n- \"5\"\n"
+}
+
+test "each number has one spelling" {
+    for (raw, want) in [("100", "100"), ("1e2", "100.0"), ("1.50", "1.5"), ("-0.00120", "-0.0012"), ("0.0", "0.0"), ("1E+30", "1.0e30"), ("12.5e-9", "1.25e-8"), ("12345678901234567890", "12345678901234567890"), ("0.10000000000000000001", "0.10000000000000000001"), (".inf", ".inf")] {
+        assert number_text(raw) == want
+    }
+}
+
+test "YAML shows the value of an alias, merges << and keeps other tags" {
+    assert yml("base: &b {x: 1, y: 2}\nuse:\n  <<: *b\n  y: 3\nref: !Ref Name\n")? == "base:\n  x: 1\n  y: 2\nref: !Ref \"Name\"\nuse:\n  x: 1\n  y: 3\n"
+    assert yml("a: 1\n---\nb: 2\n")? == "a: 1\n---\nb: 2\n"
+    assert json("{\"a\":1}\n{\"b\":2}\n")? == "a: 1\n---\nb: 2\n"
+}
+
+test "a text with more lines shows its lines" {
+    assert yml("run: |\n  one\n\n  two\n")? == "run: |\n  one\n\n  two\n"
+    assert json("{\"run\":\"one\\ntwo\"}")? == "run: |-\n  one\n  two\n"
+}
+
+test "a small file that grows without a limit is an error, and so is a file that is not correct" {
+    let bomb = "a0: &a0 [x,x,x,x,x,x,x,x,x,x]\n"
+    for i in 1u64..9 { bomb = "${bomb}a${i}: &a${i} [*a${i - 1},*a${i - 1},*a${i - 1},*a${i - 1},*a${i - 1},*a${i - 1},*a${i - 1},*a${i - 1},*a${i - 1},*a${i - 1}]\n" }
+    for (text, kind) in [(bomb, "yaml"), ("{\n\"a\": }", "json"), ("a = \n", "toml"), ("a: [", "yaml")] {
+        let message = try { let _ = meaning_of(text, kind, "f")?; "" } catch { BadUsage { message } => message.clone() }
+        assert message.starts_with("f ")
+    }
+    assert data_kind("/x/Package.JSON") == "json" && data_kind("a.yml") == "yaml" && data_kind("Cargo.lock") == "toml" && data_kind("json") == ""
+}

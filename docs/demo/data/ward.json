@@ -1,0 +1,12 @@
+{
+  "ward": "Hematology",
+  "beds": 24,
+  "open": true,
+  "contact": { "phone": "555-0142", "desk": "B2" },
+  "stock": [
+    { "group": "O-", "units": 12, "expires": "2027-01-14" },
+    { "group": "A+", "units": 31, "expires": "2027-01-20" },
+    { "group": "AB-", "units": 4, "expires": "2027-01-09" }
+  ],
+  "alarm": { "low": 2.0, "high": 6.0 }
+}

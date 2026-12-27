@@ -497,12 +497,14 @@ fn strip_view(t: Theme, y: f32, h: f32, mut v: ui.View<Msg>) {
 
 priv fn footer(a: App, g: Geo, mut v: ui.View<Msg>) {
     let text = match a.hover { .Some(b) => a.describe(b), .None => a.note.clone() }
-    let keys = if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
+    let keys = if a.meaning { "⌥⌘↑↓ change   ⌘F find   ⌥⌘E text   ⌘W ${if a.child { "files" } else { "close" }}" }
+        else if a.merges() { "⌥⌘↑↓ conflict   ⌥⌘→ use left   ⌥⌘← use right   ⌥⌘⏎ keep   ⌘S save" }
         else if a.buttons(0) == 0 { "⌥⌘↑↓ change   ⌘F find   ⌘W ${if a.child { "files" } else { "close" }}" }
         else if a.child { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘S save   ⌘W files" }
         else { "⌥⌘↑↓ change   ⌥⌘←→ copy   ⌘F find   ⌘S save" }
     let chips: Vec<Chip> = []
-    if !a.merges() { chips.push(space_chip(!(a.compare.space is .Exact))) }
+    if a.has_meaning() { chips.push(Chip { label: "By meaning", width: 88.0, on: a.meaning, msg: .Meaning }) }
+    if !a.merges() && !a.meaning { chips.push(space_chip(!(a.compare.space is .Exact))) }
     chips.push(Chip { label: "Wrap", width: 54.0, on: a.wrap, msg: .Set { what: .Wrap { on: !a.wrap } } })
     chips.push(Chip { label: "Find", width: 50.0, on: a.find.open, msg: if a.find.open { .Find { what: .Close } } else { .Find { what: .Open } } })
     foot(a.theme, g, Foot { note: text, count: counter(a), keys, step: "change", chips }, mut v)

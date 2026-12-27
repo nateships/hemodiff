@@ -1,0 +1,60 @@
+namespace hemodiff
+
+priv fn pair(left: str, right: str) -> Desk {
+    let a = Pane.new("a.json", left.clone())
+    let b = Pane.new("b.yml", right.clone())
+    Desk.one(App.new(move a, move b, diff.Options {}))
+}
+
+test "the view shows the values, and the texts come back with their edits" {
+    let d = pair("{\"b\": 1, \"a\": 2}\n", "a: 2\nb: 3\n")
+    let _ = d.app.panes[1].insert("# x\n")
+    d.app.edited()
+    d.turn()
+    assert d.app.meaning && d.app.behind && d.app.panes[0].read_only
+    assert d.app.panes[0].doc.text() == "a: 2\nb: 1\n"
+    assert d.app.panes[1].doc.text() == "a: 2\nb: 3\n"
+    assert d.app.bands.len() == 1
+    d.turn()
+    assert !d.app.meaning && d.texts is .None
+    assert d.app.panes[1].doc.text() == "# x\na: 2\nb: 3\n"
+    assert d.app.panes[1].undo()
+}
+
+test "the same values give a message, and a text that is not correct stays" {
+    let same = pair("{\"b\": 1, \"a\": 2}", "a: 2\nb: 1\n")
+    same.turn()
+    assert same.app.note == "The two files have the same meaning."
+    let bad = pair("{\"b\": ", "a: 2\n")
+    bad.turn()
+    assert !bad.app.meaning && bad.app.note.starts_with("a.json is not correct JSON")
+    let other = Desk.one(App.new(Pane.new("a.txt", "1"), Pane.new("b.txt", "2"), diff.Options {}))
+    other.turn()
+    assert !other.app.meaning && other.app.note.starts_with("Only JSON")
+}
+
+test "a request to close shows unsaved edits first" {
+    let d = pair("{\"a\": 1}", "a: 2\n")
+    let _ = d.app.panes[1].insert("\n")
+    d.app.edited()
+    d.turn()
+    d.app.leave(.Quit)
+    assert d.app.asks.len() == 1 && d.app.asks[0] is .Meaning { leave: true }
+}
+
+test "a change on disk shows in the values" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("a.json", std.bytes.of_str("{\"a\": 1}"))?
+        std.sys.Fs.write("b.yml", std.bytes.of_str("a: 1\n"))?
+        let d = pair("{\"a\": 1}", "a: 1\n")
+        d.turn()
+        assert !d.poll()
+        std.sys.Fs.write("b.yml", std.bytes.of_str("a: 5\n"))?
+        assert d.poll()
+        assert d.app.meaning && d.app.panes[1].doc.text() == "a: 5\n"
+        // A file that is not complete keeps the last good values.
+        std.sys.Fs.write("b.yml", std.bytes.of_str("a: ["))?
+        assert d.poll()
+        assert d.app.panes[1].doc.text() == "a: 5\n"
+    }
+}

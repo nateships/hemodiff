@@ -60,6 +60,7 @@ fn Desk.take_pics(mut d: Desk, move p: Pics) needs { std.sys.Fs } {
     p.load = d.pics.load + 1
     let g = d.app.geo
     d.app = blank()
+    d.texts = .None
     d.app.geo = g
     // This keeps the time of each file, to find a later change.
     let _ = p.poll()

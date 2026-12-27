@@ -50,6 +50,8 @@ fn run_window(move o: Options, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys
         a.panel = o.settings
         a.pics.view = o.view
         a.settle(set, options)
+        a.by_meaning = o.by_meaning
+        a.prefer()
         if o.page { a.setup.asks.push(.Show); let _ = a.set_up() }
         if o.screenshot.len > 0 { return if screenshot(mut a, o.screenshot) { SAME } else { TROUBLE } }
         if o.wait { return provide { ui.desktop.Host.Live } { show(move a) } }
