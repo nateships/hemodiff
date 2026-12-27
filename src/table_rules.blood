@@ -1,0 +1,131 @@
+/// The rules of the user for two tables: which rows belong together, which columns do not count, and
+/// which numbers are the same.
+namespace hemodiff
+
+@derive(Eq)
+pub struct TableRules {
+    /// The columns that identify a row. Without them, the order of the rows counts.
+    pub keys: Vec<str> = []
+    /// The columns that do not count.
+    pub skips: Vec<str> = []
+    pub near: Option<Near> = .None
+}
+
+/// The largest difference between two numbers that are the same.
+@derive(Copy, Eq)
+pub struct Near { pub most: f64, pub percent: bool = false }
+
+fn TableRules.any(r: TableRules) -> bool { !r.keys.is_empty() || !r.skips.is_empty() || !(r.near is .None) }
+
+/// Read a tolerance: a number, or a number with a percent sign.
+fn near_of(text: str) -> Near fails { BadUsage } {
+    let n = number_in(text)
+    if n is .Some(n) && n.0 >= 0.0 { return Near { most: n.0, percent: n.1 } }
+    fail BadUsage { message: "--number-tolerance needs a number or a percentage, not '${text}'" }
+}
+
+/// The value of a cell that has one number, and true if it is a percentage.
+priv fn number_in(cell: str) -> Option<(f64, bool)> {
+    let percent = cell.len > 1 && cell.byte(cell.len - 1) == '%'
+    let text = if percent { cell[0..cell.len - 1].clone() } else { cell.clone() }
+    let digits: u64 = 0
+    let whole = true
+    let commas: u64 = 0
+    let comma: u64 = 0
+    for i in 0..text.len {
+        let c = text.byte(i)
+        if c >= '0' && c <= '9' { if whole { digits += 1 } }
+        else if c == '.' || c == 'e' || c == 'E' { whole = false }
+        else if c == ',' { commas += 1; comma = i }
+        else if c != '-' && c != '+' { return .None }
+    }
+    // A longer number is usually an ID, and its last digits do not fit in the value.
+    if digits > 15 { return .None }
+    // One comma without a point is a decimal comma, but not before three digits.
+    if commas == 1 && whole && text.len - comma != 4 { text = std.text.replace(text, ",", ".") }
+    else if commas > 0 { text = std.text.replace(text, ",", "") }
+    try { .Some((std.num.parse_f64(text)?, percent)) } catch { std.Malformed { .. } => .None }
+}
+
+/// True if two cells have numbers that are the same for the user.
+fn Near.same(n: Near, a: str, b: str) -> bool {
+    let .Some(x) = number_in(a) else { return false }
+    let .Some(y) = number_in(b) else { return false }
+    if x.1 != y.1 { return false }
+    let far = std.f64.abs(x.0 - y.0)
+    let size = std.num.max<f64>(std.f64.abs(x.0), std.f64.abs(y.0))
+    let most = if n.percent { size * n.most / 100.0 } else { n.most }
+    // 0.3 - 0.2 is a little more than 0.1, because a value is not exact.
+    far <= most + size * 0.00000000000000089
+}
+
+/// The rows of two groups that belong together. `a` and `b` have the names of the rows. If neither
+/// row has a partner with its name, the rows at the same place belong together.
+fn row_pairs(a: [str], b: [str]) -> Vec<(u64, u64)> {
+    let none = std.u64.MAX
+    // The first row on the right with each name, and the next row with the same name.
+    let first = Map.new<str, u64>()
+    let following = Vec.filled(b.len, none)
+    for back in 0..b.len {
+        let k = b.len - 1 - back
+        if first.lookup(b[k]) is .Some(n) { following[k] = n }
+        first.insert(b[k].clone(), k)
+    }
+    let last = Map.new<str, u64>()
+    for i in 0..a.len { last.insert(a[i].clone(), i) }
+    let out: Vec<(u64, u64)> = []
+    let next: u64 = 0
+    for i in 0..a.len {
+        let k = none
+        if first.lookup(a[i]) is .Some(n) {
+            k = n
+            while k < next { k = following[k] }
+            first.insert(a[i].clone(), k)
+        }
+        if k == none && a.len == b.len && i >= next {
+            let later = if last.lookup(b[i]) is .Some(n) { n >= i } else { false }
+            if !later { k = i }
+        }
+        if k == none { continue }
+        out.push((i, k))
+        next = k + 1
+    }
+    out
+}
+
+/// Put the rows of the right table in the order of the left table. `left` and `right` have the names
+/// of the rows, and the rows before `from` stay. A row that only the right table has goes after the
+/// row that it follows there. Returns the new order, and the pairs with their new places.
+fn order_rows(left: Vec<str>, right: Vec<str>, from: u64) -> (Vec<u64>, Vec<(u64, u64)>) {
+    let none = std.u64.MAX
+    // A name can be there more than one time. Then the first row belongs to the first row.
+    let first = Map.new<str, u64>()
+    let following = Vec.filled(right.len(), none)
+    for back in from..right.len() {
+        let k = right.len() - 1 - (back - from)
+        if first.lookup(right[k]) is .Some(n) { following[k] = n }
+        first.insert(right[k].clone(), k)
+    }
+    let partner = Vec.filled(left.len(), none)
+    let used = Vec.filled(right.len(), false)
+    for i in 0..std.num.min(from, std.num.min(left.len(), right.len())) { partner[i] = i; used[i] = true }
+    for i in from..left.len() {
+        if first.lookup(left[i]) is .Some(k) && k != none {
+            partner[i] = k
+            used[k] = true
+            first.insert(left[i].clone(), following[k])
+        }
+    }
+    let order: Vec<u64> = []
+    let pairs: Vec<(u64, u64)> = []
+    let k: u64 = 0
+    while k < right.len() && !used[k] { order.push(k); k += 1 }
+    for i in 0..left.len() {
+        if partner[i] == none { continue }
+        pairs.push((i, order.len()))
+        order.push(partner[i])
+        k = partner[i] + 1
+        while k < right.len() && !used[k] { order.push(k); k += 1 }
+    }
+    (order, pairs)
+}

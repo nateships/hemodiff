@@ -168,3 +168,18 @@ test "a file and a folder are not one comparison" {
         assert refused
     }
 }
+
+test "a table is the same in the list if only things without a meaning for the user are different" {
+    provide { std.sys.MemFs, FakeTrash } {
+        put("/a/t.csv", "id,n\n1,a\n2,b\n")?
+        put("/b/t.csv", "id,n\n2,b\n1,a\n")?
+        put("/a/u.csv", "id,n\n1,a\n2,b\n")?
+        put("/b/u.csv", "id,n\n2,b\n1,c\n")?
+        let d = load_desk(Options { left: "/a", right: "/b", rules: TableRules { keys: ["id"] } })?
+        assert d.files.entries[0].state is .Same && d.files.entries[1].state is .Changed
+        assert d.files.entries[1].added == 1 && d.files.entries[1].deleted == 1
+        d.files.rules = TableRules {}
+        d.files.refresh()
+        assert d.files.entries[0].state is .Changed
+    }
+}

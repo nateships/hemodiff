@@ -35,6 +35,7 @@ hemodiff old.pdf new.pdf          # compare the text of two PDF files
 hemodiff old.png new.png          # print how much two images differ
 hemodiff --as hex old.bin new.bin # print the bytes that changed
 hemodiff --by-meaning a.json b.yml # print the values that changed
+hemodiff --key id old.csv new.csv # find the partner of each row by its id
 hemodiff --stat old/ new/         # print only the number of changed lines
 hemodiff --open old.txt new.txt   # open the GUI and return immediately
 hemodiff --open old/ new/         # browse two directories in the GUI
@@ -113,6 +114,24 @@ Click "Table" in the bottom bar or press ⌥⌘E to edit the text. In the CLI,
 - 1042 │ Ada Moreno   │     12 │          │ Lisbon
 + 1042 │ Ada Moreno   │     13 │ 555-0101 │ Lisbon
 ```
+
+Usually the order of the rows counts. Three options change what counts in a
+table, and each of them also selects the tables:
+
+```sh
+hemodiff --key id old.csv new.csv               # find each row by its id, in any order
+hemodiff --skip-column updated old.csv new.csv  # leave a column out
+hemodiff --number-tolerance 0.01 old.csv new.csv # 1.50 and 1.505 are the same
+hemodiff --number-tolerance 1% old.csv new.csv  # up to 1% of the larger number
+```
+
+Use `--key` again if a row needs more than one column to identify it. A column has
+its name or its number, and the first column is 1. A row without a partner is a new
+or a deleted row. If two files do not have the column, the exit status is 2. In a
+folder, a table without the column gets a comparison without that rule.
+
+In the GUI, "Columns" in the bottom bar has the same options. They are for one
+window, and a list of files uses them too.
 
 ### Archives
 

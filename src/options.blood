@@ -36,6 +36,14 @@ Comparison
                                hex, pdf, json, yaml, toml, csv or tsv. The type hex
                                shows the bytes of each file. The data formats also
                                select --by-meaning
+      --key COLUMN             in CSV and TSV files, find the partner of a row by
+                               its value in this column. The order of the rows does
+                               not count then. Use it again if the ID of a row is in
+                               more than one column
+      --skip-column COLUMN     do not compare this column. Use it one time for each
+                               column. COLUMN is a name, or a number from 1
+      --number-tolerance N     numbers in a table are the same if their difference is
+                               N or less, or N% or less
 
 Merge
   -o, --output FILE      write the result to FILE
@@ -80,6 +88,7 @@ pub struct Options {
     pub by_meaning: bool = false
     /// The type of the files, if the user gives it: "text" or a data format.
     pub kind: str = ""
+    pub rules: TableRules = TableRules {}
     pub open: bool = false
     pub wait: bool = false
     /// `left` and `right` are revisions. An empty `right` is the working tree.
@@ -94,6 +103,8 @@ pub struct Options {
     pub screenshot: str = ""
     /// The hidden --settings option opens the window with the panel of the settings.
     pub settings: bool = false
+    /// The hidden --columns option opens the window with the panel for the rules of a table.
+    pub columns: bool = false
     /// The hidden --view option selects how the window shows images.
     pub view: PicView = .Side
     pub viewed: bool = false
@@ -131,6 +142,9 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
                 }
                 compares = true
             }
+            "--key" => { o.rules.keys.push(value(args, mut i, arg)?); compares = true }
+            "--skip-column" => { o.rules.skips.push(value(args, mut i, arg)?); compares = true }
+            "--number-tolerance" => { o.rules.near = .Some(near_of(value(args, mut i, arg)?)?); compares = true }
             "--open" => o.open = true
             "--wait" => o.wait = true
             "--git" => o.git = true
@@ -142,6 +156,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             "--label" => o.labels.push(value(args, mut i, arg)?)
             "--screenshot" => o.screenshot = value(args, mut i, arg)?
             "--settings" => o.settings = true
+            "--columns" => o.columns = true
             "--setup-page" => o.page = true
             "--git-setup" => {
                 o.git_setup = value(args, mut i, arg)?
@@ -165,6 +180,7 @@ pub fn parse(args: Vec<str>) -> Options fails { BadUsage } {
             }
         }
     }
+    if o.rules.any() && o.kind != "" && !table_kind(o.kind) { fail BadUsage { message: "--key, --skip-column and --number-tolerance are for tables, not for --as ${o.kind}" } }
     if o.git {
         if !o.open && o.screenshot == "" { fail BadUsage { message: "--git needs --open. For text output, use 'git diff'" } }
         if paths.len() > 2 { fail BadUsage { message: "give two revisions at most, not ${paths.len()}" } }

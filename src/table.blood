@@ -10,6 +10,23 @@ pub struct Values {
     pub table: bool = false
     /// True if the first line of the tables has the names of the columns.
     pub head: bool = false
+    pub rows: RowMatch = RowMatch {}
+    /// A message for each rule that names a column that is not there.
+    pub missing: Vec<str> = []
+}
+
+/// What the rules of the user found in two tables.
+pub struct RowMatch {
+    /// The right table for the comparison. A number that is near its partner on the left has the
+    /// text of the partner. It is empty if there is no such number.
+    pub seen: str = ""
+    /// The line on the right for each line on the left, if the rows have keys. A line without a
+    /// partner has the largest number.
+    pub lines: Vec<u64> = []
+    /// Each column of the two tables, and also the skipped ones.
+    pub columns: Vec<ColumnUse> = []
+    /// True if the user has a rule.
+    pub ruled: bool = false
 }
 
 /// A cell with more columns than this makes its own row longer, but not each row of the table.
@@ -30,12 +47,12 @@ priv struct Column { pub left: Option<u64>, pub right: Option<u64>, pub width: u
 fn table_kind(kind: str) -> bool { kind == "csv" || kind == "tsv" }
 
 /// The values of two data files. `kinds` has their formats.
-fn data_values(left: str, right: str, kinds: (str, str), left_name: str, right_name: str) -> Values fails { BadUsage } {
+fn data_values(left: str, right: str, kinds: (str, str), left_name: str, right_name: str, rules: TableRules) -> Values fails { BadUsage } {
     if !table_kind(kinds.0) && !table_kind(kinds.1) {
         return Values { left: meaning_of(left, kinds.0, left_name)?, right: meaning_of(right, kinds.1, right_name)? }
     }
     if !table_kind(kinds.0) || !table_kind(kinds.1) { fail BadUsage { message: "only one of ${left_name} and ${right_name} is a table" } }
-    tables(table_of(left, kinds.0, left_name)?, table_of(right, kinds.1, right_name)?)
+    tables(table_of(left, kinds.0, left_name)?, table_of(right, kinds.1, right_name)?, rules)
 }
 
 priv fn table_of(file: str, kind: str, name: str) -> Table fails { BadUsage } {
@@ -124,13 +141,34 @@ priv fn numeric(cell: str) -> bool {
 
 /// Write the two tables with the same columns. If the tables have names for their columns, a
 /// column has the same place in both, even if the files have it at different places.
-priv fn tables(a: Table, b: Table) -> Values {
+priv fn tables(a: Table, move b: Table, rules: TableRules) -> Values {
     let head = (a.head || a.rows.is_empty()) && (b.head || b.rows.is_empty()) && (a.head || b.head)
-    let columns: Vec<Column> = if head && a.head && b.head { by_name(a, b) } else {
-        let all: Vec<Column> = []
-        for i in 0..std.num.max(a.width, b.width) { all.push(Column { left: .Some(i), right: .Some(i) }) }
-        all
+    let all: Vec<Column> = if head && a.head && b.head { by_name(a, b) } else {
+        let places: Vec<Column> = []
+        for i in 0..std.num.max(a.width, b.width) { places.push(Column { left: .Some(i), right: .Some(i) }) }
+        places
     }
+    let missing: Vec<str> = []
+    let keys: Vec<Column> = []
+    for name in rules.keys {
+        if column_called(a, b, all, head, name) is .Some(i) && (all[i].left is .Some(_) || a.rows.is_empty()) && (all[i].right is .Some(_) || b.rows.is_empty()) { keys.push(all[i]) }
+        else { missing.push("the two tables do not both have the key column '${name}'") }
+    }
+    let uses: Vec<ColumnUse> = []
+    for i in 0..all.len() {
+        let number = (all[i].left ?? (all[i].right ?? 0)) + 1
+        let name = column_name(a, all[i].left, head)
+        if name == "" { name = column_name(b, all[i].right, head) }
+        uses.push(ColumnUse { name: if name == "" { "${number}" } else { name }, number })
+    }
+    if keys.len() < rules.keys.len() { keys = [] }
+    else { for name in rules.keys { if column_called(a, b, all, head, name) is .Some(i) { uses[i].key = true } } }
+    let skipped = Vec.filled(all.len(), false)
+    for name in rules.skips {
+        if column_called(a, b, all, head, name) is .Some(i) { skipped[i] = true; uses[i].skip = true } else { missing.push("the tables have no column '${name}' to skip") }
+    }
+    let columns: Vec<Column> = []
+    for i in 0..all.len() { if !skipped[i] { columns.push(all[i]) } }
     for i in 0..columns.len() {
         let c = columns[i]
         measure(a, c.left, head, mut c)
@@ -138,9 +176,92 @@ priv fn tables(a: Table, b: Table) -> Values {
         c.width = std.num.min(c.width, CELL_MAX)
         columns[i] = c
     }
+    let found = RowMatch { columns: move uses, ruled: rules.any() }
+    let pairs: Vec<(u64, u64)> = []
+    if !keys.is_empty() {
+        let (order, joined) = order_rows(row_names(a, keys, true), row_names(b, keys, false), if head { 1 } else { 0 })
+        let rows: Vec<Vec<str>> = []
+        for k in order { rows.push(std.mem.take(mut b.rows[k])) }
+        b.rows = move rows
+        pairs = move joined
+        found.lines = Vec.filled(line_of(a.rows.len(), head), std.u64.MAX)
+        for (i, k) in pairs { found.lines[line_of(i, head)] = line_of(k, head) }
+        if head && found.lines.len() > 1 { found.lines[1] = 1 }
+    }
     let left = write_table(a, columns, true, head)
-    Values { left: move left, right: write_table(b, columns, false, head), table: true, head }
+    let right = write_table(b, columns, false, head)
+    if rules.near is .Some(near) && !columns.is_empty() {
+        if keys.is_empty() { pairs = likely_pairs(a, left, b, right, columns[0], head) }
+        let near_any = false
+        for (i, k) in pairs {
+            for c in columns {
+                let .Some(x) = c.left else { continue }
+                let .Some(y) = c.right else { continue }
+                if x >= a.rows[i].len() || y >= b.rows[k].len() || a.rows[i][x] == b.rows[k][y] { continue }
+                if near.same(a.rows[i][x], b.rows[k][y]) { b.rows[k][y] = a.rows[i][x].clone(); near_any = true }
+            }
+        }
+        if near_any { found.seen = write_table(b, columns, false, head) }
+    }
+    Values { left, right, table: true, head, rows: found, missing }
 }
+
+/// The place of the column with a name, or with a number if no column has that name. The first
+/// column is 1.
+priv fn column_called(a: Table, b: Table, columns: Vec<Column>, head: bool, name: str) -> Option<u64> {
+    if head && name != "" {
+        // A name with a space at an end has quotes in the table.
+        for text in [name.clone(), cell_text(name)] {
+            for i in 0..columns.len() {
+                if column_name(a, columns[i].left, head) == text || column_name(b, columns[i].right, head) == text { return .Some(i) }
+            }
+        }
+    }
+    let n = try { std.text.parse_u64(name)? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    if n == 0 { return .None }
+    for i in 0..columns.len() { if columns[i].left == .Some(n - 1) { return .Some(i) } }
+    for i in 0..columns.len() { if columns[i].right == .Some(n - 1) { return .Some(i) } }
+    .None
+}
+
+/// The name of a column in one table, or nothing.
+priv fn column_name(t: Table, from: Option<u64>, head: bool) -> str {
+    if head && !t.rows.is_empty() && from is .Some(k) && k < t.rows[0].len() { t.rows[0][k].clone() } else { "" }
+}
+
+/// The text that identifies each row. The length of each cell keeps `1` and `23` different from
+/// `12` and `3`.
+priv fn row_names(t: Table, keys: Vec<Column>, left: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in t.rows {
+        let name = std.bytes.Bytes.new()
+        for c in keys {
+            let from = if left { c.left } else { c.right }
+            let cell = if from is .Some(i) && i < r.len() { r[i].clone() } else { "" }
+            name.push_str("${cell.len}:${cell}")
+        }
+        out.push(name.into_str_lossy())
+    }
+    out
+}
+
+/// The line of a row. The line below the names is not a row.
+priv fn line_of(row: u64, head: bool) -> u64 { if head && row > 0 { row + 1 } else { row } }
+
+/// The rows that belong together in two tables without keys. The rows around them are the same.
+priv fn likely_pairs(a: Table, left: str, b: Table, right: str, first: Column, head: bool) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for c in chunks_of(left, right, diff.Options {}) {
+        if !c.replaces() { continue }
+        let a0 = row_on(c.a0, head)
+        let b0 = row_on(c.b0, head)
+        let names = row_names(a, [first], true)[a0..row_on(c.a1, head)]
+        for (i, k) in row_pairs(names, row_names(b, [first], false)[b0..row_on(c.b1, head)]) { out.push((a0 + i, b0 + k)) }
+    }
+    out
+}
+
+priv fn row_on(line: u64, head: bool) -> u64 { if head && line > 1 { line - 1 } else { line } }
 
 priv fn by_name(a: Table, b: Table) -> Vec<Column> {
     let out: Vec<Column> = []
@@ -209,32 +330,37 @@ priv fn write_table(t: Table, columns: Vec<Column>, left: bool, head: bool) -> s
 }
 
 /// Add to `out` the cells that differ between two replaced groups of rows. `a_at` and `b_at` are
-/// the positions of the groups in their documents.
-fn mark_cells(a: str, a_at: u64, b: str, b_at: u64, mut out: Words) {
+/// the positions of the groups in their documents. `seen` has the right rows for the comparison, and
+/// `known` has the pairs if the rows have keys.
+fn mark_cells(a: str, a_at: u64, b: str, b_at: u64, seen: str, known: Option<Vec<(u64, u64)>>, mut out: Words) {
     if a.len + b.len > WORDS_MAX { return }
     let left = lines_in(a)
     let right = lines_in(b)
-    let next: u64 = 0
-    for i in 0..left.len() {
-        // The first cell is usually the name of the row. If neither row has a partner with its
-        // name, use the row at the same place.
-        let pair = row_named(b, right, next, first_cell(a, left[i]))
-        if pair is .None && left.len() == right.len() && i >= next && row_named(a, left, i, first_cell(b, right[i])) is .None { pair = .Some(i) }
-        let .Some(k) = pair else { continue }
-        next = k + 1
-        mark_row(a, left[i], a_at, b, right[k], b_at, mut out)
+    let compared = lines_in(seen)
+    // The first cell is usually the name of the row.
+    let pairs = known ?? row_pairs(first_cells(a, left), first_cells(b, right))
+    for (i, k) in pairs { mark_row(a, left[i], a_at, b, right[k], b_at, seen, compared[k].0, mut out) }
+}
+
+priv fn first_cells(text: str, lines: Vec<(u64, u64)>) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in lines { let s = cell_at(text, l.0); out.push(text[s.start..s.end].clone()) }
+    out
+}
+
+/// Mark the cells of two groups of lines in a table.
+fn RowMatch.mark(m: RowMatch, c: Chunk, a: str, a_at: u64, b: str, b_at: u64, seen: Vec<(u64, u64)>, mut out: Words) {
+    let known: Option<Vec<(u64, u64)>> = .None
+    if !m.lines.is_empty() {
+        let pairs: Vec<(u64, u64)> = []
+        for i in c.a0..c.a1 {
+            let k = m.lines[i]
+            if k >= c.b0 && k < c.b1 { pairs.push((i - c.a0, k - c.b0)) }
+        }
+        known = .Some(move pairs)
     }
-}
-
-priv fn first_cell(text: str, line: (u64, u64)) -> str {
-    let s = cell_at(text, line.0)
-    text[s.start..s.end].clone()
-}
-
-/// The first line from `from` that has this first cell.
-priv fn row_named(text: str, lines: Vec<(u64, u64)>, from: u64, name: str) -> Option<u64> {
-    for k in from..lines.len() { if first_cell(text, lines[k]) == name { return .Some(k) } }
-    .None
+    let text = if m.seen == "" { b.clone() } else { m.seen[seen[c.b0].0..seen[c.b1 - 1].1].clone() }
+    mark_cells(a, a_at, b, b_at, text, known, mut out)
 }
 
 /// The start and the end of each line, without its line break.
@@ -256,21 +382,24 @@ priv fn cell_at(text: str, from: u64) -> ui.doc.ByteSpan {
     ui.doc.ByteSpan { start: from, end: to }
 }
 
-priv fn mark_row(a: str, left: (u64, u64), a_at: u64, b: str, right: (u64, u64), b_at: u64, mut out: Words) {
+priv fn mark_row(a: str, left: (u64, u64), a_at: u64, b: str, right: (u64, u64), b_at: u64, seen: str, seen_at: u64, mut out: Words) {
     let i = left.0
     let k = right.0
+    let n = seen_at
     let from: Vec<ui.doc.ByteSpan> = []
     let to: Vec<ui.doc.ByteSpan> = []
     let same = false
     while i <= left.1 && k <= right.1 {
         let x = cell_at(a, i)
         let y = cell_at(b, k)
-        if std.text.trim(a[x.start..x.end]) != std.text.trim(b[y.start..y.end]) {
+        let z = cell_at(seen, n)
+        if std.text.trim(a[x.start..x.end]) != std.text.trim(seen[z.start..z.end]) {
             from.push(inner(a, x, a_at))
             to.push(inner(b, y, b_at))
         } else if x.end > x.start && std.text.trim(a[x.start..x.end]) != "" { same = true }
         i = x.end + BETWEEN.len
         k = y.end + BETWEEN.len
+        n = z.end + BETWEEN.len
     }
     // If each cell is different, the marks only make the row hard to read.
     if !same { return }

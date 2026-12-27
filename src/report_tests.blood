@@ -151,3 +151,30 @@ test "--as gives the type, and the content gives it for --by-meaning" {
     let (bad, _, err) = ran(files, ["--as", "word", "a", "b"])?
     assert bad == 2 && err.contains("'word'")
 }
+
+test "the rules for tables decide the exit status" {
+    let files: Vec<(str, str)> = [("a.csv", "id,n,t\n1,2.00,x\n2,3.5,x\n"), ("b.csv", "id,n,t\n2,3.5,y\n1,2.01,y\n")]
+    let (same, nothing, _) = ran(files, ["--key", "id", "--skip-column", "t", "--number-tolerance", "1%", "a.csv", "b.csv"])?
+    assert same == 0 && nothing == ""
+    let (code, out, _) = ran(files, ["--key", "id", "--skip-column", "t", "a.csv", "b.csv"])?
+    assert code == 1
+    assert out == "The tables, with their columns in line. This is not a patch.\n--- a.csv\n+++ b.csv\n@@ -1,4 +1,4 @@\n id │    n\n ───┼─────\n- 1 │ 2.00\n+ 1 │ 2.01\n  2 │  3.5\n"
+}
+
+test "a near number keeps its own text in the output" {
+    let files: Vec<(str, str)> = [("a.csv", "id,n,t\n1,2.00,x\n"), ("b.csv", "id,n,t\n1,2.01,y\n")]
+    let (code, out, _) = ran(files, ["--number-tolerance", "0.1", "a.csv", "b.csv"])?
+    assert code == 1 && out.contains("- 1 │ 2.00 │ x\n+ 1 │ 2.01 │ y\n")
+}
+
+test "a rule that cannot apply to two files is an error, but not in a folder" {
+    let files: Vec<(str, str)> = [("a/t.csv", "id,n\n1,a\n2,b\n"), ("b/t.csv", "id,n\n2,b\n1,a\n"), ("a/x.txt", "one\n"), ("b/x.txt", "two\n"), ("a/u.csv", "k\n1\n"), ("b/u.csv", "k\n2\n")]
+    let (code, out, err) = ran(files, ["--key", "nothing", "a/t.csv", "b/t.csv"])?
+    assert code == 2 && out == "" && err == "hemodiff: the two tables do not both have the key column 'nothing'\n"
+    let (text, _, why) = ran(files, ["--key", "id", "a/x.txt", "b/x.txt"])?
+    assert text == 2 && why == "hemodiff: --key, --skip-column and --number-tolerance need two CSV or TSV files\n"
+    let (all, list, quiet) = ran(files, ["--key", "id", "--brief", "a", "b"])?
+    assert all == 1 && quiet == "" && list == "Files a/u.csv and b/u.csv differ\nFiles a/x.txt and b/x.txt differ\n"
+    let (other, _, _) = ran(files, ["--key", "id", "--as", "json", "a", "b"])?
+    assert other == 2
+}

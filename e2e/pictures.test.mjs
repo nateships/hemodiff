@@ -27,6 +27,8 @@ const screens = {
   changes: ["--view", "changes", "images/before.png", "images/after.png"],
   meaning: ["--by-meaning", "data/ward.json", "data/ward.yml"],
   table: ["data/donors-old.csv", "data/donors-new.csv"],
+  // The panel for the columns is next to a table with rules.
+  columns: ["--columns", "--key", "donor", "--skip-column", "city", "data/donors-old.csv", "data/donors-new.csv"],
   hex: ["../../e2e/bytes/old.bin", "../../e2e/bytes/new.bin"],
   start: ["--start"],
   collapse: ["old/transfusion.py", "new/transfusion.py"],

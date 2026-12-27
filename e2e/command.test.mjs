@@ -49,6 +49,19 @@ test("reports an error with status 2", async (t) => {
   }
 });
 
+test("finds the rows of a table by a key, with a tolerance and without a column", async (t) => {
+  const { hemo, write } = setup(t);
+  write("old.csv", "id,price,time\n1,1.50,8:00\n2,7,8:00\n");
+  write("new.csv", "id,price,time\n2,8,9:00\n1,1.505,9:00\n");
+  const rules = ["--key", "id", "--skip-column", "time", "--number-tolerance"];
+  assert.deepEqual(await hemo(...rules, "15%", "old.csv", "new.csv"), { code: 0, out: "", err: "" });
+  const r = await hemo(...rules, "0.01", "old.csv", "new.csv");
+  assert.equal(r.code, 1);
+  assert.match(r.out, /\n {2}1 │ {2}1\.50\n- 2 │ {5}7\n\+ 2 │ {5}8\n$/);
+  assert.equal((await hemo("--key", "no", "old.csv", "new.csv")).code, 2);
+  assert.equal((await hemo("--number-tolerance", "much", "old.csv", "new.csv")).code, 2);
+});
+
 test("compares two folders", async (t) => {
   const { cwd, hemo } = setup(t);
   for (const side of ["a", "b"]) {

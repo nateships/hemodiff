@@ -194,7 +194,7 @@ fn Desk.view_on(mut d: Desk, move msg: Msg) {
         .Close => d.app.asks.push(.Quit)
         .Back => d.app.asks.push(.Back)
         .Meaning => if d.paged() { d.app.asks.push(.Meaning { leave: false }) }
-        .Start | .Leave | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } => {}
+        .Start | .Leave | .Find { .. } | .Detail { .. } | .Field { .. } | .Set { .. } | .Begin { .. } | .Setup { .. } | .Rule { .. } => {}
     }
 }
 

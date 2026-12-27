@@ -101,6 +101,8 @@ pub enum Msg {
     Detail { what: DetailDo }
     /// Change between the texts of two data files and their meaning.
     Meaning
+    /// A change of the rules for tables.
+    Rule { what: RuleDo }
     /// A choice for the comparison of images.
     Pic { what: PicDo }
 }
@@ -150,6 +152,7 @@ pub struct App {
     /// True if the texts are tables, and true if their first line has the names of the columns.
     pub table: bool = false
     pub head: bool = false
+    pub rows: RowMatch = RowMatch {}
     /// True if the panes show the bytes of two files. `fixed` and `marks` have the changes then,
     /// because the rows come from a comparison of the bytes.
     pub hex: bool = false
@@ -202,6 +205,7 @@ pub fn App.conflicts_left(a: App) -> u64 {
 
 fn App.rediff(mut a: App) {
     let links: Vec<Link> = []
+    let seen = lines_in(a.rows.seen)
     for k in 0..a.panes.len() - 1 {
         if a.hex {
             let l = Link { chunks: a.fixed.clone(), words: a.marks.clone() }
@@ -209,7 +213,8 @@ fn App.rediff(mut a: App) {
             links.push(move l)
             break
         }
-        let l = Link { chunks: chunks_of(a.panes[k].doc.text(), a.panes[k + 1].doc.text(), a.compare) }
+        let left = a.panes[k].doc.text()
+        let l = Link { chunks: if seen.is_empty() { chunks_of(left, a.panes[k + 1].doc.text(), a.compare) } else { chunks_of(left, a.rows.seen, a.compare) } }
         // The result is the right side of the first link and the left side of the second link.
         let side: Side = if k == 0 { .Right } else { .Left }
         let places: Vec<(u64, u64)> = []
@@ -228,7 +233,7 @@ fn App.rediff(mut a: App) {
             let (r0, r1) = a.panes[k + 1].bytes_of(c.b0, c.b1)
             let from = a.panes[k].doc.text()[l0..l1]
             let to = a.panes[k + 1].doc.text()[r0..r1]
-            if a.table { mark_cells(from, l0, to, r0, mut l.words) } else { mark_words(from, l0, to, r0, mut l.words) }
+            if a.table { a.rows.mark(c, from, l0, to, r0, seen, mut l.words) } else { mark_words(from, l0, to, r0, mut l.words) }
         }
         links.push(move l)
     }
@@ -651,7 +656,7 @@ pub fn on(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => a.asks.push(.Poll)
         .Close => a.leave(.Quit)
         .Back => a.leave(.Back)
-        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } => {}
+        .Set { .. } | .Begin { .. } | .Pic { .. } | .Setup { .. } | .Rule { .. } => {}
     }
 }
 

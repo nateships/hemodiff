@@ -1,0 +1,111 @@
+/// The panel for the rules of a table, on the right of the window. The tables stay next to it, so the
+/// user sees each change immediately.
+namespace hemodiff
+
+/// One change of the rules.
+@derive(Copy)
+pub enum RuleDo {
+    /// Open or close the panel.
+    Show
+    Key { column: u64 }
+    Skip { column: u64 }
+    Near { near: Option<Near> }
+}
+
+/// A column of two tables, with the rules for it.
+@derive(Eq)
+pub struct ColumnUse { pub name: str, pub number: u64, pub key: bool = false, pub skip: bool = false }
+
+/// True while the panel shows.
+fn Desk.ruling(d: Desk) -> bool {
+    d.columns && d.app.table && !d.panel && !d.listing && !d.starting && !d.viewing() && !d.setup.open
+}
+
+fn Desk.rule_on(mut d: Desk, what: RuleDo) {
+    match what {
+        .Show => { d.columns = !d.ruling(); d.panel = false; return }
+        .Key { column } => d.rules.toggle(d.app.rows.columns[column], true)
+        .Skip { column } => d.rules.toggle(d.app.rows.columns[column], false)
+        .Near { near } => d.rules.near = near
+    }
+    // The list has the files that differ, and the rules change that.
+    d.files.rules = d.rules.clone()
+    if d.files.left != "" { d.files.asks.push(.Refresh) }
+    let texts: Option<App> = std.mem.replace(mut d.texts, .None)
+    let .Some(a) = move texts else { return }
+    try { d.remake(a)? } catch { BadUsage { message } => d.app.note = "${message}." }
+    d.texts = .Some(move a)
+}
+
+/// Make the view again from the texts, and keep its place.
+fn Desk.remake(mut d: Desk, a: App) fails { BadUsage } {
+    let v = a.meant(d.rules)?
+    v.row = d.app.row
+    d.app = move v
+    d.dress()
+    d.app.scroll_by(0.0)
+}
+
+/// Add or remove the rule of a column. A column is a key or skipped, but not the two.
+priv fn TableRules.toggle(mut r: TableRules, c: ColumnUse, key: bool) {
+    let on = if key { !c.key } else { !c.skip }
+    r.keys = without_column(r.keys, c)
+    r.skips = without_column(r.skips, c)
+    if !on { return }
+    if key { r.keys.push(c.name.clone()) } else { r.skips.push(c.name.clone()) }
+}
+
+priv fn without_column(names: Vec<str>, c: ColumnUse) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in names { if n != c.name && n != "${c.number}" { out.push(n.clone()) } }
+    out
+}
+
+fn draw_rules(d: Desk, mut v: ui.View<Msg>) {
+    let t = d.theme()
+    let panel = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: INSET, top: HEADER_H, right: INSET, bottom: INSET } })
+    let small = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    v.col("rules", ui.Box { style: panel, w: .Fixed { pt: PANEL_W }, h: .Fill }) { mut v =>
+        v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center }) { mut v =>
+            v.text_box("title", "Columns", .Fill, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) }))
+            step_button(t, "close", "Close the columns", .Remove, .Rule { what: .Show }, mut v)
+        }
+        v.text_box("about_key", "Key finds the partner of a row, in any order.", .Fill, .Fixed { pt: 16.0 }, small)
+        v.text_box("about_skip", "Skip leaves a column out.", .Fill, .Fixed { pt: 16.0 }, small)
+        v.stack("gap", ui.Box { w: .Fill, h: .Fixed { pt: 10.0 } }) { _ => }
+        v.scroll("columns", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            for i in 0..d.app.rows.columns.len() {
+                let c = d.app.rows.columns[i]
+                let ink = if c.skip { t.ash() } else { t.text() }
+                v.row_at("column", i, ui.Box { w: .Fixed { pt: INNER }, h: .Fixed { pt: 32.0 }, align: .Center, gap: 6.0 }) { mut v =>
+                    v.text_box("name", if d.app.head { c.name.clone() } else { "Column ${c.name}" }, .Fill, .Hug, v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
+                    pill(t, "key", "Key", c.name, c.key, .Rule { what: .Key { column: i } }, mut v)
+                    pill(t, "skip", "Skip", c.name, c.skip, .Rule { what: .Skip { column: i } }, mut v)
+                }
+            }
+        }
+        heading(t, "Number tolerance", mut v)
+        let choices: Vec<(str, bool, Msg)> = [("Off", d.rules.near is .None, .Rule { what: .Near { near: .None } })]
+        for near in [Near { most: 0.01 }, Near { most: 0.1 }, Near { most: 1.0 }, Near { most: 1.0, percent: true }] {
+            choices.push((near.text(), d.rules.near == .Some(near), .Rule { what: .Near { near: .Some(near) } }))
+        }
+        segment_row(t, "near", choices, INNER, mut v)
+        v.stack("gap_end", ui.Box { w: .Fill, h: .Fixed { pt: 10.0 } }) { _ => }
+        let words = if d.rules.near is .Some(near) { "Numbers up to ${near.text()} apart are the same." } else { "The text of each number counts." }
+        v.text_box("about_near", words, .Fill, .Fixed { pt: 16.0 }, small)
+    }
+}
+
+fn Near.text(n: Near) -> str {
+    let number = "${n.most}"
+    if number.ends_with(".0") { number = number[0..number.len - 2].clone() }
+    if n.percent { "${number}%" } else { number }
+}
+
+priv fn pill(t: Theme, key: str, text: str, column: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style {
+        bg: .Some(if on { t.arterial() } else { t.ground() }), hover_bg: .Some(t.signal().with_alpha(if on { 1.0 } else { 0.3 })), radius: 11.0
+        color: .Some(if on { t.on_blood() } else { t.ash() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+    })
+    v.button_box(key, text, .Fixed { pt: 44.0 }, .Fixed { pt: 22.0 }, style, move msg)
+}
