@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 
 const ROUNDS = 5;
 const root = resolve(import.meta.dirname, "..");
-const files = join(root, "build/bench");
+const files = join(root, "build/bench.noindex");
 const dir = join(root, "build/window");
 const home = join(dir, "home");
 if (!existsSync(files)) throw new Error("Run `mise run bench` first. It makes the files.");

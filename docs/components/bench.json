@@ -13,52 +13,56 @@
       "name": "hemodiff",
       "version": "0.0.0",
       "ms": {
-        "large": 6.3,
-        "rewrite": 6.1,
-        "python": 345.7
+        "large": 5.3,
+        "rewrite": 5.2,
+        "folders": 156.3,
+        "python": 271.4
       }
     },
     {
       "name": "GNU diff",
       "version": "3.12",
       "ms": {
-        "large": 9.3,
-        "rewrite": 9.1,
-        "python": 484.2
+        "large": 8.1,
+        "rewrite": 8.4,
+        "folders": 173.8,
+        "python": 446
       }
     },
     {
       "name": "git diff",
       "version": "2.54.0",
       "ms": {
-        "large": 17.3,
-        "rewrite": 10.9,
-        "python": 1756.3
+        "large": 15.4,
+        "rewrite": 10,
+        "folders": 1002.7,
+        "python": 1677.5
       }
     },
     {
       "name": "Apple diff",
       "version": "macOS 27.3.1",
       "ms": {
-        "large": 22.4,
-        "rewrite": 53.6,
-        "python": 12322.6
+        "large": 20.1,
+        "rewrite": 51.6,
+        "folders": 287.4,
+        "python": 11117.9
       }
     },
     {
       "name": "delta",
       "version": "0.25.0",
       "ms": {
-        "large": 167.6,
-        "rewrite": 386.3
+        "large": 176.3,
+        "rewrite": 418.1
       }
     },
     {
       "name": "difftastic",
       "version": "0.72.0",
       "ms": {
-        "large": 123.2,
-        "rewrite": 1581
+        "large": 112.8,
+        "rewrite": 1420.3
       }
     }
   ]
