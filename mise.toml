@@ -16,6 +16,11 @@ description = "Build, then install ~/Applications/hemodiff.app and ~/.local/bin/
 depends = ["build"]
 run = "scripts/install.sh"
 
+[tasks.dmg]
+description = "Build build/hemodiff.dmg. SIGN_IDENTITY signs it and NOTARY_PROFILE notarizes it"
+depends = ["build"]
+run = "scripts/dmg.sh"
+
 [tasks.test]
 description = "Run the tests"
 run = "blood test"

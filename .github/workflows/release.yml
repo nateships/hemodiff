@@ -1,0 +1,117 @@
+name: Release
+
+# A merge of the release-please pull request makes the tag and a draft release.
+# The tag starts this workflow: it builds, signs and notarizes the app, attaches
+# hemodiff.dmg to the draft and publishes the release. Then it updates the cask
+# in nateships/homebrew-tap.
+#
+# A manual run is a test. It builds, signs and notarizes, and keeps the image
+# as a workflow artifact. It publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # No cache: a bad cache entry must not get into a signed release.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        with:
+          cache: false
+
+      - name: Get the packages
+        run: blood pkg fetch
+
+      - name: Import the signing certificate
+        env:
+          P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          for name in P12_BASE64 P12_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || { echo "::error::The secret for $name is not set."; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 16)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -t cert -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychain -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' | head -1)"
+          [ -n "$identity" ] || { echo "::error::The certificate has no Developer ID Application identity."; exit 1; }
+          xcrun notarytool store-credentials hemodiff-ci --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --keychain "$keychain" > /dev/null
+          {
+            echo "SIGN_IDENTITY=$identity"
+            echo "NOTARY_PROFILE=hemodiff-ci"
+          } >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize
+        run: mise run dmg
+
+      - name: Check that the version agrees with the tag
+        if: github.event_name == 'push'
+        run: test "$(build/hemodiff --version)" = "hemodiff ${GITHUB_REF_NAME#v}"
+
+      - name: Keep the image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hemodiff-dmg
+          path: build/hemodiff.dmg
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber build/hemodiff.dmg
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+  # The cask gets the image from the public release, so this job runs only when
+  # the repository is public.
+  tap:
+    needs: app
+    if: github.event_name == 'push' && !github.event.repository.private
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@c262868c096d909fc278daa87ed9772967331ea3 # main
+      - name: Update the cask in the tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: |
+          set -euo pipefail
+          [ -n "$HOMEBREW_TAP_TOKEN" ] || { echo "::error::HOMEBREW_TAP_TOKEN is not set."; exit 1; }
+          # Homebrew loads casks only from taps that the user trusts.
+          brew trust --tap nateships/tap
+          brew tap nateships/tap
+          tap="$(brew --repository nateships/tap)"
+          git -C "$tap" config user.name "github-actions[bot]"
+          git -C "$tap" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          brew bump-cask-pr nateships/tap/hemodiff --version "${GITHUB_REF_NAME#v}" --write-only --commit --no-audit --no-browse
+          git -C "$tap" push "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/nateships/homebrew-tap.git" HEAD:main
