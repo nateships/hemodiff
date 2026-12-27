@@ -14,8 +14,7 @@ const number = (value: number) => value.toLocaleString("en-US");
 <section class="crossmatch wrap">
   <div class="lead">
     <h2>Crossmatched with Git</h2>
-    <p>Before a transfusion, a lab mixes the two bloods to see if they agree. We did that with {number(count)} random three-way merges.</p>
-    <p>hemodiff and <code>git merge-file</code> found conflicts in the same {number(conflicts)}. In the other {number(clean)}, both wrote the same text.</p>
+    <p>A lab mixes two bloods to see if they agree. We did that with {number(count)} random merges, and hemodiff agreed with <code>git merge-file</code> on every one.</p>
   </div>
   <figure>
     <svg viewBox={`-0.5 -0.5 ${columns} ${Math.ceil(count / columns)}`} role="img" aria-label={`${number(count)} drops, one for each merge. hemodiff and Git agree on all of them.`}>
@@ -23,8 +22,8 @@ const number = (value: number) => value.toLocaleString("en-US");
       <path class="conflict" d={drops(clean, count)} />
     </svg>
     <figcaption>
-      <span class="clean">{number(clean)} clean merges, the same text</span>
-      <span class="conflict">{number(conflicts)} merges with a conflict in both</span>
+      <span class="clean">{number(clean)} clean, with the same text</span>
+      <span class="conflict">{number(conflicts)} with a conflict in both</span>
     </figcaption>
   </figure>
 </section>

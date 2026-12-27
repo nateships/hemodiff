@@ -631,6 +631,15 @@ tbody th {
   font-size: 0.9375rem;
 }
 
+.method summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.method details p {
+  margin-top: 0.75rem;
+}
+
 .terminal button {
   flex: none;
   min-height: 2.75rem;
