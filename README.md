@@ -26,8 +26,25 @@ Or download [hemodiff.dmg](https://github.com/nateships/hemodiff/releases/latest
 
 ## Install on Linux
 
-The CLI is one file that needs no libraries, for x86-64 and arm64. It has all
-the text output, but no GUI.
+On Ubuntu 24.04, Debian 13 and later, the package has the CLI and the GUI, for
+x86-64 and arm64:
+
+```sh
+curl -fsSLO "https://github.com/nateships/hemodiff/releases/latest/download/hemodiff-linux-$(uname -m).deb"
+sudo apt install "./hemodiff-linux-$(uname -m).deb"
+```
+
+On other distributions with glibc 2.38 or later, such as Fedora and Arch, copy the
+same files to `/usr/local`:
+
+```sh
+curl -fsSL "https://github.com/nateships/hemodiff/releases/latest/download/hemodiff-gui-linux-$(uname -m).tar.gz" | sudo tar xz -C /usr/local --strip-components=1 --no-same-owner
+```
+
+The GUI needs a Vulkan driver, and X11 or XWayland. It uses `xdg-desktop-portal` for the file
+dialogs, `gio` for the Trash and Poppler for the pages of PDF files.
+
+For a server, a container or CI, the CLI is also one file that needs no libraries:
 
 ```sh
 curl -fsSL "https://github.com/nateships/hemodiff/releases/latest/download/hemodiff-linux-$(uname -m).tar.gz" | tar xz hemodiff
@@ -83,7 +100,7 @@ add more to VS Code. The macOS builds of Meld are unofficial.
 | Prints to the terminal | ✓ | – | To a file | – | – | ✓ |
 | Syntax-aware diff | JSON, YAML, TOML | JSON | Ignores comments, JSON with an add-on | – | – | 49 languages, JSON, YAML, TOML |
 | FTP and cloud storage | – | Not listed | FTP, and cloud in Pro | Not listed | – | – |
-| Runs on | macOS, Linux (CLI) | macOS | Windows, macOS, Linux | Windows, Linux | Windows, macOS, Linux | Windows, macOS, Linux |
+| Runs on | macOS, Linux | macOS | Windows, macOS, Linux | Windows, Linux | Windows, macOS, Linux | Windows, macOS, Linux |
 | Price | Free, open source | From $8 a month | $35, Pro $70 | Free, open source | Free, mostly open source | Free, open source |
 
 ## Use
@@ -437,6 +454,10 @@ editable, and the comparison follows each edit. The strips on the right,
 one for each text, show all its changes and the part that you see. Click a mark
 to go to that change.
 
+The keys below are for macOS. On Linux, use Ctrl for ⌘ and Alt for ⌥, but only Alt
+with the arrows: Alt+↓ goes to the next change, and Alt+→ copies it. Linux has no
+menu bar, so the menu items have only their keys, and there is no check for updates.
+
 | Key | Action |
 | --- | --- |
 | ⌥⌘↓ / ⌥⌘↑ | Go to the next or the previous change |
@@ -489,7 +510,7 @@ it replaces the file.
 
 ![The start screen: a blue slot on the left, a red slot on the right, and the recent comparisons](docs/start.png)
 
-Open hemodiff from Finder, the Dock or Spotlight, or use `hemodiff --open`, to
+Open hemodiff from Finder, the Dock, Spotlight or the menu of your Linux desktop, or use `hemodiff --open`, to
 select what to compare. Drop a file or a folder on each side, or click a side.
 The comparison starts when both sides have something.
 
@@ -502,7 +523,7 @@ The comparison starts when both sides have something.
 | --- | --- |
 | ⌘O | Select files or folders (select two to compare them immediately) |
 | ⇧⌘O | Select a Git repository |
-| ⌘V | Use the files that you copied in Finder, or the text that you copied |
+| ⌘V | Use the files that you copied in Finder or your file manager, or the text that you copied |
 | ↑ / ↓, ⏎ | Open a recent comparison |
 | Esc | Empty the slots |
 | ⌘N | Open a new window |
@@ -524,8 +545,8 @@ windows follow.
 
 | Setting | Values |
 | --- | --- |
-| Look | The same as macOS, dark (the default) or light |
-| Font | Any fixed-width font on your Mac |
+| Look | The same as the system, dark (the default) or light |
+| Font | Any fixed-width font on your computer |
 | Size | ⌘+ and ⌘− change it, and ⌘0 goes back to 13 points |
 | Tab width | 2, 4 or 8 |
 | Collapse unchanged lines | Only in the bottom bar, or ⌥⌘U |
@@ -535,11 +556,12 @@ windows follow.
 | Ignore white space | Off, only the amount, or all. The button in the bottom bar and ⌥⌘I ignore all |
 | Ignore blank lines, ignore case | On or off |
 | Ignore text | Times, UUIDs, addresses, comments, your own patterns, and texts that are the same. "Ignore text" in the bottom bar is on or off |
-| Editor | Automatic, or an editor on your Mac: Visual Studio Code, Cursor, Zed, Sublime Text, Xcode, a JetBrains editor and more |
+| Editor | Automatic, or an editor on your computer: Visual Studio Code, Cursor, Zed, Sublime Text, Xcode, a JetBrains editor and more |
 
 Automatic uses the app that Finder opens the file with, if hemodiff can give it a
 line, and then the first editor that it finds. For a different editor, put the
-path of your own command in `~/Library/Application Support/hemodiff/settings`, as
+path of your own command in `~/Library/Application Support/hemodiff/settings`, or in
+`~/.config/hemodiff/settings` on Linux, as
 `editor = /path/to/command`. The command gets the file and the line.
 
 The settings are only for the GUI. The CLI always uses the options of the
@@ -692,7 +714,7 @@ the usual conflict markers there.
 
 ## Limits
 
-- The GUI needs macOS. On Linux, the CLI prints diffs and merges.
+- The GUI does not work with screen readers on Linux.
 - Images do not use their color profiles, so two files with the same pixels and
   different profiles look the same. For an animation, hemodiff compares the first
   frame. A photo from a camera is upright if it is a JPEG file. SVG files

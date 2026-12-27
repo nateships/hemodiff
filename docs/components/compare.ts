@@ -29,6 +29,6 @@ export const rows: [feature: string, ...cells: [Cell, Cell, Cell, Cell, Cell, Ce
   ["Prints to the terminal", true, false, "To a file", false, false, true],
   ["Syntax-aware diff", "JSON, YAML, TOML", "JSON", "Ignores comments, JSON with an add-on", false, false, "49 languages, JSON, YAML, TOML"],
   ["FTP and cloud storage", false, unlisted, "FTP, and cloud in Pro", unlisted, false, false],
-  ["Runs on", "macOS, Linux (CLI)", "macOS", "Windows, macOS, Linux", "Windows, Linux", "Windows, macOS, Linux", "Windows, macOS, Linux"],
+  ["Runs on", "macOS, Linux", "macOS", "Windows, macOS, Linux", "Windows, Linux", "Windows, macOS, Linux", "Windows, macOS, Linux"],
   ["Price", "Free, open source", "From $8 a month", "$35, Pro $70", "Free, open source", "Free, mostly open source", "Free, open source"],
 ];
