@@ -34,6 +34,13 @@
       groupName: "mise tools (major)",
     },
     {
+      // mise gets conda tools from the conda-forge channel. Renovate needs
+      // the channel in the URL, or it does not find the package.
+      matchManagers: ["mise"],
+      matchDatasources: ["conda"],
+      registryUrls: ["https://api.anaconda.org/package/conda-forge/"],
+    },
+    {
       // An override moves a vulnerable package to a safe version, because
       // Blume brings in an old one. Get the newest version of the same major
       // version.
