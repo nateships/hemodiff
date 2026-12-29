@@ -515,6 +515,8 @@ select what to compare. Drop a file or a folder on each side, or click a side.
 The comparison starts when both sides have something.
 
 - Two files open as a comparison, and two folders open as a list.
+- **Paste** fills the next empty slot with copied text or opens files from
+  the clipboard. You can also press ⌘V.
 - **Merge three files** adds a slot for the base, and asks where to save the
   result.
 - **Git repository…** shows your changes in a repository.

@@ -116,7 +116,7 @@ priv fn hide_list(d: Desk, field: u64, texts: Vec<str>, mut v: ui.View<Msg>) {
 /// A button that is full while it is on.
 priv fn toggle(t: Theme, text: str, on: bool, width: f32, what: SetDo, mut v: ui.View<Msg>) {
     let button = v.style(ui.Style {
-        bg: .Some(if on { t.arterial() } else { t.ground() }), hover_bg: .Some(t.signal().with_alpha(if on { 1.0 } else { 0.2 })), radius: 14.0
+        bg: .Some(if on { t.arterial() } else { t.ground() }), hover_bg: .Some(if on { t.signal() } else { t.rule() }), radius: 7.0, border: .Some(if on { t.arterial() } else { t.rule() }), border_w: 1.0
         color: .Some(if on { t.on_blood() } else { t.text() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
     })
     v.button_box(text, text, .Fixed { pt: width }, .Fixed { pt: 28.0 }, button, .Set { what: what.clone() })
@@ -133,12 +133,12 @@ priv fn segments(t: Theme, key: str, choices: Vec<Choice>, width: f32, mut v: ui
 
 /// The parts of a control: the text of each part, true if it is the current one, and its message.
 fn segment_row(t: Theme, key: str, choices: Vec<(str, bool, Msg)>, width: f32, mut v: ui.View<Msg>) {
-    let frame = v.style(ui.Style { bg: .Some(t.ground()), radius: 14.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0 } })
+    let frame = v.style(ui.Style { bg: .Some(t.ground()), radius: 8.0, border: .Some(t.rule()), border_w: 1.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0 } })
     let part = (width - 4.0) / choices.len().to_f32()
     v.row(key, ui.Box { style: frame, w: .Fixed { pt: width }, h: .Fixed { pt: 28.0 } }) { mut v =>
         for (label, on, msg) in choices {
             let button = v.style(ui.Style {
-                bg: .Some(if on { t.arterial() } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(if on { 1.0 } else { 0.2 })), radius: 12.0
+                bg: .Some(if on { t.arterial() } else { ui.Color.clear() }), hover_bg: .Some(if on { t.signal() } else { t.rule() }), radius: 6.0
                 color: .Some(if on { t.on_blood() } else { t.text() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
             })
             v.button_box(label, label, .Fixed { pt: part }, .Fill, button, msg.clone())

@@ -23,6 +23,11 @@ fn Theme.ground(t: Theme) -> ui.Color { t.pick(0x141318, 0xfffaf5) }
 fn Theme.text(t: Theme) -> ui.Color { t.pick(0xfff4e9, 0x141318) }
 /// The bars.
 fn Theme.raised(t: Theme) -> ui.Color { t.pick(0x1f1d22, 0xf8ebde) }
+/// Opaque colors keep the contrast of fine lines consistent over a tinted change.
+fn Theme.rule(t: Theme) -> ui.Color { t.pick(0x3a383f, 0xe2d8cf) }
+fn Theme.quiet(t: Theme) -> ui.Color { t.pick(0xbab4b1, 0x655e5a) }
+fn Theme.accent(t: Theme, blood: ui.Color) -> ui.Color { mix(blood, t.text(), if t.light { 0.36 } else { 0.4 }) }
+
 /// Text with less importance.
 fn Theme.ash(t: Theme) -> ui.Color { t.pick(0x9d958f, 0x6e645e) }
 fn Theme.signal(t: Theme) -> ui.Color { t.pick(0xff3448, 0xe81739) }
@@ -34,10 +39,10 @@ fn Theme.on_blood(_: Theme) -> ui.Color { ui.Color.from_rgb(0xfff4e9, 1.0) }
 
 /// The strength of the color behind a change. The current change is stronger. A color on ivory looks
 /// weaker than the same color on ink.
-fn Theme.tint(t: Theme, here: bool) -> f32 { if t.light { if here { 0.3 } else { 0.17 } } else if here { 0.22 } else { 0.1 } }
+fn Theme.tint(t: Theme, here: bool) -> f32 { if t.light { if here { 0.24 } else { 0.13 } } else if here { 0.16 } else { 0.065 } }
 
 /// The strength of the color behind a changed word. Dark text needs a weaker color.
-fn Theme.word(t: Theme) -> f32 { if t.light { 0.36 } else { 0.5 } }
+fn Theme.word(t: Theme) -> f32 { if t.light { 0.32 } else { 0.42 } }
 
 fn Theme.mono(t: Theme, pt: f32) -> ui.Font { ui.Font.sized(pt, t.face) }
 

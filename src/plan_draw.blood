@@ -75,14 +75,14 @@ priv fn plan_rows(f: Files, w: f32, h: f32, mut v: ui.View<Msg>) {
         match lines[i] {
             .Space => {}
             .Title { effect, n } => {
-                let _ = v.paint_text(effect_title(effect, n), ui.PaintText { at: ui.Rect.new(EDGE, y + 2.0, room, CELL_H), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: t.text() })
+                let _ = v.paint_text(effect_title(effect, n), ui.PaintText { at: ui.Rect.new(EDGE, y + (ROW_H - CELL_H) / 2.0, room, CELL_H), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: t.text() })
             }
             .File { item, effect } => {
                 let e = p.items[item].clone()
                 let ink = side_ink(t, if effect is .Add { p.from } else { p.from.other() })
                 v.paint_rect(ui.PaintRect { at: ui.Rect.new(EDGE, y, room, ROW_H - 1.0), fill: ink.with_alpha(t.tint(false)) })
                 let name = if e.from == "" { e.path.clone() } else { "${e.at(p.from.other())} → ${e.at(p.from)}" }
-                v.paint_text(name, ui.PaintText { at: ui.Rect.new(EDGE + 14.0, y + 2.0, room - 150.0, CELL_H), font: t.mono(13.0), color: t.text() })
+                v.paint_text(name, ui.PaintText { at: ui.Rect.new(EDGE + 14.0, y + (ROW_H - CELL_H) / 2.0, room - 150.0, CELL_H), font: t.mono(13.0), color: t.text() })
                 // The lines that come and the lines that go on the side that changes.
                 let (come, go) = match p.from { .Left => (e.deleted, e.added), .Right => (e.added, e.deleted) }
                 let count = if e.note != "" { e.note.clone() } else if come > 0 && go > 0 { "+${come} −${go}" } else if come > 0 { "+${come}" } else if go > 0 { "−${go}" } else { "" }

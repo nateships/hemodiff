@@ -51,17 +51,25 @@ fn name_field() -> Pane { Pane.new("Filter by name", "") }
 fn draw_filter(f: Files, g: Geo, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(f.theme.raised()), pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 4.0 } })
     v.row("filter", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FIND_H }, align: .Center, gap: 4.0 }) { mut v =>
-        line_field(f.theme, "field0", f.name, f.typing, std.num.min<f32>(std.num.max<f32>(g.w - 440.0, 100.0), 280.0), 0, false, mut v)
+        let compact = g.w < 540.0
+        let field = if compact { 104.0 } else { std.num.clamp(g.w - 440.0, 120.0, 280.0) }
+        line_field(f.theme, "field0", f.name, f.typing, field, 0, false, mut v)
         v.stack("space", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fill }) { _ => }
         if f.in_git() {
             for i in 0..f.views.len() {
                 let label = f.views[i].label()
-                let width = std.num.min<f32>(v.measure_text(label, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 24.0, 240.0)
+                let share = (g.w - field - 40.0) / f.views.len().to_f32() - 4.0
+                let width = std.num.min<f32>(v.measure_text(label, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 24.0, std.num.min<f32>(share, 240.0))
                 chip_button(f.theme, Chip { label, width, on: i == f.view, msg: .View { n: i } }, mut v)
             }
             return
         }
-        for (label, width, show) in [("Differences", 88.0f32, Kinds.Differences), ("Changed", 68.0f32, Kinds.Changed), ("Only left", 70.0f32, Kinds.LeftOnly), ("Only right", 76.0f32, Kinds.RightOnly), ("All", 40.0f32, Kinds.All)] {
+        let filters = if compact {
+            [("Diff", 42.0f32, Kinds.Differences), ("Changed", 74.0f32, Kinds.Changed), ("Left", 44.0f32, Kinds.LeftOnly), ("Right", 50.0f32, Kinds.RightOnly), ("All", 34.0f32, Kinds.All)]
+        } else {
+            [("Differences", 88.0f32, Kinds.Differences), ("Changed", 68.0f32, Kinds.Changed), ("Only left", 70.0f32, Kinds.LeftOnly), ("Only right", 76.0f32, Kinds.RightOnly), ("All", 40.0f32, Kinds.All)]
+        }
+        for (label, width, show) in filters {
             chip_button(f.theme, Chip { label: label.clone(), width, on: f.show == show, msg: .Show { what: show } }, mut v)
         }
     }

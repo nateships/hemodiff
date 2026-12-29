@@ -1,7 +1,7 @@
 /// The list of files in the window: the state, and what each input does to it.
 namespace hemodiff
 
-pub const ROW_H: f32 = 24.0
+pub const ROW_H: f32 = 30.0
 
 @derive(Copy, Eq)
 pub enum FileState {

@@ -111,6 +111,17 @@ test "a third slot keeps the left and the right file" {
     assert s.paths == ["/l", "/r"]
 }
 
+test "drop targets follow the centered slots and the settings panel" {
+    let d = Desk { app: blank(), starting: true }
+    d.start.on(.Three)
+    let _ = d.fit(1920.0, 820.0, 8.0)
+    assert d.start.slot_at(0.39) == 0 && d.start.slot_at(0.5) == 1 && d.start.slot_at(0.61) == 2
+    d.start.on(.Three)
+    d.panel = true
+    let _ = d.fit(1000.0, 600.0, 8.0)
+    assert d.start.slot_at(0.3) == 0 && d.start.slot_at(0.42) == 1
+}
+
 test "a recent comparison with no files goes out of the list" {
     provide { std.sys.MemFs, FakeTrash, std.sys.Env.Test, ui.desktop.Host.Memory } {
         std.sys.Env.TestControl.set("HOME", "/me")

@@ -14,7 +14,7 @@ pub fn draw_files(f: Files, g: Geo, hides: bool, mut v: ui.View<Msg>) {
         let bar = v.style(ui.Style { bg: .Some(f.theme.raised()) })
         v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
             title_of(f.theme, f.left, pack_note(f, 0), f.theme.venous(), false, 0, LIGHTS, g.pane_w() + g.gutter_w(), mut v)
-            title_of(f.theme, f.right, pack_note(f, 1), f.theme.arterial(), false, 1, 0.0, g.pane_w() + g.gutter_w(), mut v)
+            title_of(f.theme, f.right, pack_note(f, 1), f.theme.arterial(), false, 1, 0.0, g.pane_w() + g.map_w(), mut v)
         }
         draw_filter(f, g, mut v)
         let clip = v.style(ui.Style { clip_children: true })
@@ -78,7 +78,7 @@ priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
             let r = f.rows[i].clone()
             let y = f.row_y(i)
             let here = f.lit(i)
-            let x = 14.0 + r.depth.to_f32() * INDENT
+            let x = if width < 240.0 { 8.0 + r.depth.to_f32() * 12.0 } else { 14.0 + r.depth.to_f32() * INDENT }
             let .Some(at) = r.entry else {
                 if here { v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: f.theme.text().with_alpha(0.08) }) }
                 folder(f, r, s, x, y, width, mut v)
@@ -94,10 +94,21 @@ priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
                 v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, width, BAND), fill: f.theme.text().with_alpha(0.08) })
             }
             let color = if e.differs() { f.theme.text() } else { f.theme.ash() }
+            if here {
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, 3.0, BAND), fill: entry_ink(f.theme, e, s) })
+            }
+            if width >= 200.0 {
+                let line = if e.differs() { f.theme.accent(entry_ink(f.theme, e, s)) } else { f.theme.ash() }
+                let top = y + (ROW_H - 14.0) / 2.0
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, top, 11.0, 14.0), radius: 2.0, fill: ui.Color.clear(), border_w: 1.2, border_color: line })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 3.0, top + 4.0, 5.0, 1.0), fill: line })
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 3.0, top + 7.0, 3.0, 1.0), fill: line })
+            }
             // Keep space for the detail on the right. A long name ends with an ellipsis.
-            let space = width - x - INDENT - (if e.note == "" { 70.0 } else { width / 2.0 })
+            let text_x = x + (if width >= 200.0 { 21.0 } else { 0.0 })
+            let space = width - text_x - (if e.note != "" { width / 2.0 } else if width < 240.0 { 42.0 } else { 70.0 })
             let name = if s is .Left && e.from != "" { e.from.clone() } else { r.name.clone() }
-            v.paint_text(name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + (ROW_H - CELL_H) / 2.0, std.num.max<f32>(space, 24.0), CELL_H), font: f.theme.mono(13.0), color })
+            v.paint_text(name, ui.PaintText { at: ui.Rect.new(text_x, y + (ROW_H - CELL_H) / 2.0, std.num.max<f32>(space, 24.0), CELL_H), font: f.theme.mono(13.0), color })
             detail(f.theme, e, s, y, width, mut v)
         }
     }
@@ -105,10 +116,16 @@ priv fn column(f: Files, g: Geo, s: Side, first: u64, last: u64, mut v: ui.View<
 
 priv fn folder(f: Files, r: Row, s: Side, x: f32, y: f32, width: f32, mut v: ui.View<Msg>) {
     let closed = f.closed.contains(r.path)
-    v.paint_text(if closed { "▸" } else { "▾" }, ui.PaintText { at: ui.Rect.new(x, y + 2.0, INDENT, CELL_H), font: ui.Font.sized(17.0, ui.FACE_REGULAR), color: f.theme.ash() })
-    v.paint_text(r.name, ui.PaintText { at: ui.Rect.new(x + INDENT, y + 2.0, width, CELL_H), font: f.theme.mono(13.0), color: f.theme.text() })
+    let top = y + (ROW_H - CELL_H) / 2.0
+    let ink = f.theme.quiet()
+    v.paint_text(if closed { "▸" } else { "▾" }, ui.PaintText { at: ui.Rect.new(x, top, INDENT, CELL_H), font: ui.Font.sized(17.0, ui.FACE_REGULAR), color: ink })
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 16.0, top + 4.0, 7.0, 5.0), radius: 1.5, fill: ink })
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 16.0, top + 6.0, 15.0, 10.0), radius: 2.0, fill: ink })
+    let summary = closed && r.changes > 0 && s is .Right && width > 240.0
+    let space = width - x - 54.0 - (if summary { 104.0 } else { 0.0 })
+    v.paint_text(r.name, ui.PaintText { at: ui.Rect.new(x + 39.0, top, std.num.max<f32>(space, 0.0), CELL_H), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: f.theme.text() })
     // The files of a closed folder do not show, so show their number.
-    if closed && r.changes > 0 && s is .Right { right_text("${r.changes} different", f.theme.ash(), 14.0, y, width, mut v) }
+    if summary { right_text("${r.changes} different", f.theme.ash(), 14.0, y, width, mut v) }
 }
 
 /// The number of lines that are only on this side, or the reason why there is no number.
@@ -116,11 +133,11 @@ priv fn detail(t: Theme, e: Entry, s: Side, y: f32, width: f32, mut v: ui.View<M
     if !e.differs() { return }
     if e.note != "" { if s is .Right || !e.has(.Right) { right_text(e.note, t.ash(), 14.0, y, width, mut v) }; return }
     let n = match s { .Left => e.deleted, .Right => e.added }
-    if n > 0 { right_text("${match s { .Left => "−", .Right => "+" }}${n}", t.text(), 14.0, y, width, mut v) }
+    if n > 0 { right_text("${match s { .Left => "−", .Right => "+" }}${n}", t.accent(side_ink(t, s)), 14.0, y, width, mut v) }
 }
 
 fn right_text(text: str, color: ui.Color, inset: f32, y: f32, width: f32, mut v: ui.View<Msg>) {
-    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(width / 2.0, y + 2.0, width / 2.0 - inset, CELL_H), font: ui.Font.aligned(12.0, ui.FACE_MONO, .Right), color })
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(width / 2.0, y + (ROW_H - CELL_H) / 2.0, width / 2.0 - inset, CELL_H), font: ui.Font.aligned(12.0, ui.FACE_MONO, .Right), color })
 }
 
 /// The vessels and the buttons between the two folders.
@@ -152,7 +169,7 @@ priv fn joints(f: Files, g: Geo, first: u64, last: u64, mut v: ui.View<Msg>) {
                     let (x, y) = f.badge_at(Badge { chunk: i, from })
                     let has = if f.rows[i].entry is .Some(at) { f.entries[at].has(from) } else { true }
                     let icon: Icon = if !has { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
-                    icon.paint(mut c, x, y, 12.0, f.theme.text())
+                    icon.paint(mut c, x, y, 13.0, if f.hover == .Some(Badge { chunk: i, from }) { f.theme.on_blood() } else { f.theme.text() })
                 }
             })
         }
@@ -168,7 +185,7 @@ priv fn row_buttons(f: Files, row: u64, e: Entry, mut v: ui.View<Msg>) {
         let b = Badge { chunk: row, from }
         let (x, y) = f.badge_at(b)
         let blood = entry_ink(f.theme, e, if e.has(from) { from } else { from.other() })
-        change_button(x, y, if f.hover == .Some(b) { blood } else { f.theme.ground() }, f.theme.text().with_alpha(if row == f.at { 0.55 } else { 0.28 }), mut v)
+        change_button(x, y, if f.hover == .Some(b) { blood } else { f.theme.ground() }, if row == f.at { f.theme.accent(blood) } else { f.theme.rule() }, mut v)
     }
 }
 

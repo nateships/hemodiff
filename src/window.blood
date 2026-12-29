@@ -237,7 +237,12 @@ fn Desk.geo(d: Desk) -> Geo { if d.listing { d.files.geo } else { d.app.geo } }
 /// Use the size of the window. Returns true if it is new.
 fn Desk.fit(mut d: Desk, w: f32, h: f32, cell_w: f32) -> bool {
     let g = d.geo_in(w, h, cell_w)
-    if d.starting || g == d.geo() { return false }
+    if d.starting {
+        d.start.window_w = w
+        d.start.view_w = g.w
+        return false
+    }
+    if g == d.geo() { return false }
     if d.listing { d.files.geo = g; d.files.scroll(0.0) } else { d.app.fit(g); d.app.scroll_by(0.0) }
     true
 }

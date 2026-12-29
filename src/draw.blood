@@ -7,7 +7,7 @@ namespace hemodiff
 /// Thus the header has no buttons of its own.
 pub const HEADER_H: f32 = 32.0
 pub const LIGHTS: f32 = 76.0
-pub const FOOTER_H: f32 = 32.0
+pub const FOOTER_H: f32 = 40.0
 
 /// The color of a text. The result of a merge has neither blood.
 priv fn blood_of(a: App, p: u64) -> ui.Color {
@@ -122,7 +122,7 @@ priv fn find_bar(a: App, g: Geo, mut v: ui.View<Msg>) {
 
 priv fn word_button(t: Theme, key: str, label: str, width: f32, move msg: Msg, mut v: ui.View<Msg>) {
     let button = v.style(ui.Style {
-        bg: .Some(t.ground()), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 13.0, color: .Some(t.text())
+        bg: .Some(t.ground()), hover_bg: .Some(t.rule()), radius: 7.0, border: .Some(t.rule()), border_w: 1.0, color: .Some(t.text())
         font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
     })
     v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: 26.0 }, button, move msg)
@@ -143,11 +143,14 @@ fn line_field(t: Theme, key: str, p: Pane, has_keys: bool, width: f32, field: u6
         let cell_w = v.measure_text(TEN, ui.Font.sized(13.0, ui.FACE_MONO)) / 10.0
         let caret = p.caret_column().to_f32() * cell_w
         let shift = std.num.max<f32>(caret - (width - FIELD_PAD * 2.0 - 2.0), 0.0)
-        let ring = if has_keys { t.signal() } else { t.text().with_alpha(0.16) }
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), radius: height / 2.0, fill: t.ground(), border_w: 1.0, border_color: ring })
+        let ring = if has_keys { t.signal() } else { t.rule() }
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), radius: 7.0, fill: t.ground(), border_w: 1.0, border_color: ring })
         v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v =>
+            let search = line.len == 0 && !has_keys && !hides && field == 0
             if line.len == 0 {
-                v.paint_text(p.name, ui.PaintText { at: ui.Rect.new(FIELD_PAD + 4.0, y, width, CELL_H), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: t.ash() })
+                let x = if search { 30.0 } else { FIELD_PAD }
+                let placeholder = if width < 130.0 && p.name == "Filter by name" { "Filter" } else { p.name.clone() }
+                v.paint_text(placeholder, ui.PaintText { at: ui.Rect.new(x, y, width - x - 4.0, CELL_H), font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: t.ash() })
             }
             if has_keys {
                 let r = p.range()
@@ -157,6 +160,9 @@ fn line_field(t: Theme, key: str, p: Pane, has_keys: bool, width: f32, field: u6
                 v.paint_rect(ui.PaintRect { at: ui.Rect.new(FIELD_PAD + caret - shift, y + 2.0, 2.0, CELL_H - 4.0), fill: t.text(), radius: 1.0 })
             }
             text_line(Theme { light: t.light }, line, [], p.tab, FIELD_PAD - shift, y, cell_w, width, mut v)
+            if search {
+                v.canvas_static("search", ui.Size { w: width, h: height }, |mut c| { Icon.Search.paint(mut c, 15.0, height / 2.0, 15.0, t.ash()) })
+            }
         }
         v.on_input { move e =>
             match e.kind {
@@ -173,7 +179,10 @@ fn line_field(t: Theme, key: str, p: Pane, has_keys: bool, width: f32, field: u6
 priv fn header(a: App, g: Geo, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(a.theme.raised()) })
     v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H } }) { mut v =>
-        for p in 0..g.panes { title(a, p, if p == 0 { LIGHTS } else { 0.0 }, g.pane_w() + g.gutter_w(), mut v) }
+        for p in 0..g.panes {
+            let width = g.pane_w() + (if p + 1 == g.panes { g.map_w() } else { g.gutter_w() })
+            title(a, p, if p == 0 { LIGHTS } else { 0.0 }, width, mut v)
+        }
     }
 }
 
@@ -181,12 +190,12 @@ priv fn header(a: App, g: Geo, mut v: ui.View<Msg>) {
 fn step_button(t: Theme, key: str, label: str, icon: Icon, move msg: Msg, mut v: ui.View<Msg>) {
     let side: f32 = 24.0
     let button = v.style(ui.Style {
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: side / 2.0
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(t.rule()), radius: 6.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     v.stack(key, ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
         v.button_box("action", label, .Fill, .Fill, button, move msg)
-        v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 14.0, t.text()) })
+        v.canvas_static("icon", ui.Size { w: side, h: side }, |mut c| { icon.paint(mut c, side / 2.0, side / 2.0, 16.0, t.text()) })
     }
 }
 
@@ -216,20 +225,42 @@ fn title_of(t: Theme, name: str, state: str, blood: ui.Color, full: bool, p: u64
     let dir = name[0..at].clone()
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("title${p}", ui.Box { style: clip, w: .Fixed { pt: width }, h: .Fill }) { mut v =>
-        v.paint_rect(ui.PaintRect {
-            at: ui.Rect.new(inset + 14.0, HEADER_H / 2.0 - 5.0, 10.0, 10.0), radius: 5.0
-            fill: if full { blood } else { blood.with_alpha(0.18) }, border_w: 1.5, border_color: blood
-        })
-        let x = inset + 34.0
+        let side = if blood == t.text() { "Result" } else if p == 0 { "Left" } else { "Right" }
+        let accent = t.accent(blood)
+        let x = inset + 12.0
+        let label = ui.Font.sized(11.0, ui.FACE_SEMIBOLD)
+        let small = ui.Font.sized(12.0, ui.FACE_MEDIUM)
         let line = ui.Font.sized(13.0, ui.FACE_REGULAR)
         let strong = ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
-        let whole = v.measure_text(dir, line) + v.measure_text(leaf, strong) + v.measure_text(state, line)
-        if x + whole + 24.0 > width { dir = "" }
-        for (text, font, color) in [(dir, line, t.ash()), (leaf, strong, t.text()), (state.clone(), line, blood)] {
-            if text.len == 0 { continue }
-            let w = v.measure_text(text, font)
-            v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, (HEADER_H - CELL_H) / 2.0, w + 4.0, CELL_H), font, color })
-            x += w + (if text.ends_with("/") { 0.0 } else { 10.0 })
+        let state_w = if state == "" { 0.0 } else { v.measure_text(state, small) + 12.0 }
+        let side_w = v.measure_text(side, label) + 28.0
+        let leaf_w = v.measure_text(leaf, strong)
+        let cy = HEADER_H / 2.0
+        let room = width - x - 12.0
+        let wide = room >= side_w + 12.0 + leaf_w + state_w
+        if wide {
+            let bg = mix(t.raised(), blood, if blood == t.text() { 0.06 } else { 0.14 })
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, cy - 10.0, side_w, 20.0), radius: 6.0, fill: bg })
+            v.paint_text(side, ui.PaintText { at: ui.Rect.new(x + 20.0, cy - 10.0, side_w - 18.0, 20.0), font: label, color: accent })
+        }
+        // Hollow for a saved file, solid for an unsaved edit.
+        v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(x + 7.0, cy - 3.5, 7.0, 7.0), radius: 3.5
+            fill: if full { accent } else { ui.Color.clear() }, border_w: 1.25, border_color: accent
+        })
+        x += if wide { side_w + 10.0 } else { 22.0 }
+        let available = width - x - 12.0
+        let show_state = state != "" && available >= state_w + 50.0
+        let space = std.num.max<f32>(available - (if show_state { state_w } else { 0.0 }), 0.0)
+        let dir_w = v.measure_text(dir, line)
+        if dir_w > 0.0 && dir_w + leaf_w <= space {
+            v.paint_text(dir, ui.PaintText { at: ui.Rect.new(x, cy - 10.0, dir_w + 3.0, CELL_H), font: line, color: t.quiet() })
+            x += dir_w
+        }
+        let used = std.num.min<f32>(space, leaf_w)
+        v.paint_text(leaf, ui.PaintText { at: ui.Rect.new(x, cy - 10.0, used + 2.0, CELL_H), font: strong, color: t.text() })
+        if show_state {
+            let _ = v.paint_text(state, ui.PaintText { at: ui.Rect.new(x + used + 10.0, cy - 10.0, state_w, CELL_H), font: small, color: if full { accent } else { t.quiet() } })
         }
     }
 }
@@ -258,7 +289,7 @@ priv fn pane(a: App, g: Geo, p: u64, mut v: ui.View<Msg>) {
                     v.paint_text(if a.hex { place_text(a.panes[p].places[r.line], digits) } else { "${r.line + 1}" }, ui.PaintText {
                         at: ui.Rect.new(0.0, a.row_y(p, r.row), number_w - 12.0, g.cell_h)
                         font: ui.Font.aligned(a.theme.size * 0.85, a.theme.face, .Right)
-                        color: if a.active == p && r.line == here { a.theme.text() } else { a.theme.ash().with_alpha(0.75) }
+                        color: if a.active == p && r.line == here { a.theme.text() } else { a.theme.ash() }
                     })
                 }
                 if a.head && a.top(p) > 0.0 { names(a.theme, g, "", 0.0, number_w, mut v) }
@@ -284,7 +315,9 @@ priv fn backs(a: App, g: Geo, link: u64, s: Side, mut v: ui.View<Msg>) {
             let ink = chunk_ink(a, link, i, s.other())
             v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0 - 1.0, g.pane_w(), 2.0), fill: ink.with_alpha(if here { 0.9 } else { 0.5 }) })
         } else {
-            v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, g.pane_w(), y1 - y0), fill: chunk_ink(a, link, i, s).with_alpha(a.theme.tint(here)) })
+            let ink = chunk_ink(a, link, i, s)
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, g.pane_w(), y1 - y0), fill: ink.with_alpha(a.theme.tint(here)) })
+            if here { v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y0, 3.0, y1 - y0), fill: ink }) }
         }
     }
 }
@@ -449,7 +482,7 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
             let (x, y) = a.badge_at(b)
             if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
             let blood = chunk_ink(a, link, i, if a.links[link].chunks[i].len(from) == 0 { from.other() } else { from })
-            let line = if a.links[link].open[i] { a.theme.plasma() } else { a.theme.text().with_alpha(if a.current == .Some(a.links[link].band[i]) { 0.55 } else { 0.28 }) }
+            let line = if a.links[link].open[i] { a.theme.plasma() } else { if a.current == .Some(a.links[link].band[i]) { a.theme.accent(blood) } else { a.theme.rule() } }
             change_button(x, y, if a.hover == .Some(b) { blood } else { a.theme.ground() }, line, mut v)
         }
     }
@@ -462,7 +495,7 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
                 let (x, y) = a.badge_at(Badge { link, chunk: i, from })
                 if y < -BUTTON_H || y > g.h + BUTTON_H { continue }
                 let icon: Icon = if a.links[link].chunks[i].len(from) == 0 { .Remove } else if from is .Left { .CopyRight } else { .CopyLeft }
-                icon.paint(mut c, x, y, 12.0, a.theme.text())
+                icon.paint(mut c, x, y, 13.0, if a.hover == .Some(Badge { link, chunk: i, from }) { a.theme.on_blood() } else { a.theme.text() })
             }
         })
     }
@@ -470,7 +503,7 @@ priv fn badges(a: App, g: Geo, link: u64, mut v: ui.View<Msg>) {
 
 /// The shape of one button, with its center at `x`, `y`.
 fn change_button(x: f32, y: f32, fill: ui.Color, line: ui.Color, mut v: ui.View<Msg>) {
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, y - BUTTON_H / 2.0, BUTTON_W, BUTTON_H), radius: BUTTON_H / 2.0, fill, border_w: 1.0, border_color: line })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - BUTTON_W / 2.0, y - BUTTON_H / 2.0, BUTTON_W, BUTTON_H), radius: 6.0, fill, border_w: 1.0, border_color: line })
 }
 
 /// One strip for each text. A strip has the full text, and its marks are the changes in that text.
@@ -526,7 +559,7 @@ fn strip_mark(g: Geo, y: f32, h: f32, ink: ui.Color, mut v: ui.View<Msg>) {
 
 /// The part of the text that the window shows.
 fn strip_view(t: Theme, y: f32, h: f32, mut v: ui.View<Msg>) {
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.5, y, STRIP - 1.0, std.num.max<f32>(h, 8.0)), radius: 4.0, fill: t.text().with_alpha(0.04), border_w: 1.0, border_color: t.text().with_alpha(0.3) })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.5, y, STRIP - 1.0, std.num.max<f32>(h, 8.0)), radius: 4.0, fill: t.text().with_alpha(0.025), border_w: 1.0, border_color: t.text().with_alpha(0.14) })
 }
 
 /// `hides` is true if the settings have text to ignore.
@@ -561,10 +594,11 @@ fn hide_chip(on: bool) -> Chip { Chip { label: "Ignore text", width: 84.0, on, m
 
 fn chip_button(t: Theme, c: Chip, mut v: ui.View<Msg>) {
     let chip = v.style(ui.Style {
-        bg: .Some(if c.on { t.text().with_alpha(0.14) } else { ui.Color.clear() }), hover_bg: .Some(t.signal().with_alpha(0.3)), radius: 11.0
-        color: .Some(if c.on { t.text() } else { t.ash() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
+        bg: .Some(if c.on { t.ground() } else { ui.Color.clear() }), hover_bg: .Some(t.rule()), radius: 7.0
+        border: .Some(if c.on { t.rule() } else { ui.Color.clear() }), border_w: 1.0
+        color: .Some(if c.on { t.text() } else { t.quiet() }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center)
     })
-    v.button_box(c.label, c.label, .Fixed { pt: c.width }, .Fixed { pt: 22.0 }, chip, c.msg.clone())
+    v.button_box(c.label, c.label, .Fixed { pt: c.width }, .Fixed { pt: 26.0 }, chip, c.msg.clone())
 }
 
 /// The words of the bar at the bottom.
@@ -584,16 +618,17 @@ fn foot(t: Theme, g: Geo, move f: Foot, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(t.raised()), pad: ui.Insets { left: 18.0, top: 0.0, right: 10.0, bottom: 0.0 } })
     let note = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let keys = v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    let middle = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center) })
+    let steps = v.style(ui.Style { bg: .Some(t.ground()), radius: 8.0, border: .Some(t.rule()), border_w: 1.0 })
+    let middle = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center) })
     let chips_w: f32 = 24.0
-    for c in f.chips { chips_w += c.width + 4.0 }
+    if g.w >= 700.0 { for c in f.chips { chips_w += c.width + 4.0 } }
     // The steps are in the middle if the options leave space for that.
     let options_w: ui.Sizing = if chips_w > (g.w - 218.0) / 2.0 { .Fixed { pt: chips_w } } else { .Fill }
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center }) { mut v =>
         // A narrow window has no space for the keys.
         if f.note == "" { v.text_box("keys", if g.w < 1100.0 { "" } else { key_names(f.keys) }, .Fill, .Hug, keys) }
         else { v.text_box("note", key_names(f.note), .Fill, .Hug, note) }
-        v.row("changes", ui.Box { w: .Fixed { pt: 190.0 }, h: .Fill, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+        v.row("changes", ui.Box { style: steps, w: .Fixed { pt: 190.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
             step_button(t, "previous", "Previous ${f.step}", .Previous, .Step { n: -1 }, mut v)
             v.text_box("count", f.count, .Fixed { pt: 120.0 }, .Hug, middle)
             step_button(t, "next", "Next ${f.step}", .Next, .Step { n: 1 }, mut v)
