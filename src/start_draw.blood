@@ -2,33 +2,35 @@
 /// and a vessel joins them. The base of a merge is ivory.
 namespace hemodiff
 
-priv const MARGIN: f32 = 44.0
-priv const SLOT_TOP: f32 = 40.0
-priv const RECENT_ROW: f32 = 34.0
-priv const CARD_H: f32 = 48.0
+priv const RECENT_ROW: f32 = 40.0
+priv const CARD_H: f32 = 56.0
+priv const LIST_HEAD: f32 = 36.0
 
 /// `typing` is true while a field of the settings has the keys.
 pub fn draw_start(s: Start, w: f32, typing: bool, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(s.theme.ground()) })
     let area = v.height() - HEADER_H - FOOTER_H
-    let slot_h = std.num.min<f32>(std.num.max<f32>(area * 0.42, 150.0), 300.0)
+    let width = start_width(w)
+    let slot_h = std.num.clamp(area * 0.36, 114.0, 244.0)
+    let top = if s.recent.is_empty() { std.num.max<f32>((area - slot_h - 144.0) * 0.4, 12.0) } else { std.num.clamp(area * 0.075, 12.0, 64.0) }
     v.col("root", ui.Box { style: root, w: .Fixed { pt: w }, h: .Fill }) { mut v =>
-        let bar = v.style(ui.Style { bg: .Some(s.theme.raised()), color: .Some(s.theme.ash()), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) })
+        let bar = v.style(ui.Style { bg: .Some(s.theme.raised()) })
         v.row("header", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: HEADER_H }, align: .Center }) { mut v =>
-            v.text_box("name", "hemodiff", .Fill, .Hug, v.style(ui.Style { color: .Some(s.theme.ash()), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) }))
+            v.text_box("name", "hemodiff", .Fill, .Hug, v.style(ui.Style { color: .Some(s.theme.quiet()), font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center) }))
         }
-        v.col("area", ui.Box { w: .Fill, h: .Fixed { pt: area } }) { mut v =>
-            v.stack("top", ui.Box { w: .Fill, h: .Fixed { pt: SLOT_TOP } }) { _ => }
-            slots(s, w, slot_h, mut v)
-            v.stack("middle", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 } }) { _ => }
-            actions(s, mut v)
-            v.stack("low", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 } }) { _ => }
-            let left = area - SLOT_TOP - slot_h - 22.0 - 30.0 - 26.0
-            // A low window has no space for the card.
-            let card = s.card && left >= CARD_H + 20.0
-            let list_h = if card { left - CARD_H - 20.0 } else { left }
-            v.stack("recents", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v => recents(s, w, list_h, mut v) }
-            if card { git_card(s, w, mut v) }
+        v.row("area", ui.Box { w: .Fill, h: .Fixed { pt: area }, justify: .Center }) { mut v =>
+            v.col("content", ui.Box { w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+                v.stack("top", ui.Box { w: .Fill, h: .Fixed { pt: top } }) { _ => }
+                actions(s, width, mut v)
+                v.stack("middle", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 } }) { _ => }
+                slots(s, width, slot_h, mut v)
+                v.stack("low", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 } }) { _ => }
+                let left = area - top - 34.0 - 20.0 - slot_h - 26.0
+                let card = s.card && left >= CARD_H + 20.0 && width >= 400.0
+                let list_h = if card { left - CARD_H - 20.0 } else { left }
+                v.stack("recents", ui.Box { w: .Fill, h: .Fixed { pt: list_h } }) { mut v => recents(s, width, list_h, mut v) }
+                if card { git_card(s, width, mut v) }
+            }
         }
         // The keys go to the field. Without a field, the keys of the start screen work.
         if typing {
@@ -81,20 +83,19 @@ priv fn short_path(s: Start, path: str, font: ui.Font, width: f32, mut v: ui.Vie
 
 priv fn slots(s: Start, w: f32, h: f32, mut v: ui.View<Msg>) {
     let n = s.paths.len()
-    let gap: f32 = if n == 3 { MERGE_GUTTER } else { GUTTER }
-    let width = (w - MARGIN * 2.0 - gap * (n - 1).to_f32()) / n.to_f32()
+    let gap = slot_gap(w, n)
+    let width = (w - gap * (n - 1).to_f32()) / n.to_f32()
     v.row("slots", ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v =>
-        v.stack("margin", ui.Box { w: .Fixed { pt: MARGIN }, h: .Fill }) { _ => }
         for i in 0..n {
             if i > 0 {
                 // The vessel is narrow in the middle. It gets its full color when both sides have a
                 // file.
-                let alpha: f32 = if s.paths[i - 1] != "" && s.paths[i] != "" { 0.6 } else { 0.2 }
+                let alpha: f32 = if s.paths[i - 1] != "" && s.paths[i] != "" { 0.45 } else { 0.13 }
                 let from = slot_ink(s, i - 1).with_alpha(alpha * strength(s, i - 1))
                 let to = slot_ink(s, i).with_alpha(alpha * strength(s, i))
                 let middle = mix(from, to, 0.5)
-                v.stack("out${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, 0.0, h * 0.24, h * 0.76, h * 0.42, h * 0.58, from, middle, mut v) }
-                v.stack("in${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, 0.0, h * 0.42, h * 0.58, h * 0.24, h * 0.76, middle, to, mut v) }
+                v.stack("out${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, 0.0, h * 0.34, h * 0.66, h * 0.46, h * 0.54, from, middle, mut v) }
+                v.stack("in${i}", ui.Box { w: .Fixed { pt: gap / 2.0 }, h: .Fill }) { mut v => vessel(gap / 2.0, 0.0, h * 0.46, h * 0.54, h * 0.34, h * 0.66, middle, to, mut v) }
             }
             slot(s, i, width, h, mut v)
         }
@@ -102,85 +103,149 @@ priv fn slots(s: Start, w: f32, h: f32, mut v: ui.View<Msg>) {
 }
 
 priv fn slot(s: Start, i: u64, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let t = s.theme
     let blood = slot_ink(s, i)
+    let accent = t.accent(blood)
     let path = s.paths[i].clone()
     let full = path != ""
     let over = s.over == .Some(i)
     let name = if s.merges() { ["Left", "Base", "Right"][i] } else { ["Left", "Right"][i] }
-    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(blood.with_alpha(0.1)), radius: 18.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR) })
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(blood.with_alpha(0.035)), radius: 16.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR) })
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("slot${i}", ui.Box { style: clip, w: .Fixed { pt: w }, h: .Fill }) { mut v =>
+        let base = mix(t.ground(), t.raised(), 0.45)
+        let fill = mix(base, blood, (if over { 0.24 } else if full { 0.16 } else { 0.085 }) * strength(s, i))
+        let border = mix(fill, blood, (if over { 1.0 } else if full { 0.8 } else { 0.52 }) * strength(s, i))
         v.paint_rect(ui.PaintRect {
-            at: ui.Rect.new(1.0, 1.0, w - 2.0, h - 2.0), radius: 18.0
-            fill: blood.with_alpha((if over { 0.3 } else if full { 0.16 } else { 0.07 }) * strength(s, i))
-            border_w: if over { 2.5 } else { 1.5 }, border_color: blood.with_alpha((if full || over { 0.9 } else { 0.4 }) * strength(s, i))
+            at: ui.Rect.new(1.0, 1.0, w - 2.0, h - 2.0), radius: 16.0, fill
+            border_w: if over { 2.5 } else { 1.0 }, border_color: border
         })
         v.button_box("pick", "${name}: ${if full { if s.is_pasted(path) { "copied text" } else { path.clone() } } else { "select a file or a folder" }}", .Fill, .Fill, clear, .Begin { what: .Ask { ask: .Pick { slot: i } } })
         // A box paints below its children, so the words need a box after the button.
         v.stack("words", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            // The drop is the same as in the title of a comparison: hollow, or full with a file.
-            let y = h / 2.0 - 58.0
-            v.paint_rect(ui.PaintRect {
-                at: ui.Rect.new(w / 2.0 - 17.0, y, 34.0, 34.0), radius: 17.0
-                fill: if full { blood } else { blood.with_alpha(0.18) }, border_w: 2.0, border_color: blood
-            })
-            let title = if full { s.name_of(path) } else { name.clone() }
+            let compact = h < 184.0 || w < 214.0
             let small = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center)
-            let detail = if over { "Drop it here" } else if s.is_pasted(path) { "Copied text" } else if full { short_path(s, parent_of(path), small, w - 40.0, mut v) } else { if std.os.linux() { "Drop a file or a folder, or click for a file" } else { "Drop a file or a folder, or click" } }
-            v.paint_text(title, ui.PaintText { at: ui.Rect.new(16.0, y + 52.0, w - 32.0, 24.0), font: ui.Font.aligned(17.0, ui.FACE_SEMIBOLD, .Center), color: s.theme.text() })
-            v.paint_text(detail, ui.PaintText { at: ui.Rect.new(16.0, y + 80.0, w - 32.0, 20.0), font: small, color: s.theme.ash() })
-            // The last child, because the box paints nothing after a canvas.
-            if !full {
-                v.canvas_static("plus", ui.Size { w, h }, |mut c| { Icon.Add.paint(mut c, w / 2.0, y + 17.0, 18.0, s.theme.text()) })
+            let title = if full { s.name_of(path) } else if compact { name.clone() } else if s.merges() { "Drop a file" } else { "Drop a file or folder" }
+            let detail = if over { "Drop it here" } else if s.is_pasted(path) { "Copied text" } else if full { short_path(s, parent_of(path), small, w - 28.0, mut v) }
+                else if w < 172.0 { "Choose…" } else if std.os.linux() { "Click to select a file" } else { "Click to browse" }
+            let cy = h / 2.0
+            let y = cy + (if compact { 0.0 } else { 26.0 })
+            if !compact || full {
+                v.paint_rect(ui.PaintRect { at: ui.Rect.new(18.0, 20.0, 8.0, 8.0), radius: 4.0, fill: if full { accent } else { fill }, border_w: 1.5, border_color: accent })
+                v.paint_text(name, ui.PaintText { at: ui.Rect.new(34.0, 14.0, w - 38.0, CELL_H), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: accent })
+            }
+            v.paint_text(title, ui.PaintText { at: ui.Rect.new(10.0, y, w - 20.0, 24.0), font: ui.Font.aligned(if compact { 15.0 } else { 18.0 }, ui.FACE_SEMIBOLD, .Center), color: t.text() })
+            v.paint_text(detail, ui.PaintText { at: ui.Rect.new(10.0, y + 28.0, w - 20.0, CELL_H), font: small, color: if full { t.quiet() } else { accent } })
+            if !compact || !full {
+                slot_art(t, w, h, blood, fill, compact, full, mut v)
             }
         }
     }
 }
 
-/// The buttons below the slots.
-priv fn actions(s: Start, mut v: ui.View<Msg>) {
-    v.row("actions", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+/// A pair of sheets with the line that changes. The badge follows the state of the slot.
+priv fn slot_art(t: Theme, w: f32, h: f32, ink: ui.Color, fill: ui.Color, compact: bool, full: bool, mut v: ui.View<Msg>) {
+    let x = std.f32.round(w / 2.0)
+    let y = std.f32.round(h / 2.0) - 26.0
+    let bright = t.accent(ink)
+    if !compact {
+        let back = mix(fill, ink, 0.32)
+        let front = mix(t.ground(), ink, 0.12)
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 14.0, y - 33.0, 44.0, 54.0), radius: 8.0, fill: back, border_w: 1.0, border_color: mix(back, bright, 0.38) })
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 28.0, y - 22.0, 46.0, 54.0), radius: 8.0, fill: front, border_w: 1.5, border_color: bright })
+        for (dy, len) in [(-9.0f32, 14.0f32), (0.0, 26.0), (9.0, 20.0), (18.0, 24.0)] {
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 18.0, y + dy, len, 3.0), radius: 1.5, fill: if dy == 0.0 { bright } else { mix(front, bright, 0.46) } })
+        }
+    }
+    let cx = if compact { x } else { x + 18.0 }
+    let cy = if compact { y } else { y + 24.0 }
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(cx - 15.0, cy - 15.0, 30.0, 30.0), radius: 15.0, fill: ink, border_w: 2.0, border_color: fill })
+    let icon: Icon = if full { .Check } else { .Add }
+    let on = if ink == t.text() { t.ground() } else { t.on_blood() }
+    v.canvas_static("badge", ui.Size { w, h }, |mut c| { icon.paint(mut c, cx, cy, 18.0, on) })
+}
+
+/// The title and actions share one row. When the settings take most of the space,
+/// keep the actions available and let the title go first.
+priv fn actions(s: Start, w: f32, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let narrow = w < 620.0
+    let label = if s.repo == "" { "Git repository…" } else { "Git changes in ${leaf_of(s.repo)}" }
+    let git_w = std.num.clamp(v.measure_text(label, ui.Font.sized(13.0, ui.FACE_MEDIUM)) + 52.0, 154.0, 230.0)
+    let extra: f32 = (if s.full() { 110.0 } else { 0.0 }) + (if std.os.linux() { 116.0 } else { 0.0 })
+    let room = w - extra - git_w - 182.0
+    v.row("actions", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+        if room >= 228.0 {
+            let heading = v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(24.0, ui.FACE_SEMIBOLD) })
+            v.text_box("mode", if s.merges() { "Three-way merge" } else { "New comparison" }, .Fill, .Hug, heading)
+        }
+        if room >= 330.0 && !s.full() {
+            action_button(t, "paste", "Paste", .Paste, 88.0, .Ask { ask: .PasteFiles }, mut v)
+        }
+        let mode: Icon = if s.merges() { .Compare } else { .Merge }
+        let change = if s.merges() { if narrow { "Two files" } else { "Compare two files" } } else if narrow { "Three files" } else { "Merge three files" }
+        action_button(t, "three", change, mode, if narrow { 0.0 } else { 168.0 }, .Three, mut v)
+        if std.os.linux() {
+            action_button(t, "folder", "Folders…", .Folder, if narrow { 0.0 } else { 108.0 }, .Ask { ask: .PickFolder }, mut v)
+        }
+        action_button(t, "git", if narrow { "Git…" } else { label }, .Branch, if narrow { 0.0 } else { git_w }, .Ask { ask: .PickGit }, mut v)
         if s.full() {
             let strong = v.style(ui.Style {
-                bg: .Some(s.theme.arterial()), hover_bg: .Some(s.theme.signal()), radius: 15.0, color: .Some(s.theme.on_blood()), font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center)
+                bg: .Some(t.arterial()), hover_bg: .Some(t.signal()), radius: 8.0, color: .Some(t.on_blood()), font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center)
             })
-            v.button_box("go", if s.merges() { "Merge…" } else { "Compare" }, .Fixed { pt: 110.0 }, .Fill, strong, .Begin { what: .Ask { ask: .Go } })
+            v.button_box("go", if s.merges() { "Merge…" } else { "Compare" }, if narrow { .Fill } else { .Fixed { pt: 102.0 } }, .Fill, strong, .Begin { what: .Ask { ask: .Go } })
         }
-        let plain = v.style(ui.Style {
-            bg: .Some(s.theme.raised()), hover_bg: .Some(s.theme.signal().with_alpha(0.3)), radius: 15.0, color: .Some(s.theme.text()), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center)
-        })
-        v.button_box("three", if s.merges() { "Compare two files" } else { "Merge three files" }, .Fixed { pt: 160.0 }, .Fill, plain, .Begin { what: .Three })
-        // A dialog on Linux shows files or folders, and not both.
-        if std.os.linux() { v.button_box("folder", "Folders…", .Fixed { pt: 110.0 }, .Fill, plain, .Begin { what: .Ask { ask: .PickFolder } }) }
-        let label = if s.repo == "" { "Git repository…" } else { "Git changes in ${leaf_of(s.repo)}" }
-        let width = v.measure_text(label, ui.Font.sized(13.0, ui.FACE_MEDIUM)) + 40.0
-        v.button_box("git", label, .Fixed { pt: std.num.max<f32>(width, 160.0) }, .Fill, plain, .Begin { what: .Ask { ask: .PickGit } })
+    }
+}
+
+/// A zero width shares the available room and draws the label without an icon.
+priv fn action_button(t: Theme, key: str, label: str, icon: Icon, w: f32, what: StartDo, mut v: ui.View<Msg>) {
+    let button = v.style(ui.Style {
+        bg: .Some(t.raised()), hover_bg: .Some(mix(t.raised(), t.text(), 0.08)), radius: 8.0
+        border: .Some(t.rule()), border_w: 1.0, color: .Some(t.text())
+        font: ui.Font.aligned(if w == 0.0 { 13.0 } else { 0.0 }, ui.FACE_MEDIUM, .Center)
+    })
+    if w == 0.0 {
+        v.button_box(key, label, .Fill, .Fill, button, .Begin { what })
+        return
+    }
+    v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fill }) { mut v =>
+        v.button_box("action", label, .Fill, .Fill, button, .Begin { what })
+        v.stack("caption", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.paint_text(label, ui.PaintText { at: ui.Rect.new(36.0, 7.0, w - 44.0, CELL_H), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: t.text() })
+            v.canvas_static("icon", ui.Size { w, h: 34.0 }, |mut c| { icon.paint(mut c, 20.0, 17.0, 16.0, t.quiet()) })
+        }
     }
 }
 
 /// The offer to use hemodiff in Git. It does not come back after an answer.
-priv fn git_card(s: Start, w: f32, mut v: ui.View<Msg>) {
+priv fn git_card(s: Start, width: f32, mut v: ui.View<Msg>) {
     let t = s.theme
-    let width = std.num.min<f32>(w - MARGIN * 2.0, 820.0)
-    let card = v.style(ui.Style { bg: .Some(t.raised()), radius: 14.0, pad: ui.Insets { left: 16.0, top: 0.0, right: 12.0, bottom: 0.0 } })
+    let card = v.style(ui.Style { bg: .Some(t.raised()), radius: 12.0, border: .Some(t.rule()), border_w: 1.0, pad: ui.Insets { left: 20.0, top: 0.0, right: 14.0, bottom: 0.0 } })
     v.row("git_card", ui.Box { w: .Fill, h: .Fixed { pt: CARD_H }, justify: .Center }) { mut v =>
         v.row("card", ui.Box { style: card, w: .Fixed { pt: width }, h: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+            if width >= 780.0 {
+                v.stack("git", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 } }) { mut v =>
+                    v.canvas_static("icon", ui.Size { w: 20.0, h: 20.0 }, |mut c| { Icon.Branch.paint(mut c, 10.0, 10.0, 20.0, t.quiet()) })
+                }
+            }
             v.text_box("name", "Use hemodiff with Git", .Hug, .Hug, v.style(ui.Style { color: .Some(t.text()), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }))
-            v.text_box("about", if width < 700.0 { "" } else { "For git difftool and git mergetool. You see each change first." }, .Fill, .Hug, v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
-            word_button(t, "show", "Show the settings", 130.0, .Setup { what: .Show }, mut v)
+            v.text_box("about", if width < 820.0 { "" } else { "Compare and merge files with git difftool and git mergetool." }, .Fill, .Hug, v.style(ui.Style { color: .Some(t.ash()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+            word_button(t, "show", "Review settings", 126.0, .Setup { what: .Show }, mut v)
             step_button(t, "dismiss", "Do not offer this again", .Remove, .Setup { what: .Dismiss }, mut v)
         }
     }
 }
 
-priv fn recents(s: Start, w: f32, h: f32, mut v: ui.View<Msg>) {
-    let shown = std.num.min(s.recent.len(), (std.num.max<f32>(h - 30.0, 0.0) / RECENT_ROW).to_u64())
+priv fn recents(s: Start, width: f32, h: f32, mut v: ui.View<Msg>) {
+    let shown = std.num.min(s.recent.len(), (std.num.max<f32>(h - LIST_HEAD, 0.0) / RECENT_ROW).to_u64())
     if shown == 0 { return }
-    let width = std.num.min<f32>(w - MARGIN * 2.0, 820.0)
-    v.row("recent", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 + shown.to_f32() * RECENT_ROW }, justify: .Center }) { mut v =>
+    v.row("recent", ui.Box { w: .Fill, h: .Fixed { pt: LIST_HEAD + shown.to_f32() * RECENT_ROW }, justify: .Center }) { mut v =>
         v.col("list", ui.Box { w: .Fixed { pt: width }, h: .Fill }) { mut v =>
-            v.text_box("title", "Recent", .Fill, .Fixed { pt: 30.0 }, v.style(ui.Style { color: .Some(s.theme.ash()), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 14.0, top: 4.0, right: 0.0, bottom: 0.0 } }))
-            for n in 0..shown { recent_row(s, n, width, mut v) }
+            v.text_box("title", "Recent", .Fill, .Fixed { pt: LIST_HEAD }, v.style(ui.Style { color: .Some(s.theme.text()), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) }))
+            // Keep the keyboard selection visible when the window only fits a few items.
+            let first = match s.at { .Some(at) if at >= shown => at + 1 - shown, _ => 0 }
+            for n in first..first + shown { recent_row(s, n, width, mut v) }
         }
     }
 }
@@ -189,7 +254,7 @@ priv fn recent_row(s: Start, n: u64, w: f32, mut v: ui.View<Msg>) {
     let paths = s.recent[n].clone()
     let here = s.at == .Some(n)
     let (name, places) = recent_words(paths)
-    let half = (w - 60.0) / 2.0
+    let half = (w - 90.0) / 2.0
     let small = ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right)
     let place = if paths.len() == 1 { "Git changes in " } else { "" }
     for i in 0..places.len() {
@@ -202,13 +267,15 @@ priv fn recent_row(s: Start, n: u64, w: f32, mut v: ui.View<Msg>) {
     v.stack("recent${n}", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: RECENT_ROW } }) { mut v =>
         v.button_box("open", "${name}, ${place}", .Fill, .Fill, row, .Begin { what: .Ask { ask: .Recent { n } } })
         v.stack("words", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, RECENT_ROW - 1.0, w, 1.0), fill: mix(s.theme.ground(), s.theme.rule(), 0.58) })
             let drops: Vec<ui.Color> = if paths.len() == 1 { [s.theme.plasma()] } else if paths.len() == 2 { [s.theme.venous(), s.theme.arterial()] } else { [s.theme.venous(), s.theme.text(), s.theme.arterial()] }
             for i in 0..drops.len() {
                 v.paint_rect(ui.PaintRect { at: ui.Rect.new(16.0 + i.to_f32() * 11.0, RECENT_ROW / 2.0 - 4.0, 8.0, 8.0), radius: 4.0, fill: drops[i] })
             }
             let y = (RECENT_ROW - CELL_H) / 2.0
             v.paint_text(name, ui.PaintText { at: ui.Rect.new(60.0, y, half - 10.0, CELL_H), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: s.theme.text() })
-            let _ = v.paint_text(place, ui.PaintText { at: ui.Rect.new(60.0 + half, y, half - 14.0, CELL_H), font: small, color: s.theme.ash() })
+            let _ = v.paint_text(place, ui.PaintText { at: ui.Rect.new(60.0 + half, y, half - 14.0, CELL_H), font: small, color: s.theme.quiet() })
+            v.canvas_static("arrow", ui.Size { w, h: RECENT_ROW }, |mut c| { Icon.Open.paint(mut c, w - 14.0, RECENT_ROW / 2.0, 14.0, s.theme.ash()) })
         }
     }
 }
@@ -229,7 +296,9 @@ priv fn start_foot(s: Start, w: f32, mut v: ui.View<Msg>) {
     let keys = v.style(ui.Style { color: .Some(s.theme.ash()), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
     v.row("footer", ui.Box { style: bar, w: .Fill, h: .Fixed { pt: FOOTER_H }, align: .Center, gap: 8.0 }) { mut v =>
         v.text_box("note", if s.note == "" { "Version ${VERSION}" } else { s.note.clone() }, .Fill, .Hug, note)
-        v.text_box("keys", if w < 1000.0 && s.note != "" { "" } else { key_names("⌘O open   ⌘V paste   ↑↓ recent   Esc clear") }, .Fixed { pt: 330.0 }, .Hug, keys)
+        if w >= 560.0 && (w >= 1000.0 || s.note == "") {
+            v.text_box("keys", key_names("⌘O open   ⌘V paste   ↑↓ recent   Esc clear"), .Hug, .Hug, keys)
+        }
         settings_button(s.theme, mut v)
     }
 }
