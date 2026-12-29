@@ -20,6 +20,7 @@ export default defineConfig({
     skillMd: false,
   },
   search: false,
+  seo: { x: { handle: "@nateships_" } },
   // A static build: vercel.json runs it with no framework preset.
   deployment: { site: "https://hemodiff.nateships.dev" },
 });
