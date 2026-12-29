@@ -88,6 +88,7 @@ const blood = ["#2a0a12", "#4a0a18", "#7d0f24", "#b51531", "#e81739", "#ff3448"]
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The hemodiff logo above the words Diff anything. Written in Blood." />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content={data.config.x.handle} />
     <script is:inline type="application/ld+json" set:html={JSON.stringify(structured)} />
     {/* Vercel Web Analytics. Vercel serves this file, so a local build does not have it. */}
     {import.meta.env.PROD && <script is:inline defer src="/_vercel/insights/script.js" />}
