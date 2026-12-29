@@ -253,11 +253,17 @@ test("Linux: takes files that the user copied in a file manager", options, async
   const w = await open(t, ["--open", "--wait"], f);
   const copy = spawn("xclip", ["-selection", "clipboard", "-quiet"], { env: { PATH: process.env.PATH, ...desktop }, stdio: ["pipe", "ignore", "ignore"] });
   started.push(copy);
-  copy.stdin.end(`${join(f.cwd, "old.txt")}\n${join(f.cwd, "new.txt")}`);
-  await wait(300);
+  const paths = `${join(f.cwd, "old.txt")}\n${join(f.cwd, "new.txt")}`;
+  copy.stdin.end(paths);
+  await until("file paths on the clipboard", () => quiet("xclip", "-selection", "clipboard", "-out") === paths);
   await w.keys("ctrl+v");
-  await wait(500);
-  await w.keys("alt+Down", "alt+Right", "ctrl+s", "ctrl+w", "Escape", "ctrl+w");
+  await until("comparison of the pasted files", () => {
+    const title = quiet("xdotool", "getwindowname", w.id);
+    return title.includes("old.txt") && title.includes("new.txt");
+  });
+  await w.keys("alt+Down", "alt+Right", "ctrl+s");
+  await until("saved change in new.txt", () => f.read("new.txt") === text("three"));
+  await w.keys("ctrl+w", "Escape", "ctrl+w");
   assert.deepEqual(await w.end(), { code: 0, err: "" });
   assert.equal(f.read("new.txt"), text("three"));
 });
