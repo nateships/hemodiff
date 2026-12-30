@@ -3,7 +3,7 @@
 hk = "2.19.0"         # git hooks (hk.pkl), also run in CI
 arbitre = "3.2.0"     # workflow correctness, security and policy
 node = "26"           # the site in docs/
-aube = "2.13.0"       # packages of the site
+aube = "2.14.0"       # packages of the site
 
 [tasks.setup]
 description = "Get the packages and install the git hooks. Run once for each clone"
