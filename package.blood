@@ -1,6 +1,6 @@
 Package {
     name: "hemodiff"
-    version: "0.2.0" // x-release-please-version
+    version: "0.3.0" // x-release-please-version
     src: "src"
     entry: "hemodiff.main"
     toolchain: "0.0.25"
