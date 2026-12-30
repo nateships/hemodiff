@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/nateships/hemodiff/compare/v0.2.0...v0.3.0) (2026-12-30)
+
+
+### Features
+
+* refresh the start screen and comparison views ([#102](https://github.com/nateships/hemodiff/issues/102)) ([b82765b](https://github.com/nateships/hemodiff/commit/b82765ba632f1374fd0574e5f051d20be764c54e))
+
 ## [0.2.0](https://github.com/nateships/hemodiff/compare/v0.1.0...v0.2.0) (2026-12-27)
 
 

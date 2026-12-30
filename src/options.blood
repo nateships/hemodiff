@@ -1,6 +1,6 @@
 namespace hemodiff
 
-pub const VERSION: str = "0.2.0" // x-release-please-version
+pub const VERSION: str = "0.3.0" // x-release-please-version
 
 pub const HELP: str = "Compare two files, images, directories, archives or databases, or merge three
 files.
