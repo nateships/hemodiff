@@ -75,6 +75,9 @@
       // .github/workflows/blood-update.yml updates package.lock and the code.
       matchPackageNames: ["anomalyco/blood"],
       groupName: "Blood",
+      // A new Blood changes the app, and release-please makes a release only
+      // for feat and fix.
+      semanticCommitType: "fix",
       automerge: false,
     },
   ],
