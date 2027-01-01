@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/nateships/hemodiff/compare/v0.3.0...v0.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update blood to v0.0.26 ([66c44e2](https://github.com/nateships/hemodiff/commit/66c44e2976e03c8e3324865daf931c615a822f41))
+
 ## [0.3.0](https://github.com/nateships/hemodiff/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
