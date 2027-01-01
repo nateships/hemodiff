@@ -115,7 +115,7 @@ fn show(move start: Desk) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env
         { d, mut sh =>
             // `tabbed` sends ⌘W to the program. Without it, ⌘W always closes the window.
             sh.window_with(ui.app.MAIN, d.title(), ui.app.WindowSpec {
-                kind: .Standard { initial_size: ui.app.Size.new(width, HEIGHT), min: .Some(ui.app.Size.new(720.0, 320.0)), close: .Ask, tabbed: true }
+                kind: .Standard { initial_size: ui.Size.new(width, HEIGHT), min: .Some(ui.Size.new(720.0, 320.0)), close: .Ask, tabbed: true }
                 theme: if d.theme().light { .Light } else { .Dark }
             })
             sh.on_close(.Close)

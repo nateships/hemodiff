@@ -3,7 +3,7 @@ Package {
     version: "0.3.0" // x-release-please-version
     src: "src"
     entry: "hemodiff.main"
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
     deps: [
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "csv", source: .Blood, caps: [] }
@@ -22,6 +22,9 @@ Package {
         Dep { name: "xz", source: .Blood, caps: [] }
         Dep { name: "yaml", source: .Blood, caps: [] }
         Dep { name: "zip", source: .Blood, caps: [] }
+        Dep { name: "ui.doc", source: .Blood }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "color", source: .Blood }
     ]
     ffi: Ffi {
         symbols: ["hemodiff_pdf_*", "hemodiff_shell_*"]

@@ -43,6 +43,9 @@ fn format_of(bytes: [u8]) -> str {
         .Qoi => "QOI"
         // This format can be text, and then the lines are a better comparison.
         .Ppm => ""
+        // hemodiff compares these two as binary files for now.
+        .Tga => ""
+        .Tiff => ""
     }
 }
 
