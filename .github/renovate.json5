@@ -7,6 +7,21 @@
   // Wait for a release to age before proposing it. Limits exposure to a
   // compromised tag that gets pulled quickly.
   minimumReleaseAge: "3 days",
+  customManagers: [
+    {
+      // Renovate does not know package.blood.
+      customType: "regex",
+      managerFilePatterns: ["/^package\\.blood$/"],
+      matchStrings: ['toolchain: "(?<currentValue>[^"]+)"'],
+      depNameTemplate: "github:anomalyco/blood",
+      packageNameTemplate: "anomalyco/blood",
+      datasourceTemplate: "github-releases",
+      extractVersionTemplate: "^v(?<version>.+)$",
+    },
+  ],
+  // The commits of blood-update.yml. Without this, Renovate takes them for the
+  // work of a person and stops updating the pull request.
+  gitIgnoredAuthors: ["41898282+github-actions[bot]@users.noreply.github.com"],
   packageRules: [
     {
       // GitHub Actions: patch, minor, and digest bumps merge once CI passes.
@@ -54,9 +69,10 @@
       enabled: false,
     },
     {
-      // Blood is before 1.0, so a patch can change the language. The same
-      // version is also in package.blood ("toolchain"), which Renovate does
-      // not read: change it by hand in the same pull request.
+      // Blood is before 1.0, so a patch can change the language. Its version
+      // is in mise.toml, package.blood and package.lock, and they must agree.
+      // Renovate updates the first two in one pull request. Then
+      // .github/workflows/blood-update.yml updates package.lock and the code.
       matchPackageNames: ["anomalyco/blood"],
       groupName: "Blood",
       automerge: false,
