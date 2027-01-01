@@ -4,8 +4,7 @@ namespace hemodiff
 priv fn ran(files: Vec<(str, str)>, args: Vec<str>) -> (u8, str, str) fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Env.Empty } {
         for (path, text) in files {
-            let dir = try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "." }
-            if dir != "." { std.sys.Fs.make_dir_all(dir)? }
+            std.sys.Fs.make_dir_all(parent_of(path))?
             std.sys.Fs.write(path, std.bytes.of_str(text))?
         }
         let .Exit(code) = run(args) else { return (255, "", "a window") }

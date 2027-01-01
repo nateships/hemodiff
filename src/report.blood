@@ -35,8 +35,7 @@ pub fn report(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.
 
 /// The folders that hold a file, from its own folder to the top. A link to a folder counts as that folder.
 priv fn folders_of(path: str) -> Vec<std.sys.Stat> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let up = parent_of(path)
-    let dir = std.sys.Fs.resolve(if up == "" { "." } else { up })?
+    let dir = std.sys.Fs.resolve(parent_of(path))?
     let out: Vec<std.sys.Stat> = []
     while dir != "" {
         out.push(std.sys.Fs.stat(dir)?)

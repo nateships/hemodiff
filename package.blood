@@ -22,6 +22,9 @@ Package {
         Dep { name: "xz", source: .Blood, caps: [] }
         Dep { name: "yaml", source: .Blood, caps: [] }
         Dep { name: "zip", source: .Blood, caps: [] }
+        Dep { name: "ui.doc", source: .Blood }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "color", source: .Blood }
     ]
     ffi: Ffi {
         symbols: ["hemodiff_pdf_*", "hemodiff_shell_*"]

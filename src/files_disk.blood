@@ -291,7 +291,8 @@ fn leaf_of(path: str) -> str {
 }
 
 fn parent_of(path: str) -> str {
-    try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "." }
+    let dir = try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "" }
+    if dir == "" { "." } else { dir }
 }
 
 /// The number of files that one call of trash gets, because a command has a largest size.
