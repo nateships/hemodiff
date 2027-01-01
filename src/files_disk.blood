@@ -291,7 +291,7 @@ fn leaf_of(path: str) -> str {
 }
 
 fn parent_of(path: str) -> str {
-    let dir = try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "" }
+    let dir = try { std.path.parent_in(.Posix, path)? } catch { std.NotFound => "." }
     if dir == "" { "." } else { dir }
 }
 
