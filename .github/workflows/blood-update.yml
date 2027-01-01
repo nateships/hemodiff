@@ -1,0 +1,63 @@
+name: Blood update
+
+# Completes the pull request that Renovate opens for a new version of Blood.
+# Renovate changes the version in mise.toml and package.blood. This workflow
+# moves package.lock to the same version and applies the renames that Blood
+# ships with a release. Other changes that break the code are for a person.
+on:
+  push:
+    branches: [renovate/blood]
+
+permissions: {}
+
+# A new push replaces the run in progress.
+concurrency:
+  group: blood-update
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # The update needs only blood.
+      MISE_DISABLE_TOOLS: hk,arbitre,node,aube
+    steps:
+      # The full history has the version of Blood on main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No cache: this job can push.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        with:
+          cache: false
+
+      - name: Update package.lock and the code
+        run: |
+          set -o pipefail
+          version() { sed -n 's/^ *toolchain: "\(.*\)"$/\1/p'; }
+          from=$(git show origin/main:package.blood | version)
+          to=$(version < package.blood)
+          blood pkg update
+          if [ "$from" != "$to" ]; then
+            blood rewrite --from "$from" --to "$to" --apply --allow-dirty
+          fi
+
+      # The token must be a personal access token: a push with the default
+      # GITHUB_TOKEN triggers no CI.
+      - name: Push the changes
+        env:
+          TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          if git diff --quiet; then
+            echo "Nothing to change"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "chore(deps): update package.lock for Blood"
+          git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/renovate/blood
