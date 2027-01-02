@@ -56,7 +56,7 @@ depends = ["lint", "test"]
 [tasks.bench]
 description = "Time hemodiff and other diff tools on large files and folders, check its merges against Git, and write the numbers of the site. Close other work first"
 depends = ["build"]
-tools = { hyperfine = "2.0.0", "conda:diffutils" = "3.12", delta = "0.26.2", difftastic = "0.72.0" }
+tools = { hyperfine = "2.0.0", "conda:diffutils" = "3.12", delta = "0.26.3", difftastic = "0.72.0" }
 run = "node scripts/bench.mjs"
 
 [tasks."bench:window"]
