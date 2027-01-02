@@ -1,5 +1,5 @@
 [tools]
-"github:anomalyco/blood" = "0.0.26"
+"github:anomalyco/blood" = "0.0.28"
 hk = "2.19.0"         # git hooks (hk.pkl), also run in CI
 arbitre = "3.2.0"     # workflow correctness, security and policy
 node = "26"           # the site in docs/

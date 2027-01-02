@@ -3,7 +3,7 @@ Package {
     version: "0.3.1" // x-release-please-version
     src: "src"
     entry: "hemodiff.main"
-    toolchain: "0.0.26"
+    toolchain: "0.0.28"
     deps: [
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "csv", source: .Blood, caps: [] }
